@@ -2,7 +2,7 @@
 // деревни на холмах, автострада А1 по кругу, береговая дорога с тоннелями и виадуками, серпантин в горы,
 // ущелье с рекой, фестиваль «Шашки Фест» и автодром. Мир собирается из модулей js/w/*:
 // map — рельеф и план, net — сеть дорог, terrain — сетка высот и плитки земли, roads — полотно, мосты, тоннели,
-// water — море, flora — растительность и камни, clock — время суток и погода.
+// water — море, flora — растительность и камни, build — город, деревни, церкви, крепость, clock — время суток и погода.
 import * as THREE from 'three';
 import { HALF, SEA_Y, TOWNS, FEST, RING, GORGE, coastZ, clamp, rng } from './w/map.js';
 import { buildNet, roadAt, gkey } from './w/net.js';
@@ -10,6 +10,7 @@ import { buildHeights, buildLayers, buildTiles, refreshTiles, gH } from './w/ter
 import { buildRoadMeshes, WET, structMats } from './w/roads.js';
 import { buildSea, waterSync } from './w/water.js';
 import { buildFlora, refreshFlora } from './w/flora.js';
+import { buildTowns, bldCollide } from './w/build.js';
 import { Clock } from './w/clock.js';
 import { NPC_SPECS, MODELS } from './cars.js';
 export { HALF };
@@ -37,9 +38,10 @@ export class World {
     this.mats = structMats(this.road.M);
     buildTiles(this, this.road.groundMat('sol')); mark('tiles');
     buildRoadMeshes(this); mark('roads');
+    this.buildLinkGrid(); buildTowns(this); mark('towns');
     buildSea(this, renderer); mark('sea');
     buildFlora(this); mark('flora');
-    this.buildWalls(); this.buildColGrid(); this.buildLinkGrid(); this.buildLines(); this.findSpawn();
+    this.buildWalls(); this.buildColGrid(); this.buildLines(); this.findSpawn();
     this.initTraffic(); mark('traffic');
     this.group.traverse(o => { if (o.isMesh && !o.isInstancedMesh) o.receiveShadow = true; });
     this.ms = performance.now() - t0;
@@ -138,6 +140,7 @@ export class World {
         const ux = Math.sin(m.rotation.y), uz = Math.cos(m.rotation.y), cl = (d0.len || 4.6) * 0.27, r = (d0.wid || 1.9) * 0.5;
         for (const s of [cl, -cl]) { const ex = m.position.x + ux * s, ez = m.position.z + uz * s, dx = cx - ex, dz = cz - ez, d = Math.hypot(dx, dz), mm = r + rad; if (d < mm && d > 1e-3) { const h0 = hit; push(dx / d, dz / d, mm - d); if (hit > h0 + 1) { c.stop = 4; c.v *= 0.3; } } } }
       this.walls(x + fx * off, z + fz * off, rad, yRef, push);
+      bldCollide(this, x + fx * off, z + fz * off, rad, yRef, push);
     }
     const B = HALF - 40;
     if (x > B) push(-1, 0, x - B); if (x < -B) push(1, 0, -B - x); if (z > B) push(0, -1, z - B); if (z < -B) push(0, 1, -B - z);

@@ -16,7 +16,7 @@ function tex(c, { repeat = true, srgb = true, aniso = 16 } = {}) {
   return t;
 }
 // карта нормалей из яркости
-function normalFrom(src, strength = 2) {
+export function normalFrom(src, strength = 2) {
   const w = src.width, h = src.height, d = src.getContext('2d').getImageData(0, 0, w, h).data;
   const L = (x, y) => { x = (x + w) % w; y = (y + h) % h; const i = (y * w + x) * 4; return (d[i] + d[i + 1] + d[i + 2]) / 765; };
   return tex(canvas(w, h, (g) => {

@@ -99,6 +99,8 @@ export function buildFlora(W) {
     else if (u < 0.086 + 0.07 * rocky && big) put('cypress', px, pz, rr(10, 16));
     else if (u < 0.089 + 0.07 * rocky) put('namaqualand_boulder_05', px, pz, 1, { h: rr(0.6, 1.8) });
   }
+  // деревья у построек: кипарисы у церквей и хуторов, пальмы на бульваре и у собора, сосны у крепости
+  for (const t of W.extraTrees || []) put(t.k, t.x, t.z, t.s);
   // аллеи кипарисов вдоль дорог (у деревень и на винной дороге), пальмы на набережной и у пляжей
   for (const Rd of W.roads) {
     const alley = { vine: 1, vmon: 1, vvin: 1, voli: 1, vros: 1, ridge: 0.35, lav: 0.5, forest: 0.25, north: 0.4, east: 0.3, cape: 0.6 }[Rd.id] || 0;
@@ -108,7 +110,7 @@ export function buildFlora(W) {
       const s = i * Rd.step, x0 = Rd.x[i], z0 = Rd.z[i];
       for (const sd of [-1, 1]) { const off = Rd.hw + (palms ? 3.2 : 4.5), x = x0 - Rd.tz[i] * sd * off, z = z0 + Rd.tx[i] * sd * off;
         if (distAt(W, x, z) < 2.5 || gH(W, x, z) < SEA_Y + 1.5) continue;
-        if (palms) { const near = coastD(x, z) < 260 || Rd.id === 'fest' && s > Rd.len - 500; if (near && hash(i, sd + 7) < 0.8 && !(Rd.id === 'coast' && coastD(x, z) < 15)) put('palm', x, z, rr(0.85, 1.15)); continue; }
+        if (palms) { const near = coastD(x, z) < 260 || Rd.id === 'fest' && s > Rd.len - 500; if (near && hash(i, sd + 7) < 0.8 && !(Rd.id === 'coast' && coastD(x, z) < 15) && !(W.noFlora && W.noFlora(x, z))) put('palm', x, z, rr(0.85, 1.15)); continue; }
         const seg = fbm(s * 0.004 + Rd.n, sd * 3.1, 2);
         if (seg > 1 - alley * 0.75 && hash(i * 3, sd + 11) < 0.9 && !blocked(x, z)) put('cypress', x, z, rr(11, 15)); } } }
   // ---------- меши ----------
