@@ -30,7 +30,7 @@ import { makeTuner, prepTune, applyLook, stageBay, RIMS, CALS, FINISH } from './
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('ru-RU');
 const SAVE = 'shashki-mania-v1';
-const save = Object.assign({ best: 0, bestKm: 0, gfx: 'high', cam: 0, lights: 0, start: 'city', theme: 'blue' }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+const save = Object.assign({ best: 0, bestKm: 0, gfx: 'ultra', cam: 0, lights: 0, start: 'city', theme: 'blue' }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 const TUNE_ON = false;   // тюнинг пока скрыт (код остаётся в tuning.js)
 if (TUNE_ON) { Object.assign(TUNE, save.tune || {}); save.tune = TUNE; }
 const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch {} };
@@ -105,12 +105,26 @@ const grade = new ShaderPass({
 composer.addPass(grade);
 // тон каждого биома: [насыщенность, контраст, оттенок]
 const GRADE = { yas: [1.12, 1.08, [1.06, 0.98, 0.97]], trkday: [1.06, 1.08, [1.0, 1.0, 1.02]], city: [1.12, 1.1, [0.96, 0.98, 1.06]], desert: [1.06, 1.08, [1.06, 1.0, 0.92]], canyon: [1.1, 1.1, [1.07, 0.99, 0.9]], mountains: [1.0, 1.06, [0.97, 1.0, 1.04]], pass: [1.04, 1.08, [1.0, 1.0, 1.02]], forest: [1.08, 1.06, [0.98, 1.03, 0.96]], snow: [0.96, 1.05, [0.95, 0.99, 1.07]], coast: [1.14, 1.06, [1.07, 1.0, 0.94]], nightway: [1.1, 1.1, [0.95, 0.98, 1.07]], steppe: [1.06, 1.06, [1.05, 1.01, 0.92]], autumn: [1.14, 1.08, [1.07, 0.99, 0.9]], rain: [0.82, 1.04, [0.95, 1.0, 1.05]], cityday: [1.08, 1.07, [1.0, 1.0, 1.0]], tropics: [1.16, 1.07, [1.0, 1.03, 0.97]], savanna: [1.12, 1.08, [1.08, 1.0, 0.88]], volcano: [1.14, 1.1, [1.06, 0.97, 0.92]], ocean: [1.1, 1.06, [0.98, 1.0, 1.04]], world: [1.12, 1.07, [1.03, 1.01, 0.96]] };
+// чёткость под устройство: все эффекты, тени и сглаживание остаются максимальными; если кадров меньше ~45 в секунду,
+// плавно снижается только плотность пикселей (не ниже обычного разрешения экрана), появился запас — возвращается
+const dynRes = { base: 1, s: 1, cur: 1, acc: 0, n: 0 };
+function dynResStep(rdt) {
+  if (dynRes.base <= 1) return;
+  dynRes.acc += rdt; dynRes.n++;
+  if (dynRes.acc < 2) return;
+  const fps = dynRes.n / dynRes.acc; dynRes.acc = 0; dynRes.n = 0;
+  const min = 1 / dynRes.base; let s = dynRes.s;
+  if (fps < 45) s = Math.max(min, s * (fps < 30 ? 0.8 : 0.9)); else if (fps > 57) s = Math.min(1, s * 1.06);
+  if (Math.abs(s - dynRes.s) > 0.01) { dynRes.s = s; const pr = Math.max(1, dynRes.base * s); if (Math.abs(pr - dynRes.cur) > 0.04) { dynRes.cur = pr; renderer.setPixelRatio(pr); composer.setPixelRatio(pr); resize(); } }
+}
 function applyGfx() {
   // 4K: рендер ~3840×2160 пикселей (8.3 Мп) независимо от экрана — сверхчёткая картинка, но тяжело для GPU
   const uhd = save.gfx === '4k', ultra = save.gfx === 'ultra' || uhd;
   // (раньше коэффициент не доходил до постобработки — картинка всегда считалась в 1×; теперь «Максимум» — Retina, 4K — суперсэмплинг)
   const pr = uhd ? Math.min(3, Math.max(devicePixelRatio, Math.sqrt(3840 * 2160 / (innerWidth * innerHeight)))) : ultra ? Math.min(devicePixelRatio, 2) : 1;
-  renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
+  dynRes.base = pr; dynRes.s = Math.max(dynRes.s, 1 / pr);
+  const prD = Math.max(1, pr * dynRes.s); dynRes.cur = prD;
+  renderer.setPixelRatio(prD); composer.setPixelRatio(prD);
   // MSAA в 4K не нужен (пикселей и так в 3–9 раз больше) и съел бы сотни МБ видеопамяти
   const smp = uhd ? 0 : 4; for (const r of [composer.renderTarget1, composer.renderTarget2]) if (r.samples !== smp) { r.samples = smp; r.dispose(); }
   sun.shadow.mapSize.set(ultra ? 4096 : 2048, ultra ? 4096 : 2048); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
@@ -1915,7 +1929,7 @@ const SEAT = {
   e63: { side: 0.38, y: 1.1, z: -0.15 },
   m6: { side: 0.38, y: 1.07, z: -0.25 }, m5: { side: 0.38, y: 1.17, z: -0.25 }, x7: { side: 0.4, y: 1.4, z: -0.15 },
   vantage: { side: 0.36, y: 1.0, z: -0.45 }, cayenne: { side: 0.4, y: 1.3, z: -0.2 },
-  dbx: { side: 0.4, y: 1.3, z: -0.2 }, urus: { side: 0.4, y: 1.25, z: -0.2 }, sterrato: { side: 0.36, y: 1.0, z: -0.3 }, m4csl: { side: 0.36, y: 1.08, z: -0.45 }, puro: { side: 0.4, y: 1.2, z: -0.3 },
+  rr: { side: 0.4, y: 1.42, z: 0.0 }, dbx: { side: 0.4, y: 1.3, z: -0.2 }, urus: { side: 0.4, y: 1.25, z: -0.2 }, sterrato: { side: 0.36, y: 1.0, z: -0.3 }, m4csl: { side: 0.36, y: 1.08, z: -0.45 }, puro: { side: 0.4, y: 1.2, z: -0.3 },
   // у S-Class Maybach, M5 CS и GLE салон в моделях не проработан — вида из салона нет
 };
 const camOK = i => !CAMS[i].seat || !!SEAT[save.car];
@@ -2354,7 +2368,7 @@ const fr2 = {};
 const clock = new THREE.Clock(); let t = 0;
 function frame() {
   requestAnimationFrame(frame);
-  const rdt = Math.min(clock.getDelta(), 0.05);
+  const rd0 = clock.getDelta(), rdt = Math.min(rd0, 0.05); if (rd0 < 1.5) dynResStep(rd0);   // настоящее время кадра (без ограничения) — для подстройки чёткости
   slowT = Math.max(0, slowT - rdt); timeScale += ((slowT > 0 ? 0.3 : 1) - timeScale) * Math.min(1, rdt * (slowT > 0 ? 14 : 3));
   const dt = rdt * timeScale; t += rdt;
   if (!road) return;
@@ -2552,6 +2566,7 @@ function selectCar(id) {
   if (TUNE_ON) applyLook(c, save.look?.[id]);
   mpHello(); releaseCars(id);
 }
+if (save.gfxV !== 2) { if (save.gfx === 'high') save.gfx = 'ultra'; save.gfxV = 2; persist(); }   // все на «Максимум» (чёткость сама подстроится под устройство)
 if (save.paintV !== 2) { save.paint = {}; save.paintV = 2; persist(); }   // один раз сбрасываем старые цвета — стартуем с белых
 function setPaint(p, store = true) {
   const u = car.userData; (u.paints || []).forEach((m, i) => m.color.copy(p === 'orig' ? u.orig[i] : new THREE.Color(p)));
@@ -2622,5 +2637,5 @@ const bootUI = (() => {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sm = { world, tv, THREE, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sm = { world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })();
