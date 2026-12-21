@@ -107,6 +107,12 @@ export const BIOMES = {
     ground: [0xd8c39b, 0x7f9a52, 0xc9b28a], wet: 0.7, traffic: 0, lamps: 0, rails: false, sea: true, seaColor: 0x2a8796,
   },
 };
+// Сольмара — открытый мир (свет и погоду даёт js/w/clock.js; здесь — слои земли и цвета)
+BIOMES.sol = {
+  name: 'Сольмара', like: 'coast', clouds: [0.28, 0.45], night: false, sun: [40, 215], sunColor: 0xfff4e2, sunI: 3.4, hemi: [0xd4e8ff, 0x5a5a3a, 0.85],
+  fog: [0xc9d8e6, 700, 6000], sky: { turbidity: 2.4, rayleigh: 1.3 }, exposure: 0.84, bloom: 0.2, gl: ['grass', 'dryground', 'grassrock', 'cliff'], tint: 0xcfe0a0, tintL: [0.62, 1.5, 1.4],   // фото-трава оливково-бурая — уводим в сочную зелень
+  ground: [0xd8c39b, 0x8a9a52, 0xc9b28a], wet: 0.6, traffic: 0, lamps: 0, rails: false, sea: true, seaColor: 0x1d6f8c,
+};
 export const ORDER = ['city', 'nightway', 'desert', 'savanna', 'canyon', 'volcano', 'steppe', 'mountains', 'pass', 'autumn', 'forest', 'rain', 'snow', 'cityday', 'coast', 'tropics', 'ocean'];
 export const baseKey = k => BIOMES[k]?.like || k;
 export const BIOME_LEN = 2400, BLEND = 320;          // обычная длина биома и зона перехода, м
