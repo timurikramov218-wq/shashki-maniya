@@ -948,7 +948,10 @@ function tvGestures(el, onTap) {
   el.addEventListener('wheel', e => { e.preventDefault(); tv.idle = 0; tv.goal.d = Math.max(50, Math.min(9000, tv.goal.d * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
 }
 const kitLoad = () => kitLoad.p || (kitLoad.p = loadModels([['trackkit', 'models/trackkit.glb']]).catch(() => {}));
+// трассы (меню, конструктор, гонки с друзьями) пока убраны из игры: все входы закрыты, код оставлен на будущее
+const TRACKS_ON = false;
 function openTracks(sel) {
+  if (!TRACKS_ON) return;
   tuneSnap();
   if (!garage || !worldReady || document.getElementById('boot')) return;
   if (!MODELS.has('trackkit')) kitLoad();
@@ -1010,6 +1013,7 @@ function raceSend(def) {
   mp.send(m); raceGo(m, true);
 }
 function raceGo(m, mine) {
+  if (!TRACKS_ON) return;
   const d = m.def, def = allTracks().find(x => sameDef(x, d)) || { id: d.id, name: d.name, hw: d.hw, light: d.light, env: d.env, ...(d.pieces ? { pieces: d.pieces } : { pts: d.pts }) };
   if (!mine) { for (const id of ['mpm', 'pick', 'dragm']) $(id).hidden = true; if (picking) pickPropsClear(); picking = false; note('Гонка: «' + def.name + '» · ' + lapsWord(m.laps)); }
   tkLaps = m.laps; startTrack(def, 'race', { rid: m.rid, laps: m.laps, slot: m.slots?.[mp.uid] ?? 3 });
@@ -1044,6 +1048,7 @@ $('rr-again').onclick = () => { $('rres').hidden = true; if (mp.live && remotes.
 $('rr-tracks').onclick = () => { const id = track.id; toMenu(); openTracks(id); };
 $('rr-x').onclick = () => { $('rres').hidden = true; };
 function startTrack(def = PRESETS[0], mode = 'hot', opt = {}) {
+  if (!TRACKS_ON) return;
   tuneSnap();
   if (!garage || !worldReady || document.getElementById('boot')) return;
   // модели трассы (трибуны, боксы, барьеры) — один раз перед первой постройкой
