@@ -293,11 +293,15 @@ function makeMats(W) {
 const BUFS = new Map();
 const CUR = { x: 0, z: 0, c: [255, 255, 255], s: [128, 128, 128, 0] };
 const col = c => { CUR.c = c; };
+const newBuf = (mat, size, far, shadow, x, z) => ({ mat, size, far, shadow, x, z, n: 0, cap: 1024, ni: 0,
+  P: new Float32Array(3072), N: new Int8Array(3072), U: new Float32Array(2048), Cl: new Uint8Array(3072), S: new Uint8Array(4096), I: new Uint32Array(1536) });
+// SINK: сборка одной модели (конструктор карты) — всё в свои буферы по материалам, без участков
+let SINK = null;
 function bufFor(size, mat, far, shadow = true) {
+  if (SINK) { let B = SINK.get(mat.uuid); if (!B) SINK.set(mat.uuid, B = newBuf(mat, size, far, shadow, 0, 0)); return B; }
   const ix = Math.floor((CUR.x + HALF) / size), iz = Math.floor((CUR.z + HALF) / size), key = size + ':' + ix + ':' + iz + ':' + mat.uuid;
   let B = BUFS.get(key);
-  if (!B) BUFS.set(key, B = { mat, size, far, shadow, x: (ix + 0.5) * size - HALF, z: (iz + 0.5) * size - HALF, n: 0, cap: 1024, ni: 0,
-    P: new Float32Array(3072), N: new Int8Array(3072), U: new Float32Array(2048), Cl: new Uint8Array(3072), S: new Uint8Array(4096), I: new Uint32Array(1536) });
+  if (!B) BUFS.set(key, B = newBuf(mat, size, far, shadow, (ix + 0.5) * size - HALF, (iz + 0.5) * size - HALF));
   return B;
 }
 const Sh = mat => bufFor(1024, mat, 4600);
@@ -456,11 +460,13 @@ function onRoad(W, x, z, pad, skipR) {
     if (Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z) < lk.hw + pad) return true; }
   return false;
 }
+const gTop = (W, x, z) => W.flat === undefined ? gH(W, x, z) : typeof W.flat === 'function' ? W.flat(x, z) : W.flat;
 const sandAt = (W, x, z) => { const i = clamp(Math.round((x + HALF) / CELL), 0, NV - 1), j = clamp(Math.round((z + HALF) / CELL), 0, NV - 1); return W.EXT[(j * NV + i) * 3] > 110; };
 // сетка построек (32 м): для проверки наложений, столкновений и «здесь не растут деревья»
 const BG = new Map(), BGS = 32; let STAMP = 0;
 function bAdd(W, F, hw, hd, y0, y1) {
   const b = { x: F.x, z: F.z, ax: F.ax, az: F.az, fx: F.fx, fz: F.fz, hw, hd, y0, y1, st: 0 }, R = Math.hypot(hw, hd); W.bld.push(b);
+  if (SINK) return b;
   for (let j = Math.floor((b.z - R + HALF) / BGS); j <= Math.floor((b.z + R + HALF) / BGS); j++) for (let i = Math.floor((b.x - R + HALF) / BGS); i <= Math.floor((b.x + R + HALF) / BGS); i++) { const k = j * 1000 + i; let L = BG.get(k); if (!L) BG.set(k, L = []); L.push(b); }
   return b;
 }
@@ -523,7 +529,7 @@ function walk(R, sd, s0, s1, pick) {
     s += done ? done + sp.gap : 3.2;
   }
 }
-const facing = (W, F, w) => { const p = wp(F, (w.a0 + w.a1) / 2 + w.na * 5.5, (w.b0 + w.b1) / 2 + w.nb * 5.5, 0); return onRoad(W, p[0], p[2], 0); };
+const facing = (W, F, w) => { if (W.facing) return W.facing(F, w); const p = wp(F, (w.a0 + w.a1) / 2 + w.na * 5.5, (w.b0 + w.b1) / 2 + w.nb * 5.5, 0); return onRoad(W, p[0], p[2], 0); };
 
 // ---------- городской дом: цоколь, первый этаж с магазинами, жилые этажи, карнизы, крыша ----------
 function cityHouse(W, M, F, Wd, Dp, o, r) {
@@ -566,7 +572,7 @@ function paveRect(W, M, F, a0, a1, b0, b1, y) {
   quad(B, wp(F, a0, b1, y), wp(F, a1, b1, y), wp(F, a1, b0, y), wp(F, a0, b0, y), 0, 0, (a1 - a0) / 4, 0, (a1 - a0) / 4, (b1 - b0) / 4, 0, (b1 - b0) / 4);
   col(C.stone); const Bt = Sh(M.trim);
   for (const w of [[a0, b1, a1, b1], [a1, b1, a1, b0], [a1, b0, a0, b0], [a0, b0, a0, b1]]) {
-    const p0 = wp(F, w[0], w[1], 0), p1 = wp(F, w[2], w[3], 0), lo = Math.min(gH(W, p0[0], p0[2]), gH(W, p1[0], p1[2])) - 0.4;
+    const p0 = wp(F, w[0], w[1], 0), p1 = wp(F, w[2], w[3], 0), lo = Math.min(gTop(W, p0[0], p0[2]), gTop(W, p1[0], p1[2])) - 0.4;
     if (lo < y - 0.05) wallL(Bt, F, w[0], w[1], w[2], w[3], lo, y, 0, 1, 0, 0.2); }
 }
 
@@ -733,7 +739,7 @@ function promenade(W, M, R, s0, s1, sd, wd) {
 
 // дерево в саду или во дворе (не на доме и не на дороге)
 function gardenTree(W, x, z, r) {
-  if (inBld(x, z, 1.4) || onRoad(W, x, z, 1.5)) return;
+  if (!SINK && (inBld(x, z, 1.4) || onRoad(W, x, z, 1.5))) return;
   const u = r(); W.extraTrees.push(u < 0.45 ? { k: 'olive', x, z, s: 0.38 + r() * 0.12 } : u < 0.72 ? { k: 'cypress', x, z, s: 9 + r() * 5 } : { k: 'palm', x, z, s: 0.75 + r() * 0.25 });
 }
 // ряды палаццо в прямоугольнике [X0, X1] × [Z0, Z1]: между ними переулки, участки вымощены
@@ -754,9 +760,14 @@ function lot(W, M, cx, cz, nb, nd, ctr, r) {
   if (!s) { for (let k = 0; k < 3; k++) if (r() < 0.6) gardenTree(W, cx + (r() - 0.5) * Wd, cz + (r() - 0.5) * Dp, r); return; }
   const d = Math.hypot(cx - ctr.x, cz - ctr.z), cw = 1 - ss(200, 750, d), pastel = r() < 0.2, nf = 3 + Math.floor(r() * 1.7 + cw * 1.8);
   const base = s.mx + 0.15;   // участок — терраса на высшей точке: ниже — каменный цоколь и подпорная стенка
-  const o = { base, found: s.found, nf, gnd: false, det: false, roof: r() < 0.62 ? 'hip' : 'flat', wall: lin(r.pick(pastel ? P_PASTEL : P_CITY), 0.92 + r() * 0.1),
+  palazzoModel(W, M, F, nb, nd, { base, found: s.found, nf, pastel, lane: 3.2 }, r);
+}
+// палаццо: четыре крыла вокруг двора (мал для двора — сплошной дом), участок вымощен на lane м вокруг
+function palazzoModel(W, M, F, nb, nd, q, r) {
+  const Wd = nb * BAY, Dp = nd * BAY, nf = q.nf, base = q.base;
+  const o = { base, found: q.found, nf, gnd: false, det: false, roof: q.roof || (r() < 0.62 ? 'hip' : 'flat'), wall: q.wall || lin(r.pick(q.pastel ? P_PASTEL : P_CITY), 0.92 + r() * 0.1),
     shut: lin(r.pick(P_SHUT)), roofC: lin(r.pick(P_ROOF)), ku: r() * 4 | 0, kv: r() * 4 | 0, rg: 0 };
-  paveRect(W, M, F, -Wd / 2 - 3.2, Wd / 2 + 3.2, -Dp / 2 - 3.2, Dp / 2 + 3.2, base - 0.03);
+  if (q.lane) paveRect(W, M, F, -Wd / 2 - q.lane, Wd / 2 + q.lane, -Dp / 2 - q.lane, Dp / 2 + q.lane, base - 0.03);
   const ndw = nb >= 12 && nd >= 11 ? 4 : 3;
   if (nb - 2 * ndw < 3 || nd - 2 * ndw < 2) { cityHouse(W, M, F, Wd, Dp, o, r); return; }   // мал для двора — сплошной дом
   const wd = ndw * BAY, ln = Dp - 2 * wd, sideNf = Math.max(2, nf - (r() < 0.65 ? 1 : 0));
@@ -820,10 +831,11 @@ function farmsPart(W, M, r) {
 }
 
 // ---------- крепость на холме над портом ----------
-function castlePart(W, M, r) {
-  const cx = -1770, cz = -2150, top = gH(W, cx, cz), us = 6.4; CUR.x = cx; CUR.z = cz; CUR.s = [128, 128, 128, 0];
+function castlePart(W, M, r) { castleModel(W, M, -1770, -2150, r); }
+function castleModel(W, M, cx, cz, r) {
+  const top = gTop(W, cx, cz), us = 6.4; CUR.x = cx; CUR.z = cz; CUR.s = [128, 128, 128, 0];
   const St = Sh(M.stn), Bt = Sh(M.trim), tint = lin(0xf3e3c6), n = 9, pts = [];
-  for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + 0.3, rr = 46 + 7 * Math.sin(k * 2.3); const x = cx + Math.cos(a) * rr * 1.12, z = cz + Math.sin(a) * rr * 0.9; pts.push([x, z, gH(W, x, z)]); }
+  for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + 0.3, rr = 46 + 7 * Math.sin(k * 2.3); const x = cx + Math.cos(a) * rr * 1.12, z = cz + Math.sin(a) * rr * 0.9; pts.push([x, z, gTop(W, x, z)]); }
   const merlons = (F, len, y) => { for (let a = -len / 2 + 0.8; a < len / 2 - 0.6; a += 2.5) boxL(St, F, a, a + 1.3, -1.1, 1.1, y, y + 1.0, us); };
   for (let k = 0; k < n; k++) {
     const [x0, z0, h0] = pts[k], [x1, z1, h1] = pts[(k + 1) % n], dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
@@ -842,7 +854,7 @@ function castlePart(W, M, r) {
   col(tint); for (const w of walls4(2 * kw, 2 * kw)) { const G = sub(K, (w.a0 + w.a1) / 2, (w.b0 + w.b1) / 2, w.na, w.nb); for (let a = -kw + 0.6; a < kw - 0.5; a += 2.4) boxL(St, G, a, a + 1.2, -0.9, 0.1, ky, ky + 1.1, us); }
   col(lin(0x15181b)); for (const w of walls4(2 * kw, 2 * kw)) { const G = sub(K, (w.a0 + w.a1) / 2, (w.b0 + w.b1) / 2, w.na, w.nb); for (const a of [-3, 3]) archQ(Bt, sub(G, a, 0, 0, 1), 0.7, 1.6, ky - 6, 0.03); }
   bAdd(W, K, kw, kw, top - 4, ky + 1);
-  for (let k = 0; k < 7; k++) { const a = r() * 6.28, d = 62 + r() * 30, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * 0.85; if (gH(W, x, z) > SEA_Y + 4) { const cy = r() < 0.6; W.extraTrees.push({ k: cy ? 'cypress' : 'olive', x, z, s: cy ? 11 + r() * 5 : 0.42 + r() * 0.1 }); } }
+  for (let k = 0; k < 7; k++) { const a = r() * 6.28, d = 62 + r() * 30, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * 0.85; if (gTop(W, x, z) > SEA_Y + 4) { const cy = r() < 0.6; W.extraTrees.push({ k: cy ? 'cypress' : 'olive', x, z, s: cy ? 11 + r() * 5 : 0.42 + r() * 0.1 }); } }
 }
 
 // склоны замкового холма: оливы, кусты, кипарисы (холм в черте города — общий разброс флоры сюда не заходит)
@@ -901,3 +913,13 @@ export function bldCollide(W, cx, cz, rad, yRef, push) {
     if (pa < pb) { const s = la < 0 ? -1 : 1; push(b.ax * s, b.az * s, pa, 0.9); } else { const s = lb < 0 ? -1 : 1; push(b.fx * s, b.fz * s, pb, 0.9); }
   }
 }
+
+// ---------- набор моделей для конструктора карты ----------
+// capture(W, fn): всё, что fn построит, попадает в отдельные буферы по материалам (Map uuid → буфер) — без участков,
+// без проверок места; W — «пустой мир»: flat — высота земли, facing(F, w) — какая стена смотрит на улицу
+export function capture(W, fn) {
+  const prev = SINK; SINK = new Map(); const c0 = CUR.c, s0 = CUR.s;
+  try { fn(); return SINK; } finally { SINK = prev; CUR.c = c0; CUR.s = s0; }
+}
+export const KIT = { makeMats, cityHouse, tower, church, vHouse, palazzoModel, castleModel, lampPost, paveRect, frame, sub, wp, lin, col, quad, boxL, cyl, band, walls4, wallL, tri, hipRoof, flatRoof, archQ, disc, Sh, Dt,
+  BAY, FH, GH, C, P_CITY, P_PASTEL, P_VIL, P_FARM, P_ROOF, P_SHUT, P_AWN, P_STONE, villageOpts };

@@ -1,0 +1,191 @@
+// Конструктор карты — рельеф: сырые высоты H (их рисует игрок кистью), высоты D с дорогами (полотно срезает холмы
+// и насыпает откосы, под мостами земля не трогается), раскраска земли (песок, камень, сухая трава), сетка и круг кисти,
+// вода на высоте 0: цвет и прозрачность по глубине, пена у берега, рябь.
+import * as THREE from 'three';
+import { fogHook } from '../sky.js';
+import { TEX, PHOTO, normalFrom } from '../textures.js';
+import { fbm, ridged } from '../w/map.js';
+import { MAPW, HM, RES, NV, N2, clamp, lerp, sst } from './common.js';
+
+const DK = 14;   // глубина воды в текстуре: 0…14 м
+export const TEMPLATES = { plain: 'Равнина', island: 'Остров', coast: 'Побережье', valley: 'Долина в горах' };
+
+export class EdTerrain {
+  constructor(road) {
+    this.H = new Float32Array(N2); this.D = new Float32Array(N2); this.P = new Uint8Array(N2 * 4);   // P: камень, горная трава, сухая земля, песок
+    this.Bd = new Float32Array(N2); this.By = new Float32Array(N2); this.Bb = new Uint8Array(N2); this.Bl = new Float32Array(N2);
+    this.corr = [];   // полосы дорог { x0, z0, y0, x1, z1, y1, w, br } и круги перекрёстков { c: 1, x, z, y, r }
+    const g = this.geo = new THREE.BufferGeometry(), pos = new Float32Array(N2 * 3), uv = new Float32Array(N2 * 2);
+    for (let j = 0, k = 0; j < NV; j++) for (let i = 0; i < NV; i++, k++) { const x = -HM + i * RES, z = -HM + j * RES; pos[k * 3] = x; pos[k * 3 + 2] = z; uv[k * 2] = x / 9; uv[k * 2 + 1] = z / 9; }
+    const idx = new Uint32Array((NV - 1) * (NV - 1) * 6); let q = 0;
+    for (let j = 0; j < NV - 1; j++) for (let i = 0; i < NV - 1; i++) { const a = j * NV + i, b = a + NV, c = a + 1, d = b + 1; idx[q++] = a; idx[q++] = b; idx[q++] = c; idx[q++] = c; idx[q++] = b; idx[q++] = d; }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(N2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(N2 * 3), 3, true).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aExt', new THREE.BufferAttribute(new Uint8Array(N2 * 3), 3, true).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), HM * 1.6); g.boundingBox = new THREE.Box3(new THREE.Vector3(-HM, -100, -HM), new THREE.Vector3(HM, 700, HM));
+    this.U = { uGrid: { value: 1 }, uBrush: { value: new THREE.Vector4(0, 0, 40, 0) }, uBrushC: { value: new THREE.Color(1, 1, 1) } };
+    this.mat = this.groundMat(road);
+    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.receiveShadow = true; this.mesh.frustumCulled = false;
+    this.group = new THREE.Group(); this.group.add(this.mesh);
+    // глубина воды — текстура для шейдера воды
+    this.dep = new Uint8Array(N2); this.depT = new THREE.DataTexture(this.dep, NV, NV, THREE.RedFormat, THREE.UnsignedByteType);
+    this.depT.magFilter = this.depT.minFilter = THREE.LinearFilter; this.depT.needsUpdate = true;
+    this.water = this.makeWater(); this.group.add(this.water);
+    // дно моря вокруг карты и обрыв по краю карты («стол» макета)
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1d3b44, roughness: 1 }));
+    floor.position.y = -34; this.group.add(floor);
+    this.skirtGeo = new THREE.BufferGeometry();
+    const sm = new THREE.MeshStandardMaterial({ map: PHOTO.cliff_d || null, normalMap: PHOTO.cliff_n || null, color: 0x9a8f80, roughness: 0.95, side: THREE.DoubleSide });
+    this.skirt = new THREE.Mesh(this.skirtGeo, sm); this.skirt.frustumCulled = false; this.group.add(this.skirt);
+    this.template('plain'); this.rebuildAll();
+  }
+  // земля: фото-слои Сольмары (трава, сухая земля, горная трава, скалы на склонах, песок у воды) + сетка + круг кисти
+  groundMat(road) {
+    const base = road.groundMat('sol'), m = base.clone(), bob = base.onBeforeCompile, U = this.U;
+    m.onBeforeCompile = (sh, r) => {
+      bob.call(m, sh, r); Object.assign(sh.uniforms, U);
+      sh.fragmentShader = 'uniform float uGrid; uniform vec4 uBrush; uniform vec3 uBrushC;\n' + sh.fragmentShader.replace('#include <fog_fragment>', `{
+        vec2 q = vWP.xz / 8.0, fq = max(fwidth(q), vec2(1e-4)), a = abs(fract(q - 0.5) - 0.5) / fq; float l1 = 1.0 - min(min(a.x, a.y), 1.0);
+        vec2 q2 = vWP.xz / 64.0, f2 = max(fwidth(q2), vec2(1e-5)), b = abs(fract(q2 - 0.5) - 0.5) / (f2 * 1.6); float l2 = 1.0 - min(min(b.x, b.y), 1.0);
+        float fine = 1.0 - smoothstep(0.12, 0.45, max(fq.x, fq.y));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), uGrid * (l1 * 0.14 * fine + l2 * 0.3));
+        if (uBrush.w > 0.0) { float d = distance(vWP.xz, uBrush.xy), fw = max(fwidth(d) * 1.5, 0.25);
+          float ring = 1.0 - smoothstep(0.0, fw, abs(d - uBrush.z)); float fill = (1.0 - smoothstep(uBrush.z - fw, uBrush.z, d)) * 0.12;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uBrushC, clamp(ring * 0.85 + fill, 0.0, 1.0) * uBrush.w); }
+      }
+      #include <fog_fragment>`);
+    };
+    m.customProgramCacheKey = () => 'med-ground';
+    return m;
+  }
+  // вода: мелко — бирюзовая и прозрачная, глубже — синяя; пена у берега, рябь двумя слоями
+  makeWater() {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), img = g.createImageData(256, 256);
+    const W = [[3, 1, 0.5, 0.1], [1, 4, 0.35, 1.3], [5, -2, 0.25, 2.1], [-2, 7, 0.18, 0.7], [9, 3, 0.12, 3.3], [-6, 11, 0.08, 4.1]];
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { let h = 0; for (const [a, b, amp, ph] of W) h += amp * Math.sin((a * x + b * y) / 256 * Math.PI * 2 + ph); const v = 128 + h * 120, i = (y * 256 + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+    g.putImageData(img, 0, 0);
+    const nrm = normalFrom(c, 3.2);
+    const m = new THREE.MeshStandardMaterial({ color: 0x0e4b63, roughness: 0.06, metalness: 0, transparent: true, normalMap: nrm, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.1, depthWrite: false });
+    const U = this.WU = { uDep: { value: this.depT }, uT: { value: 0 }, uShal: { value: new THREE.Color(0x2fa8a4) }, uDeep: { value: new THREE.Color(0x0b3d58) } };
+    m.onBeforeCompile = sh => {
+      fogHook(sh); Object.assign(sh.uniforms, U);
+      sh.vertexShader = 'varying vec3 vW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = `uniform sampler2D uDep; uniform float uT; uniform vec3 uShal, uDeep; varying vec3 vW; float wDepth, wFoam;\n` + sh.fragmentShader
+        .replace('#include <color_fragment>', `vec2 duv = (vW.xz + ${HM.toFixed(1)}) / ${MAPW.toFixed(1)};
+          wDepth = (duv.x < 0.0 || duv.y < 0.0 || duv.x > 1.0 || duv.y > 1.0) ? ${(DK * 2).toFixed(1)} : texture2D(uDep, duv).r * ${DK.toFixed(1)};
+          float nz = texture2D(normalMap, vW.xz * 0.05 + uT * vec2(0.013, 0.009)).r;
+          wFoam = (1.0 - smoothstep(0.0, 0.55, wDepth + (nz - 0.5) * 0.5)) * step(0.004, wDepth);
+          diffuseColor.rgb = mix(uShal, uDeep, smoothstep(0.0, 9.0, wDepth));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.96), wFoam * 0.75);
+          diffuseColor.a = mix(0.3, 0.93, smoothstep(0.0, 4.0, wDepth)) + wFoam * 0.5;`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.7, wFoam);')
+        .replace('#include <normal_fragment_maps>', `vec3 mapN = (texture2D(normalMap, vW.xz * 0.045 + uT * vec2(0.021, 0.012)).xyz * 2.0 - 1.0) + (texture2D(normalMap, vW.xz * 0.017 - uT * vec2(0.011, 0.016)).xyz * 2.0 - 1.0);
+          mapN.xy *= normalScale; normal = normalize(tbn * normalize(mapN));`);
+    };
+    m.customProgramCacheKey = () => 'med-water';
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000, 1, 1).rotateX(-Math.PI / 2), m);
+    w.geometry.attributes.uv.array.forEach((v, i, a) => { a[i] = v * 60000 / 40; });
+    w.renderOrder = 2; w.frustumCulled = false; return w;
+  }
+  // ---------- высоты ----------
+  sample(A, x, z) { const fx = clamp((x + HM) / RES, 0, NV - 1.0001), fz = clamp((z + HM) / RES, 0, NV - 1.0001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = j * NV + i;
+    return lerp(lerp(A[k], A[k + 1], u), lerp(A[k + NV], A[k + NV + 1], u), v); }
+  h(x, z) { return Math.abs(x) > HM || Math.abs(z) > HM ? -34 : this.sample(this.D, x, z); }
+  hr(x, z) { return Math.abs(x) > HM || Math.abs(z) > HM ? -34 : this.sample(this.H, x, z); }
+  surf(x, z) { return Math.max(this.h(x, z), 0); }   // то, во что упирается взгляд: земля или вода
+  // заготовки новой карты: со всех сторон море, чтобы макет был «островом» на столе
+  template(kind) {
+    const H = this.H;
+    for (let j = 0, k = 0; j < NV; j++) for (let i = 0; i < NV; i++, k++) {
+      const x = -HM + i * RES, z = -HM + j * RES, edge = Math.min(HM - Math.abs(x), HM - Math.abs(z)), und = (fbm(x * 0.0032 + 7, z * 0.0032 - 3, 3) - 0.5) * 3;
+      let h = 3 + und;
+      if (kind === 'island') { const r = Math.hypot(x, z * 1.08) / 800 + (fbm(x * 0.0021 + 3, z * 0.0021, 3) - 0.5) * 0.42; h = lerp(h + 14 * sst(0.55, 0.0, r) * fbm(x * 0.004, z * 0.004, 3), -12, sst(0.9, 1.08, r)); }
+      else if (kind === 'coast') { const c = z - (260 + (fbm(x * 0.0024, 7.3, 3) - 0.5) * 420); h = lerp(h + 30 * sst(-200, -900, c) * ridged(x * 0.0035, z * 0.0035, 4), -12, sst(-30, 110, c)); }
+      else if (kind === 'valley') { const e = Math.max(Math.abs(x), Math.abs(z)) / HM + (fbm(x * 0.003, z * 0.003, 2) - 0.5) * 0.2; h += sst(0.5, 0.9, e) * (50 + 190 * ridged(x * 0.0028 + 1.7, z * 0.0028 - 2.2, 5)); }
+      H[k] = lerp(-10, h, sst(4, 70, edge));
+    }
+    this.P.fill(0);
+  }
+  // ---------- дороги на рельефе: полотно срезает и насыпает, у мостов земля не трогается ----------
+  derive(i0 = 0, j0 = 0, i1 = NV - 1, j1 = NV - 1) {
+    const { H, D, Bd, By, Bb, Bl } = this, PAD = 46;
+    for (let j = j0; j <= j1; j++) { const o = j * NV; for (let i = i0; i <= i1; i++) Bd[o + i] = 1e9; }
+    for (const c of this.corr) {
+      let x0, x1, z0, z1;
+      if (c.c) { x0 = c.x - c.r; x1 = c.x + c.r; z0 = c.z - c.r; z1 = c.z + c.r; } else { x0 = Math.min(c.x0, c.x1) - c.w; x1 = Math.max(c.x0, c.x1) + c.w; z0 = Math.min(c.z0, c.z1) - c.w; z1 = Math.max(c.z0, c.z1) + c.w; }
+      const ia = Math.max(i0, Math.ceil((x0 - PAD + HM) / RES)), ib = Math.min(i1, Math.floor((x1 + PAD + HM) / RES)), ja = Math.max(j0, Math.ceil((z0 - PAD + HM) / RES)), jb = Math.min(j1, Math.floor((z1 + PAD + HM) / RES));
+      if (ia > ib || ja > jb) continue;
+      const dx = c.x1 - c.x0, dz = c.z1 - c.z0, l2 = dx * dx + dz * dz || 1;
+      for (let j = ja; j <= jb; j++) for (let i = ia; i <= ib; i++) {
+        const x = -HM + i * RES, z = -HM + j * RES, k = j * NV + i; let d, y;
+        if (c.c) { d = Math.hypot(x - c.x, z - c.z) - c.r; y = c.y; }
+        else { const t = clamp(((x - c.x0) * dx + (z - c.z0) * dz) / l2, 0, 1); d = Math.hypot(c.x0 + dx * t - x, c.z0 + dz * t - z) - c.w; y = c.y0 + (c.y1 - c.y0) * t; }
+        if (d < Bd[k]) { Bd[k] = d; By[k] = y; Bb[k] = c.br ? 1 : 0; Bl[k] = c.lift || 0; }
+      }
+    }
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const k = j * NV + i, h = H[k], d = Bd[k]; let v = h;
+      if (d < 1e8 && !Bb[k]) { if (d < 0) v = By[k] - 0.32; else { const ty = By[k] + Bl[k], F = clamp(Math.abs(ty - h) * 1.6, 3, 40); if (d < 4) v = ty; else if (d < 4 + F) v = lerp(ty, h, sst(4, 4 + F, d)); } }
+      D[k] = v;
+    }
+  }
+  // сетка, нормали, раскраска и глубина воды в прямоугольнике вершин
+  refresh(i0 = 0, j0 = 0, i1 = NV - 1, j1 = NV - 1) {
+    const D = this.D, P = this.P, A = this.geo.attributes, pos = A.position.array, nor = A.normal.array, col = A.color.array, ext = A.aExt.array, dep = this.dep;
+    i0 = Math.max(0, i0 - 1); j0 = Math.max(0, j0 - 1); i1 = Math.min(NV - 1, i1 + 1); j1 = Math.min(NV - 1, j1 + 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const k = j * NV + i, h = D[k], k3 = k * 3, p = k * 4;
+      pos[k3 + 1] = h;
+      const hl = D[i > 0 ? k - 1 : k], hr = D[i < NV - 1 ? k + 1 : k], hd = D[j > 0 ? k - NV : k], hu = D[j < NV - 1 ? k + NV : k];
+      const nx = (hl - hr) / ((i > 0 && i < NV - 1 ? 2 : 1) * RES), nz = (hd - hu) / ((j > 0 && j < NV - 1 ? 2 : 1) * RES), l = Math.hypot(nx, 1, nz);
+      nor[k3] = nx / l; nor[k3 + 1] = 1 / l; nor[k3 + 2] = nz / l;
+      col[k3] = P[p]; col[k3 + 1] = Math.max(P[p + 1], sst(22, 75, h) * 225); col[k3 + 2] = P[p + 2];
+      ext[k3] = Math.max(P[p + 3], (1 - sst(0.6, 2.2, h)) * 255); ext[k3 + 1] = 0; ext[k3 + 2] = 36;
+      dep[k] = clamp((0.02 - h) / DK, 0, 1) * 255;
+    }
+    const s = j0 * NV, n = (j1 - j0 + 1) * NV;
+    for (const [a, sz] of [[A.position, 3], [A.normal, 3], [A.color, 3], [A.aExt, 3]]) { a.addUpdateRange(s * sz, n * sz); a.needsUpdate = true; }
+    this.depT.needsUpdate = true;
+    if (j0 === 0 || i0 === 0 || j1 === NV - 1 || i1 === NV - 1) this.updateSkirt();
+  }
+  updateSkirt() {
+    const D = this.D, pos = [], uv = [], idx = [], B = -34;
+    const side = (k0, step, x0, z0, dx, dz) => {
+      const b = pos.length / 3;
+      for (let s = 0; s < NV; s++) { const k = k0 + s * step, x = x0 + dx * s * RES, z = z0 + dz * s * RES, h = Math.max(D[k], B + 0.1); pos.push(x, h, z, x, B, z); uv.push(s * RES / 12, h / 12, s * RES / 12, B / 12); }
+      for (let s = 0; s < NV - 1; s++) { const a = b + s * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+    };
+    side(0, 1, -HM, -HM, 1, 0); side(NV - 1, NV, HM, -HM, 0, 1); side(N2 - 1, -1, HM, HM, -1, 0); side(N2 - NV, -NV, -HM, HM, 0, -1);
+    const g = this.skirtGeo; g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+    for (let i = 0; i < g.attributes.normal.count; i++) g.attributes.normal.setXYZ(i, -g.attributes.normal.getX(i), -g.attributes.normal.getY(i), -g.attributes.normal.getZ(i));
+  }
+  rebuildAll() { this.derive(); this.refresh(); }
+  // ---------- кисть ----------
+  // op: up / down / flat / smooth / water / sand / rock / dry / grass; k — сила за этот кадр; ref — высота для «выровнять»
+  brush(op, x, z, R, k, ref) {
+    const i0 = Math.max(0, Math.floor((x - R + HM) / RES)), i1 = Math.min(NV - 1, Math.ceil((x + R + HM) / RES)), j0 = Math.max(0, Math.floor((z - R + HM) / RES)), j1 = Math.min(NV - 1, Math.ceil((z + R + HM) / RES));
+    if (i0 > i1 || j0 > j1) return null;
+    const H = this.H, P = this.P, paint = { rock: 0, dry: 2, sand: 3 }[op];
+    let avg = null;
+    if (op === 'smooth') { avg = new Float32Array((i1 - i0 + 1) * (j1 - j0 + 1)); for (let j = j0, q = 0; j <= j1; j++) for (let i = i0; i <= i1; i++, q++) { let s = 0, n = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= NV || jj >= NV) continue; s += H[jj * NV + ii]; n++; } avg[q] = s / n; } }
+    for (let j = j0, q = 0; j <= j1; j++) for (let i = i0; i <= i1; i++, q++) {
+      const px = -HM + i * RES, pz = -HM + j * RES, d = Math.hypot(px - x, pz - z); if (d >= R) continue;
+      const f = (1 - (d / R) ** 2) ** 2, kk = j * NV + i;
+      if (op === 'up') H[kk] += k * f * (0.5 + fbm(px * 0.011, pz * 0.011, 3));
+      else if (op === 'down') H[kk] -= k * f * (0.5 + fbm(px * 0.011 + 5, pz * 0.011, 3));
+      else if (op === 'flat') H[kk] += (ref - H[kk]) * Math.min(1, k * 0.2) * f;
+      else if (op === 'smooth') H[kk] += (avg[q] - H[kk]) * Math.min(1, k * 0.35) * f;
+      else if (op === 'water') H[kk] += (-6 - H[kk]) * Math.min(1, k * 0.06) * f;
+      else if (paint !== undefined) { const p = kk * 4; P[p + paint] = Math.min(255, P[p + paint] + k * 260 * f); for (let c = 0; c < 4; c++) if (c !== paint) P[p + c] = Math.max(0, P[p + c] - k * 160 * f); }
+      else if (op === 'grass') { const p = kk * 4; for (let c = 0; c < 4; c++) P[p + c] = Math.max(0, P[p + c] - k * 260 * f); }
+      H[kk] = clamp(H[kk], -40, 600);
+    }
+    return [i0, j0, i1, j1];
+  }
+  // ---------- сохранение ----------
+  packH() { const o = new Int16Array(N2); for (let k = 0; k < N2; k++) o[k] = clamp(Math.round(this.H[k] * 10), -32767, 32767); return o; }
+  unpackH(a) { for (let k = 0; k < N2; k++) this.H[k] = a[k] / 10; }
+}

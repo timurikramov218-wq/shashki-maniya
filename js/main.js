@@ -26,6 +26,7 @@ import { SkySystem } from './sky.js';
 import { DEM } from './dem.js';
 import { PHOTO } from './textures.js';
 import { makeTuner, prepTune, applyLook, stageBay, RIMS, CALS, FINISH } from './tuning.js';
+import { MapEditor } from './me/editor.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('ru-RU');
@@ -717,6 +718,16 @@ $('pick-back').onclick = closePicker; $('pick-go').onclick = () => pickOk();
   $('pick').addEventListener('pointerup', e => { if (sx === null) return; const d = e.clientX - sx; sx = null; if (Math.abs(d) > 50) pickStep(d < 0 ? 1 : -1); }); }   // свайп — следующая локация
 function setRoadVis(v) { for (const g of road.chunks.values()) g.visible = v; traffic.group.visible = v; }
 function leaveWorld() { pickPropsClear(); dragClear(); closeWorldMap(); zone = null; setC('zn', 'on', false); $('score').parentElement.hidden = false; $('hud').classList.remove('track'); $('lap-hud').hidden = true; lap = null; if (!WM) return; WM = null; world.show(false); track?.show(false); setRoadVis(true); lastBiome = ''; }
+// конструктор карты: своя сцена (пустой макет), меню прячется; открытый мир пока не открывается из меню
+let med = null, medNow = false;
+function openMapEditor() {
+  if (!garage || !worldReady || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; }
+  if (!med) med = new MapEditor({ renderer, road, root: $('med'), onExit: closeMapEditor, toast: note });
+  $('menu').hidden = true; audio.update(null, false);
+  med.scene.add(sky); if (envRT) med.scene.environment = envRT.texture;
+  med.open();
+}
+function closeMapEditor() { if (!med) return; med.close(); scene.add(sky); $('menu').hidden = false; showroom.idle = 0; }
 // открытый мир: строится один раз (несколько секунд), старт на пристани у озера
 function startWorld() {
   tuneSnap();
@@ -786,7 +797,7 @@ function updSnd() { const b = $('btn-snd'); if (!b) return; const off = audio.mu
 $('btn-snd').onclick = e => { e.stopPropagation(); audio.init(); const c = audio.ctx; if (c && c.state !== 'running') { audio.unlock(); if (audio.muted) audio.setMute(false); } else audio.setMute(!audio.muted); setTimeout(updSnd, 300); updSnd(); };
 setInterval(updSnd, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && audio.ctx) audio.unlock(); });
-$('btn-run').onclick = openPicker; $('btn-world').onclick = startWorld; $('btn-again').onclick = () => drag ? startDrag() : startRun(); $('btn-restart').onclick = () => drag ? startDrag() : WM && WM === track ? startTrack(track.def, lap?.mode === 'race' ? 'hot' : lap?.mode, { test: lap?.test }) : WM ? startWorld() : startRun();
+$('btn-run').onclick = openPicker; $('btn-world').onclick = () => openMapEditor(); $('btn-again').onclick = () => drag ? startDrag() : startRun(); $('btn-restart').onclick = () => drag ? startDrag() : WM && WM === track ? startTrack(track.def, lap?.mode === 'race' ? 'hot' : lap?.mode, { test: lap?.test }) : WM ? startWorld() : startRun();
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
 $('btn-gfx').onclick = () => { save.gfx = { high: 'ultra', ultra: '4k' }[save.gfx] || 'high'; persist(); applyGfx(); };
 
@@ -2393,6 +2404,18 @@ function frame() {
     audio.update(P, !P.crashed, rdt); fire.update(dt, P, !P.crashed);
   } else if (mapOpen && WM) {
     WM.update(rdt, t, -P.u, P.s, null); mapCam(); lighting(dt, t); mapCam(); scene.fog.near = 4500; scene.fog.far = 16000; drawWorldMap();
+  } else if (med && med.on) {
+    // конструктор карты: свет и небо по выбранному времени суток, камера — у редактора
+    medNow = true; audio.update(null, false);
+    const L = med.update(rdt, t), u = grade.uniforms, M = road.M;
+    renderer.toneMappingExposure = L.exposure; bloom.strength = L.bloom;
+    M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * 0.38; LAMP.value = L.night * 1.2; NIGHT.value = L.night; WIND.value = t;
+    sky.position.copy(med.camera.position);
+    const ch = skySys.update({ sun: med.sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, glow: 1, skyI: 1, night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark: 1, time: t });
+    if (!envRT || t - envT > 3 || (ch && t - envT > 0.5)) { envT = t; updateEnv(L.night); }
+    med.scene.environment = envRT.texture;
+    const G = L.grade || GRADE.desert; u.uSat.value = G[0]; u.uCon.value = G[1]; u.uTint.value.setRGB(...G[2]); u.uVig.value = 0.3; u.uGrain.value = 0.015; u.uTime.value = t % 100;
+    u.uSunI.value = 0; u.uBars.value = 0; u.uBlur.value = 0; if (u.uStreak) u.uStreak.value = 0.3 + L.night * 0.6;
   } else if (!playing && (!$('trkm').hidden || !$('tked').hidden)) {
     // меню трасс и конструктор: своя 3D-сцена с трассой, камера облетает её или слушается пальцев
     tvNow = true; tv.idle = (tv.idle || 0) + rdt; tv.auto = !$('trkm').hidden && tv.idle > 3 && !tvG.drag ? 0.045 : 0;
@@ -2432,7 +2455,7 @@ function frame() {
   if (FRN) { const R = FRN; $('fr').hidden = false; $('fr').style.setProperty('--fc', FR_COL[R.col]); const d = Math.round(R.s - P.s); setT('fr-d', WM ? Math.round(Math.hypot(R.s - P.s, R.u - P.u)) + ' м' : (d >= 0 ? '+' : '−') + Math.abs(d) + ' м'); setT('fr-s', fmt(R.score)); setC('fr', 'crash', R.crashed); }
   else if (!$('fr').hidden) $('fr').hidden = true;
   tuner.update(dt);   // петли капота/дверей доезжают и вне гаража; камера — только в режиме тюнинга
-  renderPass.scene = tvNow ? tv.scene : inGarage ? garage.scene : scene; renderPass.camera = tvNow ? tv.camera : camera; inGarage = false; tvNow = false;
+  renderPass.scene = tvNow ? tv.scene : medNow ? med.scene : inGarage ? garage.scene : scene; renderPass.camera = tvNow ? tv.camera : medNow ? med.camera : camera; inGarage = false; tvNow = false; medNow = false;
   composer.render();
 }
 
@@ -2642,5 +2665,5 @@ const bootUI = (() => {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sm = { world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sm = { openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })();

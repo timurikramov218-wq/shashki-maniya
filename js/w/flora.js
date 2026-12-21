@@ -9,12 +9,12 @@ import { WIND } from '../road.js';
 import { fogHook } from '../sky.js';
 import { TEX } from '../textures.js';
 
-const OLIVE = `{ float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(0.8, 0.9, 0.72) * 1.3, 0.7); }`;
-const tinted = (m, glsl, key) => { const c = m.clone(), base = m.onBeforeCompile, k0 = m.customProgramCacheKey ? m.customProgramCacheKey() : '';
+export const OLIVE = `{ float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(0.8, 0.9, 0.72) * 1.3, 0.7); }`;
+export const tinted = (m, glsl, key) => { const c = m.clone(), base = m.onBeforeCompile, k0 = m.customProgramCacheKey ? m.customProgramCacheKey() : '';
   c.onBeforeCompile = (sh, r) => { if (base) base.call(c, sh, r); else fogHook(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + glsl); };
   c.customProgramCacheKey = () => k0 + '-' + key; return c; };
 // кипарис: вытянутая «свеча» с комковатой хвоей; near — подробный, far — упрощённый
-function cypressGeo(seg, rings, seed) {
+export function cypressGeo(seg, rings, seed) {
   const r = rng(seed), pos = [], col = [], idx = [], H = 1, c = new THREE.Color();
   for (let j = 0; j <= rings; j++) { const t = j / rings, prof = Math.pow(Math.sin(Math.PI * (0.05 + 0.95 * t) * 0.5 + Math.PI * 0.5 * t), 0.6) * (1 - t) ** 0.55 * (t < 0.06 ? 0.55 + t * 7 : 1);
     for (let i = 0; i <= seg; i++) { const a = i / seg * Math.PI * 2, n = 1 + (seg > 6 ? 0.16 * Math.sin(a * 5 + t * 23 + r() * 0.5) + 0.1 * Math.sin(a * 9 - t * 41) : 0), rr = 0.11 * prof * n;
@@ -24,7 +24,7 @@ function cypressGeo(seg, rings, seed) {
   const uv = []; for (let j = 0; j <= rings; j++) for (let i = 0; i <= seg; i++) uv.push(i / seg * 3, j / rings * 14); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx); g.computeVertexNormals(); return g;
 }
-function cypressMat() {
+export function cypressMat() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, normalMap: TEX.noiseN, normalScale: new THREE.Vector2(1.6, 1.6), envMapIntensity: 0.35 });
   m.onBeforeCompile = sh => { fogHook(sh); sh.uniforms.uWind = WIND;
     sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>

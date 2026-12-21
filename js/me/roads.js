@@ -1,0 +1,453 @@
+// Конструктор карты — дороги. Граф: узлы и прямые отрезки; профиль идёт по рельефу (сглажен, над водой — мост
+// с пандусами). Узел с двумя дорогами одного типа — поворот дугой; с тремя и больше — перекрёсток: асфальт,
+// скруглённые бордюры, тротуары за углом, зебры, стоп-линии, светофоры; с одной — тупик с разворотом.
+// Разметка, фонари (и свет от них на асфальте ночью), мосты с парапетами и опорами. Под дорогами рельеф
+// срезается и подсыпается (полосы и круги для рельефа).
+import * as THREE from 'three';
+import { KIT, capture } from '../w/build.js';
+import { TEX, PHOTO, normalFrom } from '../textures.js';
+import { fogHook } from '../sky.js';
+import { LAMP } from '../road.js';
+import { bufGeo } from './models.js';
+import { clamp, lerp, sst } from './common.js';
+
+export const RT = {
+  street: { name: 'Улица', cw: 3.6, med: 0, sw: 3, sh: 0, R: 6, bend: 16, lamp: 30, lamps: true, city: true },
+  avenue: { name: 'Проспект', cw: 7, med: 1.6, sw: 4, sh: 0, R: 8, bend: 26, lamp: 32, lamps: true, city: true },
+  road: { name: 'Дорога', cw: 3.75, med: 0, sw: 0, sh: 1.4, R: 10, bend: 45, lamp: 40, lamps: false },
+  hwy: { name: 'Автострада', cw: 11.25, med: 1.6, sw: 0, sh: 2.6, R: 18, bend: 140, lamp: 44, lamps: true },
+  dirt: { name: 'Грунтовка', cw: 2.6, med: 0, sw: 0, sh: 0, R: 7, bend: 14, lamp: 0, lamps: false, dirt: true },
+};
+for (const t of Object.values(RT)) { t.hwC = t.med + t.cw; t.hwO = t.hwC + Math.max(t.sw, t.sh); t.lift = t.sw > 0 ? 0.1 : -0.05; }
+const SMOOTH = { hwy: 10, road: 5, avenue: 4, street: 3, dirt: 3 };
+const WHITE = [255, 255, 255], CURB = [222, 216, 204], POLE = [40, 43, 46];
+
+// ---------- сборщик геометрии ----------
+class GB {
+  constructor(extra) { this.P = []; this.N = []; this.U = []; this.C = []; this.I = []; this.X = extra ? [] : null; this.xs = extra || 0; this.n = 0; }
+  v(x, y, z, nx, ny, nz, u, w, c = WHITE, x4) { this.P.push(x, y, z); this.N.push(nx, ny, nz); this.U.push(u, w); this.C.push(c[0], c[1], c[2]); if (this.X) for (let i = 0; i < this.xs; i++) this.X.push(x4 ? x4[i] : 0); return this.n++; }
+  // треугольник лицом к нормали (nx, ny, nz): порядок вершин проверяется
+  t(a, b, c, nx, ny, nz) {
+    if (nx !== undefined) { const P = this.P, ax = P[a * 3], ay = P[a * 3 + 1], az = P[a * 3 + 2], ux = P[b * 3] - ax, uy = P[b * 3 + 1] - ay, uz = P[b * 3 + 2] - az, vx = P[c * 3] - ax, vy = P[c * 3 + 1] - ay, vz = P[c * 3 + 2] - az;
+      if ((uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz < 0) { this.I.push(a, c, b); return; } }
+    this.I.push(a, b, c);
+  }
+  // четырёхугольник p0..p3 (по кругу) лицом к нормали
+  q(p0, p1, p2, p3, n, uv, c, x4) {
+    const a = this.v(...p0, ...n, uv[0], uv[1], c, x4), b = this.v(...p1, ...n, uv[2], uv[3], c, x4), d = this.v(...p2, ...n, uv[4], uv[5], c, x4), e = this.v(...p3, ...n, uv[6], uv[7], c, x4);
+    this.t(a, b, d, ...n); this.t(a, d, e, ...n);
+  }
+  geo(name) {
+    if (!this.n) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.N, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.U, 2)); g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(this.C), 3, true));
+    if (this.X) g.setAttribute(name, new THREE.Float32BufferAttribute(this.X, this.xs));
+    g.setIndex(this.n > 65000 ? new THREE.Uint32BufferAttribute(this.I, 1) : new THREE.Uint16BufferAttribute(this.I, 1));
+    g.computeBoundingSphere(); return g;
+  }
+}
+// лента вдоль пути: рельсы (u0, y0) и (u1, y1) — смещение вбок и вверх; нормаль — (рельс1 − рельс0) × направление
+function rib(B, path, u0, y0, u1, y1, o = {}) {
+  const us = o.us || 4, c = o.c || WHITE, k0 = o.k0 || 0, k1 = o.k1 ?? path.length - 1;
+  let flip = null;
+  for (let k = k0; k <= k1; k++) {
+    const p = path[k], nx = -p.dz, nz = p.dx, ya = p.y + y0, yb = p.y + y1;
+    const ax = p.x + nx * u0, az = p.z + nz * u0, bx = p.x + nx * u1, bz = p.z + nz * u1;
+    const ex = bx - ax, ey = yb - ya, ez = bz - az, dl = Math.hypot(1, p.dy || 0), dx = p.dx / dl, dy = (p.dy || 0) / dl, dz = p.dz / dl;
+    let qx = ey * dz - ez * dy, qy = ez * dx - ex * dz, qz = ex * dy - ey * dx; const l = Math.hypot(qx, qy, qz) || 1; qx /= l; qy /= l; qz /= l;
+    if (o.f !== undefined) { const D = o.f === 'u' ? [0, 1, 0] : o.f === 'd' ? [0, -1, 0] : [nx * o.f, 0, nz * o.f]; if (qx * D[0] + qy * D[1] + qz * D[2] < 0) { qx = -qx; qy = -qy; qz = -qz; } }
+    const va = o.v0 ?? (o.vy ? ya : u0) / us, vb = o.v1 ?? (o.vy ? yb : u1) / us, su = (o.world ? null : p.s / us);
+    const a = B.v(ax, ya, az, qx, qy, qz, o.world ? ax / us : su, o.world ? az / us : va, c, o.lamp && [p.s - o.lamp[0] / 2, u0, o.lamp[0], o.lamp[1]]);
+    const b = B.v(bx, yb, bz, qx, qy, qz, o.world ? bx / us : su, o.world ? bz / us : vb, c, o.lamp && [p.s - o.lamp[0] / 2, u1, o.lamp[0], o.lamp[1]]);
+    if (k > k0) {
+      if (flip === null) { const P = B.P, i = a - 2, j = b - 2; const ux = P[j * 3] - P[i * 3], uy = P[j * 3 + 1] - P[i * 3 + 1], uz = P[j * 3 + 2] - P[i * 3 + 2], vx = P[a * 3] - P[i * 3], vy = P[a * 3 + 1] - P[i * 3 + 1], vz = P[a * 3 + 2] - P[i * 3 + 2];
+        flip = (uy * vz - uz * vy) * qx + (uz * vx - ux * vz) * qy + (ux * vy - uy * vx) * qz < 0; }
+      if (flip) { B.I.push(a - 2, a, b - 2, a, b, b - 2); } else { B.I.push(a - 2, b - 2, a, a, b - 2, b); }
+    }
+  }
+}
+// точка пути на расстоянии s от начала
+function at(path, s) {
+  let k = 0; while (k < path.length - 2 && path[k + 1].s < s) k++;
+  const a = path[k], b = path[k + 1] || a, f = b.s > a.s ? clamp((s - a.s) / (b.s - a.s), 0, 1) : 0;
+  return { x: lerp(a.x, b.x, f), z: lerp(a.z, b.z, f), y: lerp(a.y, b.y, f), dx: a.dx + (b.dx - a.dx) * f, dz: a.dz + (b.dz - a.dz) * f, dy: a.dy || 0, s };
+}
+// отрезок пути [s0, s1] (две точки, для штрихов и полос поперёк)
+const piece = (path, s0, s1) => { const a = at(path, s0), b = at(path, s1), l = Math.hypot(a.dx, a.dz) || 1; a.dx /= l; a.dz /= l; b.dx = a.dx; b.dz = a.dz; return [a, b]; };
+function segX(A, B, P, Q) {
+  const rx = B.x - A.x, rz = B.z - A.z, sx = Q.x - P.x, sz = Q.z - P.z, d = rx * sz - rz * sx; if (Math.abs(d) < 1e-9) return null;
+  const qx = P.x - A.x, qz = P.z - A.z, s = (qx * sz - qz * sx) / d, u = (qx * rz - qz * rx) / d;
+  if (s <= 0 || s >= 1 || u <= 0 || u >= 1) return null;
+  return { s, u, x: A.x + rx * s, z: A.z + rz * s };
+}
+// ящик: центр, ось a (горизонтальная, единичная), полуразмеры вдоль a, вверх, вдоль b = a × вверх
+function box(B, cx, cy, cz, ax, az, ha, hh, hb, c) {
+  const bx = -az, bz = ax, P = (sa, sy, sb) => [cx + ax * ha * sa + bx * hb * sb, cy + hh * sy, cz + az * ha * sa + bz * hb * sb];
+  const uv = [0, 0, 1, 0, 1, 1, 0, 1];
+  B.q(P(-1, 1, -1), P(1, 1, -1), P(1, 1, 1), P(-1, 1, 1), [0, 1, 0], uv, c);
+  B.q(P(-1, -1, -1), P(1, -1, -1), P(1, -1, 1), P(-1, -1, 1), [0, -1, 0], uv, c);
+  B.q(P(1, -1, -1), P(1, -1, 1), P(1, 1, 1), P(1, 1, -1), [ax, 0, az], uv, c);
+  B.q(P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1), P(-1, 1, -1), [-ax, 0, -az], uv, c);
+  B.q(P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1), [bx, 0, bz], uv, c);
+  B.q(P(-1, -1, -1), P(1, -1, -1), P(1, 1, -1), P(-1, 1, -1), [-bx, 0, -bz], uv, c);
+}
+
+// ---------- материалы ----------
+function asphaltTex(an) {
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), im = g.createImageData(S, S), d = im.data;
+  let sd = 9157; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < S * S; i++) { const r = rnd(); let v = 50 + (rnd() - 0.5) * 16; if (r < 0.06) v += 8 + rnd() * 22; else if (r < 0.1) v -= 9 + rnd() * 8; d[i * 4] = v; d[i * 4 + 1] = v + 1; d[i * 4 + 2] = v + 3; d[i * 4 + 3] = 255; }
+  g.putImageData(im, 0, 0);
+  for (let k = 0; k < 40; k++) { const x = rnd() * S, y = rnd() * S, r = 30 + rnd() * 110, gr = g.createRadialGradient(x, y, 0, x, y, r), a = rnd() < 0.5 ? 'rgba(10,10,12,' : 'rgba(92,90,86,';
+    gr.addColorStop(0, a + (0.05 + rnd() * 0.07) + ')'); gr.addColorStop(1, a + '0)'); g.fillStyle = gr; for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) g.fillRect(x - r + ox, y - r + oy, r * 2, r * 2); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = an;
+  return t;
+}
+function roadMat(map, key) {
+  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.9, normalMap: TEX.noiseN, normalScale: new THREE.Vector2(0.3, 0.3) });
+  m.onBeforeCompile = sh => {
+    fogHook(sh); sh.uniforms.uLamp = LAMP; sh.uniforms.macroMap = { value: TEX.macro };
+    sh.vertexShader = 'attribute vec4 aLamp; varying vec4 vLamp; varying vec2 vWxz;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLamp = aLamp; vWxz = (modelMatrix * vec4(position, 1.0)).xz;');
+    sh.fragmentShader = `uniform float uLamp; uniform sampler2D macroMap; varying vec4 vLamp; varying vec2 vWxz;
+      float lampE(float s, float u, float sp, float lo) {
+        if (sp < 1.0 || uLamp < 0.001) return 0.0;
+        float k0 = floor(s / sp + 0.5), E = 0.0;
+        for (int i = -2; i <= 2; i++) { float dx = s - (k0 + float(i)) * sp; for (int j = 0; j < 2; j++) { float du = u - (j == 0 ? -lo : lo); float d2 = dx * dx + du * du + 81.0; E += 900.0 / (d2 * sqrt(d2)); } }
+        return E * uLamp;
+      }
+      ` + sh.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float mac = texture2D(macroMap, vWxz * 0.021).r, mac2 = texture2D(macroMap, vWxz * 0.0047 + 0.3).r;
+        diffuseColor.rgb *= mix(0.84, 1.12, mac * 0.5 + mac2 * 0.5);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.3));
+        { float E = lampE(vLamp.x, vLamp.y, vLamp.z, vLamp.w); vec3 lc = vec3(1.0, 0.8, 0.55) * E;
+          reflectedLight.directDiffuse += diffuseColor.rgb * lc * 1.5; reflectedLight.directSpecular += lc * pow(1.0 - roughnessFactor, 2.0) * 0.8; }`);
+  };
+  m.customProgramCacheKey = () => 'med-road-' + key;
+  return m;
+}
+
+export class EdRoads {
+  constructor(ed) {
+    this.ed = ed; this.nodes = new Map(); this.edges = new Map(); this.nid = 1; this.eid = 1;
+    this.group = new THREE.Group(); this.meshes = []; this.corr = new Map(); this.dirty = true; this.SIGT = { value: 0 };
+    const an = Math.min(16, ed.renderer.capabilities.getMaxAnisotropy()), ph = n => PHOTO[n + '_d'] || null, pn = n => PHOTO[n + '_n'] || null;
+    const asph = asphaltTex(an);
+    this.M = {
+      asph: roadMat(asph, 'a'),
+      dirt: new THREE.MeshStandardMaterial({ map: ph('dryground'), normalMap: pn('dryground'), color: 0xd8c4a4, roughness: 0.97 }),
+      mark: new THREE.MeshStandardMaterial({ color: 0xeeeee8, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
+      grass: new THREE.MeshStandardMaterial({ map: ph('grass'), normalMap: pn('grass'), roughness: 0.95 }),
+      gravel: new THREE.MeshStandardMaterial({ map: ph('rocks') || ph('dryground'), normalMap: pn('rocks') || pn('dryground'), color: 0xc9c0b0, roughness: 0.96 }),
+      conc: new THREE.MeshStandardMaterial({ map: ph('concrete'), normalMap: pn('concrete'), color: 0xe8e4dc, roughness: 0.9 }),
+      pole: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.6 }),
+      lens: this.lensMat(),
+    };
+    for (const m of [this.M.grass, this.M.gravel, this.M.conc, this.M.dirt]) for (const t of [m.map, m.normalMap]) if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
+    this.bm = ed.objs.M; this.W = ed.objs.W;
+  }
+  lensMat() {
+    const m = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.25, emissive: 0xffffff }), U = this.SIGT;
+    m.onBeforeCompile = sh => { fogHook(sh); sh.uniforms.uSigT = U;
+      sh.vertexShader = 'attribute vec2 aSig; varying vec2 vSig;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSig = aSig;');
+      sh.fragmentShader = 'uniform float uSigT; varying vec2 vSig;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        { float t = mod(uSigT + vSig.y * 14.0, 28.0); float st = t < 11.0 ? 2.0 : (t < 14.0 ? 1.0 : 0.0);
+          vec3 c = vSig.x < 0.5 ? vec3(1.0, 0.06, 0.03) : (vSig.x < 1.5 ? vec3(1.0, 0.5, 0.02) : vec3(0.08, 1.0, 0.42));
+          float on = 1.0 - step(0.5, abs(vSig.x - st));
+          totalEmissiveRadiance = c * (on * 7.0 + 0.04); diffuseColor.rgb = c * 0.06; }`); };
+    m.customProgramCacheKey = () => 'med-lens'; return m;
+  }
+  // ---------- граф ----------
+  addNode(x, z, id) { const n = { id: id ?? this.nid++, x, z, tl: false }; this.nid = Math.max(this.nid, n.id + 1); this.nodes.set(n.id, n); this.dirty = true; return n; }
+  addEdge(a, b, t, lamps, id) {
+    if (a === b) return null;
+    for (const e of this.edges.values()) if ((e.a === a && e.b === b) || (e.a === b && e.b === a)) return null;
+    const e = { id: id ?? this.eid++, a, b, t, lamps: lamps ?? RT[t].lamps }; this.eid = Math.max(this.eid, e.id + 1); this.edges.set(e.id, e); this.dirty = true; return e;
+  }
+  deg(id) { let k = 0; for (const e of this.edges.values()) if (e.a === id || e.b === id) k++; return k; }
+  nearestNode(x, z, r, skip) { let best = null, bd = r; for (const n of this.nodes.values()) { if (n.id === skip) continue; const d = Math.hypot(n.x - x, n.z - z); if (d < bd) { bd = d; best = n; } } return best; }
+  nearestEdge(x, z, r) {
+    let best = null, bd = r;
+    for (const e of this.edges.values()) { const A = this.nodes.get(e.a), B = this.nodes.get(e.b), dx = B.x - A.x, dz = B.z - A.z, l2 = dx * dx + dz * dz || 1, t = clamp(((x - A.x) * dx + (z - A.z) * dz) / l2, 0, 1), px = A.x + dx * t, pz = A.z + dz * t, d = Math.hypot(px - x, pz - z) - RT[e.t].hwC;
+      if (d < bd) { bd = d; best = { e, t, x: px, z: pz, d, len: Math.sqrt(l2) }; } }
+    return best;
+  }
+  splitEdge(e, x, z) { const n = this.addNode(x, z); this.edges.delete(e.id); this.addEdge(e.a, n.id, e.t, e.lamps); this.addEdge(n.id, e.b, e.t, e.lamps); return n; }
+  // точка привязки: узел рядом, точка на дороге (дорога разрезается), иначе новый узел
+  snap(x, z, r, make = true) {
+    const n = this.nearestNode(x, z, r); if (n) return n;
+    const q = this.nearestEdge(x, z, r * 0.5);
+    if (q) { const A = this.nodes.get(q.e.a), B = this.nodes.get(q.e.b); if (q.t * q.len < 5) return A; if ((1 - q.t) * q.len < 5) return B; return make ? this.splitEdge(q.e, q.x, q.z) : { x: q.x, z: q.z }; }
+    return make ? this.addNode(x, z) : null;
+  }
+  // соединить узлы a и b; пересечённые дороги разрезаются — на пересечениях перекрёстки
+  link(a, b, t) {
+    const A = this.nodes.get(a), B = this.nodes.get(b), len = Math.hypot(B.x - A.x, B.z - A.z), hits = [], out = [];
+    if (len < 2) return out;
+    for (const e of this.edges.values()) { if (e.a === a || e.b === a || e.a === b || e.b === b) continue; const h = segX(A, B, this.nodes.get(e.a), this.nodes.get(e.b)); if (h) hits.push({ e, ...h }); }
+    hits.sort((p, q) => p.s - q.s);
+    const chain = [a];
+    for (const h of hits) {
+      if (h.s * len < 4 || (1 - h.s) * len < 4 || !this.edges.has(h.e.id)) continue;
+      let n = this.nearestNode(h.x, h.z, 4);
+      if (!n) { const P = this.nodes.get(h.e.a), Q = this.nodes.get(h.e.b), el = Math.hypot(Q.x - P.x, Q.z - P.z); n = h.u * el < 4 ? P : (1 - h.u) * el < 4 ? Q : this.splitEdge(h.e, h.x, h.z); }
+      if (n.id !== a && n.id !== b && chain[chain.length - 1] !== n.id) chain.push(n.id);
+    }
+    chain.push(b);
+    for (let i = 0; i + 1 < chain.length; i++) { const e = this.addEdge(chain[i], chain[i + 1], t); if (e) out.push(e); }
+    return out;
+  }
+  addRoad(pts, t, r) {
+    const ids = [];
+    for (const [x, z] of pts) { const n = this.snap(x, z, r); if (ids[ids.length - 1] !== n.id) ids.push(n.id); }
+    const out = []; for (let i = 0; i + 1 < ids.length; i++) out.push(...this.link(ids[i], ids[i + 1], t));
+    this.prune(); return out;
+  }
+  removeEdge(id) { if (this.edges.delete(id)) { this.prune(); this.dirty = true; } }
+  removeNode(id) { for (const e of [...this.edges.values()]) if (e.a === id || e.b === id) this.edges.delete(e.id); this.nodes.delete(id); this.prune(); this.dirty = true; }
+  prune() { const used = new Set(); for (const e of this.edges.values()) { used.add(e.a); used.add(e.b); } for (const id of [...this.nodes.keys()]) if (!used.has(id)) this.nodes.delete(id); this.dirty = true; }
+  // узел, брошенный на другой узел, сливается с ним
+  merge(id, into) {
+    for (const e of [...this.edges.values()]) { if (e.a === id) e.a = into; if (e.b === id) e.b = into; if (e.a === e.b) this.edges.delete(e.id); }
+    const seen = new Set(); for (const e of [...this.edges.values()]) { const k = Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b); if (seen.has(k)) this.edges.delete(e.id); else seen.add(k); }
+    this.nodes.delete(id); this.prune();
+  }
+  clear() { this.nodes.clear(); this.edges.clear(); this.dirty = true; }
+  pack() { return { nodes: [...this.nodes.values()].map(n => [n.id, Math.round(n.x * 10) / 10, Math.round(n.z * 10) / 10, n.tl ? 1 : 0]), edges: [...this.edges.values()].map(e => [e.id, e.a, e.b, e.t, e.lamps ? 1 : 0]) }; }
+  unpack(d) { this.clear(); for (const [id, x, z, tl] of d.nodes || []) this.addNode(x, z, id).tl = !!tl; for (const [id, a, b, t, l] of d.edges || []) if (this.nodes.has(a) && this.nodes.has(b) && RT[t]) this.addEdge(a, b, t, !!l, id); this.prune(); }
+
+  // ---------- пересборка ----------
+  // возвращает прямоугольник рельефа, который поменялся (или null)
+  rebuild() {
+    if (!this.dirty) return null;
+    this.dirty = false;
+    const T = this.ed.ter, nodes = this.nodes, adj = new Map();
+    for (const n of nodes.values()) adj.set(n.id, []);
+    for (const e of this.edges.values()) { const A = nodes.get(e.a), B = nodes.get(e.b); e.len = Math.max(0.01, Math.hypot(B.x - A.x, B.z - A.z)); e.dx = (B.x - A.x) / e.len; e.dz = (B.z - A.z) / e.len; e.ta = 0; e.tb = 0; adj.get(e.a).push(e); adj.get(e.b).push(e); }
+    for (const n of nodes.values()) {
+      let s = 0; for (const [a, b] of [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]]) s += T.hr(n.x + a, n.z + b);
+      const g = s / 5; n.y = g < 0.4 ? 6.5 : Math.max(g, 0.6);
+      const L = adj.get(n.id).map(e => { const o = e.a === n.id, dx = o ? e.dx : -e.dx, dz = o ? e.dz : -e.dz; return { e, end: o ? 'a' : 'b', dx, dz, nx: -dz, nz: dx, th: Math.atan2(dz, dx), R: RT[e.t] }; }).sort((p, q) => p.th - q.th);
+      n.L = L; if (!L.length) { n.kind = 'none'; continue; } n.kind = L.length === 1 ? 'end' : 'junc';
+      if (L.length === 2 && L[0].e.t === L[1].e.t) {
+        let ga = L[1].th - L[0].th; if (ga > Math.PI) ga = 2 * Math.PI - ga;
+        const dev = Math.PI - ga, R = L[0].R;
+        if (dev < 0.035) n.kind = 'straight';
+        else { const Lt = Math.min(R.bend * Math.tan(dev / 2), 0.45 * Math.min(L[0].e.len, L[1].e.len)), Rc = Lt / Math.tan(dev / 2);
+          if (Rc >= R.hwO + 1) { n.kind = 'bend'; n.Lt = Lt; n.Rc = Rc; n.ga = ga; for (const l of L) this.trim(l, Lt); } }
+      }
+      if (n.kind === 'junc' || n.kind === 'end') this.junction(n);
+    }
+    for (const e of this.edges.values()) this.profile(e);
+    // геометрия
+    const G = { asph: new GB(4), dirt: new GB(), mark: new GB(), pave: new GB(), trim: new GB(), grass: new GB(), gravel: new GB(), conc: new GB(), pole: new GB(), lens: new GB(2) };
+    const corr = new Map(), lamps = [];
+    for (const e of this.edges.values()) { const p = this.path(e); if (p) this.strip(G, p, e.R = RT[e.t], { e, lamps: e.lamps ? lamps : null, ja: this.isJ(e.a), jb: this.isJ(e.b), corr: corr.set('e' + e.id, []).get('e' + e.id) }); }
+    for (const n of nodes.values()) {
+      if (n.kind === 'none') continue;
+      const cl = corr.set('n' + n.id, []).get('n' + n.id);
+      if (n.kind === 'bend') { const p = this.arc(n); const l = n.L[0]; this.strip(G, p, l.R, { lamps: l.e.lamps || n.L[1].e.lamps ? lamps : null, corr: cl }); }
+      else if (n.kind === 'junc' || n.kind === 'end') this.junctionGeo(G, n, cl);
+    }
+    // фонари — модели из набора зданий
+    const parts = [];
+    if (lamps.length) { const bufs = capture(this.W, () => { for (const [x, z, y, fx, fz] of lamps) KIT.lampPost(this.bm, x, z, y, fx, fz); }); for (const B of bufs.values()) if (B.n) parts.push([bufGeo(B), B.mat, B.mat !== this.bm.lamp]); }
+    for (const m of this.meshes) { this.group.remove(m); m.geometry.dispose(); }
+    this.meshes = [];
+    const add = (g, mat, shadow = true) => { if (!g) return; const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = shadow; this.group.add(m); this.meshes.push(m); };
+    add(G.asph.geo('aLamp'), this.M.asph, false); add(G.dirt.geo(), this.M.dirt, false); add(G.mark.geo(), this.M.mark, false); add(G.pave.geo(), this.bm.pave); add(G.trim.geo(), this.bm.trim);
+    add(G.grass.geo(), this.M.grass); add(G.gravel.geo(), this.M.gravel, false); add(G.conc.geo(), this.M.conc); add(G.pole.geo(), this.M.pole); add(G.lens.geo('aSig'), this.M.lens, false);
+    for (const [g, m, sh] of parts) add(g, m, sh);
+    // рельеф: что поменялось в полосах
+    return this.corridors(corr);
+  }
+  isJ(id) { const n = this.nodes.get(id); return n && n.kind === 'junc' && n.L.length >= 3 ? n : null; }
+  trim(l, T) { if (l.end === 'a') l.e.ta = T; else l.e.tb = T; }
+  // перекрёсток: обрезка дорог (по скруглениям бордюров) и углы
+  junction(n) {
+    const L = n.L, k = L.length;
+    for (const l of L) { l.w = l.R.hwC; l.sw = Math.max(l.R.sw, l.R.sh); l.T = k >= 3 ? 1.5 : 0; }
+    n.C = [];
+    for (let i = 0; i < k; i++) {
+      const a = L[i], b = L[(i + 1) % k]; let g = b.th - a.th; if (k === 1) g = 2 * Math.PI; else if (g <= 0) g += 2 * Math.PI;
+      const C = { a, b, g, kind: 'flat' };
+      if (g < Math.PI - 0.12) {
+        const rx = -a.nx * a.w - b.nx * b.w, rz = -a.nz * a.w - b.nz * b.w, det = -a.dx * b.dz + b.dx * a.dz;
+        const t = (-rx * b.dz + b.dx * rz) / det, s = (a.dx * rz - rx * a.dz) / det, lim = Math.min(0.45 * a.e.len, 0.45 * b.e.len, 80);
+        if (t > 0 && s > 0 && t < lim && s < lim) {
+          let R = Math.max(Math.min(a.R.R, b.R.R), Math.max(a.R.sw, b.R.sw) + 0.6), tt = R / Math.tan(g / 2);
+          if (Math.max(t, s) + tt > lim) { tt = Math.max(0, lim - Math.max(t, s)); R = tt * Math.tan(g / 2); }
+          Object.assign(C, { kind: 'in', t, s, R, tt });
+          a.T = Math.max(a.T, t + tt + (k >= 3 ? 0.6 : 0.2)); b.T = Math.max(b.T, s + tt + (k >= 3 ? 0.6 : 0.2));
+        }
+      } else if (g > Math.PI + 0.12) C.kind = 'out';
+      n.C.push(C);
+    }
+    for (const l of L) { l.T = Math.min(l.T, 0.45 * l.e.len); this.trim(l, l.T); }
+  }
+  // профиль дороги: рельеф, сглаженный окном; над водой — мост на 6.5 м с пандусами; у узлов — высота узла
+  profile(e) {
+    const T = this.ed.ter, A = this.nodes.get(e.a), B = this.nodes.get(e.b), n = Math.max(2, Math.ceil(e.len / 4)), ds = e.len / n;
+    const g = new Float32Array(n + 1), y = new Float32Array(n + 1), br = new Uint8Array(n + 1), dW = new Float32Array(n + 1), W = SMOOTH[e.t] || 3;
+    for (let i = 0; i <= n; i++) g[i] = T.hr(A.x + e.dx * i * ds, A.z + e.dz * i * ds);
+    for (let i = 0; i <= n; i++) { let s = 0, c = 0; for (let j = Math.max(0, i - W); j <= Math.min(n, i + W); j++) { s += Math.max(g[j], 0.6); c++; } y[i] = s / c; }
+    let lw = -1e6; for (let i = 0; i <= n; i++) { if (g[i] < 0.4) lw = i; dW[i] = (i - lw) * ds; }
+    lw = 1e6; for (let i = n; i >= 0; i--) { if (g[i] < 0.4) lw = i; dW[i] = Math.min(dW[i], (lw - i) * ds); }
+    for (let i = 0; i <= n; i++) { const s = i * ds; let v = Math.max(y[i], 6.5 - 0.085 * dW[i]); v = lerp(A.y, v, sst(e.ta, e.ta + 30, s)); v = lerp(B.y, v, sst(e.tb, e.tb + 30, e.len - s)); y[i] = v; br[i] = g[i] < 0.4 || v - g[i] > 4.5 ? 1 : 0; }
+    e.P = { n, ds, y, br };
+  }
+  path(e) {
+    const A = this.nodes.get(e.a), s0 = e.ta, s1 = e.len - e.tb, L = s1 - s0; if (L < 0.3) return null;
+    const m = Math.max(1, Math.ceil(L / 3)), P = e.P, out = [];
+    for (let i = 0; i <= m; i++) { const s = s0 + L * i / m, f = clamp(s / P.ds, 0, P.n), k = Math.min(P.n - 1, Math.floor(f)), u = f - k;
+      out.push({ x: A.x + e.dx * s, z: A.z + e.dz * s, y: lerp(P.y[k], P.y[k + 1], u), dx: e.dx, dz: e.dz, s: s - s0, br: P.br[Math.round(f)] }); }
+    return slopes(out);
+  }
+  // поворот: дуга по центру дороги
+  arc(n) {
+    const T = this.ed.ter, [l0, l1] = n.L, bx = l0.dx + l1.dx, bz = l0.dz + l1.dz, bl = Math.hypot(bx, bz) || 1, D = n.Rc / Math.sin(n.ga / 2);
+    const ox = n.x + bx / bl * D, oz = n.z + bz / bl * D, p1 = [n.x + l0.dx * n.Lt, n.z + l0.dz * n.Lt], p2 = [n.x + l1.dx * n.Lt, n.z + l1.dz * n.Lt];
+    const f1 = Math.atan2(p1[1] - oz, p1[0] - ox); let df = Math.atan2(p2[1] - oz, p2[0] - ox) - f1; while (df > Math.PI) df -= 2 * Math.PI; while (df < -Math.PI) df += 2 * Math.PI;
+    const m = Math.max(2, Math.ceil(Math.abs(df) * n.Rc / 3)), sg = Math.sign(df), out = [];
+    for (let i = 0; i <= m; i++) { const f = f1 + df * i / m, x = ox + Math.cos(f) * n.Rc, z = oz + Math.sin(f) * n.Rc, g = T.hr(x, z);
+      out.push({ x, z, y: n.y, dx: -Math.sin(f) * sg, dz: Math.cos(f) * sg, s: Math.abs(df) * n.Rc * i / m, br: g < 0.4 || n.y - g > 4.5 ? 1 : 0, dy: 0 }); }
+    return out;
+  }
+  // полотно вдоль пути: асфальт, разметка, бордюры и тротуары (обочины), разделитель, мосты, фонари, зебры
+  strip(G, p, R, o) {
+    const len = p[p.length - 1].s, hw = R.hwC, ho = R.hwO, md = R.med;
+    // асфальт (со светом фонарей) или грунт
+    if (R.dirt) { rib(G.dirt, p, -hw, -0.04, hw, -0.04, { world: true, us: 5, f: 'u' }); for (const sd of [-1, 1]) rib(G.dirt, p, sd * hw, -0.04, sd * hw, -0.8, { vy: true, us: 5, f: sd }); }
+    else rib(G.asph, p, -hw, 0, hw, 0, { world: true, us: 8, f: 'u', lamp: o.lamps ? [R.lamp, R.sw > 0 ? hw - 0.4 : ho - 0.6] : [0, 0] });
+    // мосты: участки подряд
+    const runs = []; for (let k = 0; k < p.length; k++) { const b = p[k].br; if (!runs.length || runs[runs.length - 1].b !== b) runs.push({ b, k0: Math.max(0, k - (k ? 1 : 0)), k1: k }); else runs[runs.length - 1].k1 = k; }
+    const top = R.sw > 0 ? 0.15 : R.dirt ? -0.04 : -0.03;
+    for (const r of runs) {
+      const k0 = r.k0, k1 = Math.min(p.length - 1, r.k1 + 1); if (k1 <= k0) continue;
+      for (const sd of [-1, 1]) {
+        const u = sd * ho;
+        if (r.b) { rib(G.conc, p, u, top + 1.0, u, -1.4, { k0, k1, vy: true, f: sd });   // борт моста с парапетом
+          rib(G.conc, p, sd * (ho - 0.3), top + 1.0, u, top + 1.0, { k0, k1, f: 'u' }); rib(G.conc, p, sd * (ho - 0.3), top, sd * (ho - 0.3), top + 1.0, { k0, k1, vy: true, f: -sd }); }
+        else if (!R.dirt) rib(R.sw > 0 ? G.trim : G.gravel, p, u, top, u, -1.2, { k0, k1, vy: true, c: CURB, f: sd });
+      }
+      if (r.b) { rib(G.conc, p, -ho, -1.4, ho, -1.4, { k0, k1, f: 'd' });
+        for (let s = p[k0].s + 12; s < p[k1].s - 6; s += 24) { const q = at(p, s), gy = this.ed.ter.h(q.x, q.z) - 1; if (q.y - 1.4 - gy < 0.5) continue; const hh = (q.y - 1.4 - gy) / 2;
+          box(G.conc, q.x, gy + hh, q.z, -q.dz, q.dx, Math.min(ho - 1, 6), hh, 0.8); } }
+    }
+    // тротуары: бордюр (лицом к дороге), плитка; или обочины
+    for (const sd of [-1, 1]) {
+      if (R.sw > 0) { rib(G.trim, p, sd * hw, 0, sd * hw, top, { vy: true, c: CURB, f: -sd }); rib(G.trim, p, sd * hw, top, sd * (hw + 0.25), top, { c: CURB, f: 'u' }); rib(G.pave, p, sd * (hw + 0.25), top, sd * ho, top, { f: 'u' }); }
+      else if (R.sh > 0) rib(G.gravel, p, sd * hw, -0.03, sd * ho, -0.03, { us: 3, f: 'u' });
+    }
+    // разделитель: газон на бордюре (проспект), бетонный отбойник (автострада)
+    if (R.city && md > 0) { rib(G.grass, p, -md, 0.15, md, 0.15, { world: true, us: 3, f: 'u' }); for (const sd of [-1, 1]) rib(G.trim, p, sd * md, 0.15, sd * md, 0, { vy: true, c: CURB, f: sd }); }
+    else if (md > 0) { rib(G.conc, p, -0.3, 0.01, -0.12, 0.9); rib(G.conc, p, -0.12, 0.9, 0.12, 0.9); rib(G.conc, p, 0.12, 0.9, 0.3, 0.01); }
+    // разметка
+    const ja = o.ja, jb = o.jb, sA = ja ? 6.5 : 0, sB = len - (jb ? 6.5 : 0), M = G.mark;
+    const dash = (u, a, b, w = 0.15) => { for (let s = sA + a / 2; s + a < sB; s += a + b) { const q = piece(p, s, s + a); rib(M, q, u - w / 2, 0.012, u + w / 2, 0.012, { f: 'u' }); } };
+    const line = (u, w = 0.15) => { if (sB - sA < 1) return; const q = p.filter(x => x.s >= sA && x.s <= sB); if (q.length < 2) return; rib(M, q, u - w / 2, 0.012, u + w / 2, 0.012, { f: 'u' }); };
+    if (!R.dirt) {
+      if (R.city && md === 0) dash(0, 3, 5);
+      if (R.city && md > 0) for (const sd of [-1, 1]) dash(sd * (md + 3.5), 3, 6);
+      if (!R.city && md === 0) { dash(0, 4, 8); for (const sd of [-1, 1]) line(sd * (hw - 0.25), 0.18); }
+      if (!R.city && md > 0) { for (const sd of [-1, 1]) { line(sd * (md + 0.2), 0.18); line(sd * (hw - 0.3), 0.22); dash(sd * (md + 3.75), 6, 12); dash(sd * (md + 7.5), 6, 12); } }
+      // у перекрёстков: зебры (в городе) и стоп-линии
+      for (const [J, at0, sgn] of [[ja, 0, -1], [jb, len, 1]]) {
+        if (!J || len < 12) continue;
+        const S = s => at0 === 0 ? s : len - s;
+        if (R.city) for (let u = -hw + 0.4; u + 0.5 < hw - 0.3; u += 1.05) { if (Math.abs(u + 0.25) < md + 0.3) continue; const q = piece(p, Math.min(S(0.8), S(3.8)), Math.max(S(0.8), S(3.8))); rib(M, q, u, 0.012, u + 0.5, 0.012, { f: 'u' }); }
+        const q = piece(p, Math.min(S(4.3), S(4.75)), Math.max(S(4.3), S(4.75))), u0 = sgn * Math.max(md, 0.1), u1 = sgn * (hw - 0.2);
+        rib(M, q, Math.min(u0, u1), 0.012, Math.max(u0, u1), 0.012, { f: 'u' });
+      }
+    }
+    // фонари: с обеих сторон напротив друг друга (так же считается свет на асфальте)
+    if (o.lamps && R.lamp) for (let s = R.lamp / 2; s < len - 2; s += R.lamp) { const q = at(p, s), l = Math.hypot(q.dx, q.dz) || 1, dx = q.dx / l, dz = q.dz / l;
+      for (const sd of [-1, 1]) { const u = R.sw > 0 ? sd * (hw + 0.55) : sd * (ho + 0.4); o.lamps.push([q.x - dz * u, q.z + dx * u, q.y + (R.sw > 0 ? top : -0.03), dz * sd, -dx * sd]); } }
+    // полосы для рельефа
+    if (o.corr) for (let k = 0; k + 1 < p.length; k += 2) { const a = p[k], b = p[Math.min(p.length - 1, k + 2)]; o.corr.push({ x0: a.x, z0: a.z, y0: a.y, x1: b.x, z1: b.z, y1: b.y, w: ho, br: a.br && b.br ? 1 : 0, lift: R.lift }); }
+  }
+  // асфальт перекрёстка (веер от центра), углы тротуаров, светофоры
+  junctionGeo(G, n, cl) {
+    const L = n.L, k = L.length, y = n.y, P = [], N = [n.x, n.z];
+    const pt = (l, t, u) => [n.x + l.dx * t + l.nx * u, n.z + l.dz * t + l.nz * u];
+    const corners = [];
+    for (let i = 0; i < k; i++) {
+      const C = n.C[i], a = C.a, b = C.b, q = [pt(a, a.T, a.w)];
+      if (C.kind === 'in') {
+        const cx = n.x + a.dx * C.t + a.nx * a.w, cz = n.z + a.dz * C.t + a.nz * a.w;
+        if (C.R > 0.3) { const p1 = pt(a, C.t + C.tt, a.w), p2 = pt(b, C.s + C.tt, -b.w), bx = a.dx + b.dx, bz = a.dz + b.dz, bl = Math.hypot(bx, bz) || 1, D = C.R / Math.sin(C.g / 2), ox = cx + bx / bl * D, oz = cz + bz / bl * D;
+          const f1 = Math.atan2(p1[1] - oz, p1[0] - ox); let df = Math.atan2(p2[1] - oz, p2[0] - ox) - f1; while (df > Math.PI) df -= 2 * Math.PI; while (df < -Math.PI) df += 2 * Math.PI;
+          const m = Math.max(2, Math.ceil(Math.abs(df) / 0.18)); for (let j = 0; j <= m; j++) { const f = f1 + df * j / m; q.push([ox + Math.cos(f) * C.R, oz + Math.sin(f) * C.R]); } }
+        else q.push([cx, cz]);
+      } else if (C.kind === 'out') { const f0 = Math.atan2(a.nz, a.nx), df = C.g - Math.PI, m = Math.max(2, Math.ceil(df / 0.2));
+        for (let j = 0; j <= m; j++) { const f = f0 + df * j / m, w = lerp(a.w, b.w, j / m); q.push([n.x + Math.cos(f) * w, n.z + Math.sin(f) * w]); } }
+      q.push(pt(b, b.T, -b.w));
+      corners.push(q);
+      P.push(pt(a, a.T, -a.w)); for (const v of q) P.push(v);
+    }
+    // асфальт: веер (у перекрёстка нет света фонарей по длине — только общий)
+    const A = G.asph, c = A.v(n.x, y, n.z, 0, 1, 0, n.x / 8, n.z / 8, WHITE, [0, 0, 0, 0]);
+    const ids = P.map(v => A.v(v[0], y, v[1], 0, 1, 0, v[0] / 8, v[1] / 8, WHITE, [0, 0, 0, 0]));
+    for (let i = 0; i < ids.length; i++) A.t(c, ids[(i + 1) % ids.length], ids[i], 0, 1, 0);
+    // углы: тротуар (бордюр, плитка, стенка вниз) или обочина
+    for (let i = 0; i < k; i++) {
+      const C = n.C[i], a = C.a, b = C.b, q = corners[i], m = q.length; if (m < 2) continue;
+      const swA = a.R.sw > 0 ? a.R.sw : a.R.sh, swB = b.R.sw > 0 ? b.R.sw : b.R.sh, city = a.R.sw > 0 || b.R.sw > 0; if (swA + swB < 0.1) continue;
+      const out = q.map((v, j) => { if (j === 0) return [a.nx, a.nz]; if (j === m - 1) return [-b.nx, -b.nz];
+        const p0 = q[j - 1], p1 = q[j + 1], tx = p1[0] - p0[0], tz = p1[1] - p0[1], l = Math.hypot(tx, tz) || 1; return [tz / l, -tx / l]; });
+      const wd = q.map((v, j) => lerp(swA, swB, j / (m - 1)));
+      const top = city ? 0.15 : -0.03, Bt = city ? G.pave : G.gravel;
+      for (let j = 0; j + 1 < m; j++) {
+        const i0 = q[j], i1 = q[j + 1], o0 = [i0[0] + out[j][0] * wd[j], i0[1] + out[j][1] * wd[j]], o1 = [i1[0] + out[j + 1][0] * wd[j + 1], i1[1] + out[j + 1][1] * wd[j + 1]];
+        if (Math.hypot(i1[0] - i0[0], i1[1] - i0[1]) < 0.01 && Math.hypot(o1[0] - o0[0], o1[1] - o0[1]) < 0.01) continue;
+        const uv = [i0[0] / 4, i0[1] / 4, i1[0] / 4, i1[1] / 4, o1[0] / 4, o1[1] / 4, o0[0] / 4, o0[1] / 4];
+        Bt.q([i0[0], y + top, i0[1]], [i1[0], y + top, i1[1]], [o1[0], y + top, o1[1]], [o0[0], y + top, o0[1]], [0, 1, 0], uv);
+        const fx = -(out[j][0] + out[j + 1][0]) / 2, fz = -(out[j][1] + out[j + 1][1]) / 2;
+        if (city) G.trim.q([i0[0], y, i0[1]], [i1[0], y, i1[1]], [i1[0], y + top, i1[1]], [i0[0], y + top, i0[1]], [fx, 0, fz], [0, 0, 1, 0, 1, 0.1, 0, 0.1], CURB);
+        (city ? G.trim : G.gravel).q([o0[0], y + top, o0[1]], [o1[0], y + top, o1[1]], [o1[0], y - 1.2, o1[1]], [o0[0], y - 1.2, o0[1]], [-fx, 0, -fz], [0, 0, 1, 0, 1, 0.3, 0, 0.3], CURB);
+      }
+    }
+    // светофоры: на каждом въезде справа по ходу, у широких дорог — ещё и над полосами; две группы направлений
+    if (n.tl && k >= 3) {
+      const ref = L[0];
+      for (const l of L) {
+        const grp = Math.abs(l.dx * ref.dx + l.dz * ref.dz) > 0.7 ? 0 : 1, t = l.T + 1.3, u = -(l.w + 0.75), px = n.x + l.dx * t + l.nx * u, pz = n.z + l.dz * t + l.nz * u, py = y + (l.R.sw > 0 ? 0.15 : 0);
+        const mast = l.w >= 6, H = mast ? 6.2 : 3.6;
+        box(G.pole, px, py + H / 2, pz, l.dx, l.dz, 0.07, H / 2, 0.07, POLE);
+        const head = (hx, hz, hy) => { box(G.pole, hx, hy, hz, l.dx, l.dz, 0.15, 0.5, 0.19, POLE);
+          for (let j = 0; j < 3; j++) { const ly = hy + 0.3 - j * 0.3, fx = hx + l.dx * 0.16, fz = hz + l.dz * 0.16, ax = -l.dz, az = l.dx, r = 0.11;
+            G.lens.q([fx - ax * r, ly - r, fz - az * r], [fx + ax * r, ly - r, fz + az * r], [fx + ax * r, ly + r, fz + az * r], [fx - ax * r, ly + r, fz - az * r], [l.dx, 0, l.dz], [0, 0, 1, 0, 1, 1, 0, 1], WHITE, [j, grp]);
+            box(G.pole, fx + l.dx * 0.1, ly + r + 0.02, fz + l.dz * 0.1, l.dx, l.dz, 0.12, 0.015, 0.14, POLE); } };
+        head(px + l.dx * 0.05, pz + l.dz * 0.05, py + (mast ? 4.6 : 2.9));
+        if (mast) { const al = l.w * 0.62, mx = px + l.nx * al / 2, mz = pz + l.nz * al / 2; box(G.pole, mx, py + H - 0.25, mz, l.nx, l.nz, al / 2 + 0.1, 0.06, 0.06, POLE);
+          head(px + l.nx * al, pz + l.nz * al, py + H - 0.9); }
+      }
+    }
+    // рельеф: круг под асфальтом и «спицы» до начала дорог
+    let r = 0; for (const l of L) r = Math.max(r, Math.hypot(l.T, l.w));
+    cl.push({ c: 1, x: n.x, z: n.z, y, r: Math.max(r, 2), lift: Math.max(...L.map(l => l.R.lift)) });
+    for (const l of L) if (l.T > 0.5) cl.push({ x0: n.x, z0: n.z, y0: y, x1: n.x + l.dx * l.T, z1: n.z + l.dz * l.T, y1: y, w: l.R.hwO, br: 0, lift: l.R.lift });
+    if (k === 1) cl.push({ c: 1, x: n.x, z: n.z, y, r: L[0].R.hwO, lift: L[0].R.lift });
+  }
+  // полосы рельефа: сравниваем с прошлой сборкой, перестраиваем рельеф только там, где что-то поменялось
+  corridors(corr) {
+    const T = this.ed.ter, PAD = 50, box = [1e9, 1e9, -1e9, -1e9], grow = c => { if (c.c) { box[0] = Math.min(box[0], c.x - c.r); box[1] = Math.min(box[1], c.z - c.r); box[2] = Math.max(box[2], c.x + c.r); box[3] = Math.max(box[3], c.z + c.r); } else { box[0] = Math.min(box[0], c.x0 - c.w, c.x1 - c.w); box[1] = Math.min(box[1], c.z0 - c.w, c.z1 - c.w); box[2] = Math.max(box[2], c.x0 + c.w, c.x1 + c.w); box[3] = Math.max(box[3], c.z0 + c.w, c.z1 + c.w); } };
+    const sig = L => L.map(c => c.c ? [c.x, c.z, c.y, c.r, c.lift].map(v => v.toFixed(2)).join() : [c.x0, c.z0, c.y0, c.x1, c.z1, c.y1, c.w, c.br, c.lift].map(v => v.toFixed(2)).join()).join('|');
+    let any = false; const next = new Map();
+    for (const [k, L] of corr) { const s = sig(L), old = this.corr.get(k); next.set(k, { L, s }); if (!old || old.s !== s) { any = true; L.forEach(grow); if (old) old.L.forEach(grow); } }
+    for (const [k, old] of this.corr) if (!next.has(k)) { any = true; old.L.forEach(grow); }
+    this.corr = next;
+    T.corr = []; for (const { L } of next.values()) for (const c of L) T.corr.push(c);
+    if (!any) return null;
+    return [box[0] - PAD, box[1] - PAD, box[2] + PAD, box[3] + PAD];
+  }
+  // для выбора: ближайшая дорога или узел под точкой
+  hit(x, z) {
+    const n = this.nearestNode(x, z, 8); if (n) return { node: n };
+    const q = this.nearestEdge(x, z, 2); if (q) return { edge: q.e };
+    return null;
+  }
+}
+function slopes(p) { for (let i = 0; i < p.length; i++) { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)]; p[i].dy = (b.y - a.y) / Math.max(0.01, Math.hypot(b.x - a.x, b.z - a.z)); } return p; }

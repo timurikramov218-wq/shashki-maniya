@@ -1,0 +1,289 @@
+// Конструктор карты — 3D-модели. Здания — те же генераторы, что строят Сольмару (дом с магазинами, жилой дом, палаццо
+// с двором, высотка, вилла, сельский дом, хутор, церковь, собор, крепость, площадь, фонарь): каждая модель собирается
+// отдельно в своей системе координат (фасад — к +z) и кэшируется; на карте здания сливаются в участки 256 × 256 м
+// по материалам. Природа (кипарис, олива, пальма, сосна, дуб, куст, камень, скала) — экземплярами: вблизи полные
+// модели, вдали — картинки, как в игре.
+import * as THREE from 'three';
+import { KIT, capture } from '../w/build.js';
+import { cypressGeo, cypressMat, tinted, OLIVE } from '../w/flora.js';
+import { fogHook } from '../sky.js';
+import { HM, clamp } from './common.js';
+
+const BAY = KIT.BAY;
+const pal = (r, P, k = 1) => KIT.lin(r.pick(P), k);
+const extra = r => ({ shut: KIT.lin(r.pick(KIT.P_SHUT)), roofC: KIT.lin(r.pick(KIT.P_ROOF)), ku: r() * 4 | 0, kv: r() * 4 | 0, rg: r() * 2 | 0 });
+// w, d — ширина и глубина (в пролётах по 3.2 м, у высотки — по 3.5 м, у площади — по 4 м), f — этажи: [мин, макс, по умолчанию]
+export const BLD = {
+  shop: { name: 'Дом с магазинами', sub: 'витрины, маркизы, балконы', w: [3, 10, 5], d: [3, 7, 4], f: [2, 7, 3],
+    make: (W, M, F, o, r, fd) => KIT.cityHouse(W, M, F, o.w * BAY, o.d * BAY, { base: 0, found: -fd, nf: o.f, gnd: true, det: true, roof: r() < 0.4 && o.f <= 5 ? 'hip' : 'flat', wall: pal(r, r() < 0.25 ? KIT.P_PASTEL : KIT.P_CITY, 0.94 + r() * 0.1), ...extra(r) }, r) },
+  apt: { name: 'Жилой дом', sub: 'квартиры, балконы', w: [3, 12, 6], d: [3, 8, 4], f: [2, 10, 5],
+    make: (W, M, F, o, r, fd) => KIT.cityHouse(W, M, F, o.w * BAY, o.d * BAY, { base: 0, found: -fd, nf: o.f, gnd: false, det: true, roof: r() < 0.45 && o.f <= 5 ? 'hip' : 'flat', wall: pal(r, r() < 0.2 ? KIT.P_PASTEL : KIT.P_CITY, 0.94 + r() * 0.1), ...extra(r) }, r) },
+  palazzo: { name: 'Палаццо', sub: 'дом с внутренним двором', w: [9, 16, 12], d: [8, 14, 10], f: [2, 6, 4], trees: true,
+    make: (W, M, F, o, r, fd) => KIT.palazzoModel(W, M, F, o.w, o.d, { base: 0, found: -fd, nf: o.f, pastel: r() < 0.25, lane: 0 }, r) },
+  tower: { name: 'Высотка', sub: 'стекло и бетон', w: [4, 9, 6], f: [8, 34, 16], unit: 3.5,
+    make: (W, M, F, o, r, fd) => KIT.tower(W, M, F, o.w * 3.5, o.w * 3.5, o.f, 0, -fd) },
+  villa: { name: 'Вилла', sub: 'пастельная', w: [3, 6, 4], d: [2, 4, 3], f: [1, 3, 2],
+    make: (W, M, F, o, r, fd) => KIT.vHouse(W, M, F, o.w * BAY, o.d * BAY, { base: 0, found: -fd, nfl: o.f, roof: r() < 0.55 ? 'hip' : 'flat', det: true, wall: pal(r, KIT.P_PASTEL, 0.93 + r() * 0.1), ...extra(r) }, r) },
+  house: { name: 'Сельский дом', sub: 'черепица, ставни', w: [2, 4, 3], d: [2, 3, 2], f: [1, 3, 2],
+    make: (W, M, F, o, r, fd) => KIT.vHouse(W, M, F, o.w * BAY, o.d * BAY, { base: 0, found: -fd, nfl: o.f, roof: r() < 0.55 ? 'gable' : 'hip', det: true, wall: pal(r, KIT.P_VIL, 0.93 + r() * 0.1), ...extra(r) }, r) },
+  farm: { name: 'Хутор', sub: 'дом с пристройкой', w: [3, 5, 3], d: [2, 3, 2], f: [1, 2, 2], extraW: 2,
+    make: (W, M, F, o, r, fd) => { const Wd = o.w * BAY, Dp = o.d * BAY, aw = 2 * BAY, A = KIT.sub(F, -aw / 2, 0, 0, 1);
+      const q = { base: 0, found: -fd, nfl: o.f, roof: r() < 0.7 ? 'hip' : 'gable', det: true, wall: pal(r, KIT.P_FARM, 0.92 + r() * 0.12), ...extra(r) };
+      KIT.vHouse(W, M, A, Wd, Dp, q, r); KIT.vHouse(W, M, KIT.sub(F, Wd / 2, -0.4, 0, 1), aw, Dp - 0.8, { ...q, nfl: 1, roof: 'gable', ku: r() * 4 | 0 }, r); } },
+  church: { name: 'Церковь', sub: 'с колокольней', size: [14.4, 19.2], trees: true,
+    make: (W, M, F, o, r, fd) => KIT.church(W, M, F, { Wn: 9.6, Dn: 19.2, Hn: 9.5, Hc: 20 + r() * 5, Cw: 4.2, off: 2.4, base: 0, found: -fd }, r) },
+  cathedral: { name: 'Собор', sub: 'колокольня с часами', size: [23.2, 34], trees: true,
+    make: (W, M, F, o, r, fd) => KIT.church(W, M, F, { Wn: 16, Dn: 34, Hn: 19, Hc: 40, Cw: 6.4, off: 3.6, base: 0, found: -fd }, r) },
+  castle: { name: 'Крепость', sub: 'стены, башни, донжон', size: [128, 104], center: true, terrain: true, trees: true,
+    make: (W, M, F, o, r) => KIT.castleModel(W, M, 0, 0, r) },
+  plaza: { name: 'Площадь', sub: 'брусчатка', w: [2, 24, 6], d: [2, 24, 6], unit: 4, flat: true, terrain: true,
+    make: (W, M, F, o) => KIT.paveRect(W, M, F, -o.w * 2, o.w * 2, -o.d * 2, o.d * 2, 0.14) },
+  lamp: { name: 'Фонарь', sub: 'уличный', size: [0.6, 0.6],
+    make: (W, M) => KIT.lampPost(M, 0, 0, 0, 0, 1) },
+};
+// природа: sc — [мин, макс, по умолчанию] (у кипариса — высота в м, у камней и скал — высота в м, у остальных — масштаб)
+export const NAT = {
+  cypress: { name: 'Кипарис', sc: [8, 18, 12], kinds: ['cypress'] },
+  olive: { name: 'Олива', sc: [0.3, 0.65, 0.45], kinds: ['olive'] },
+  palm: { name: 'Пальма', sc: [0.7, 1.3, 1], kinds: ['palm'] },
+  pine: { name: 'Сосна', sc: [0.6, 1.3, 0.95], kinds: ['pineA', 'pineB', 'pineC'] },
+  oak: { name: 'Дуб', sc: [0.55, 1.1, 0.8], kinds: ['oakA', 'oakB', 'ash'] },
+  bush: { name: 'Куст', sc: [0.8, 2.6, 1.6], kinds: ['bush'] },
+  rock: { name: 'Камень', sc: [0.8, 6, 2.2], kinds: ['namaqualand_boulder_05', 'namaqualand_boulder_02', 'coast_rocks_05', 'rock_moss_set_01'] },
+  cliff: { name: 'Скала', sc: [4, 30, 12], kinds: ['rock_face_01', 'mountainside', 'namaqualand_cliff_01', 'rock_face_02'] },
+};
+// кисти «лес»: какие деревья и как часто
+export const FOREST = {
+  f_pine: { name: 'Сосновый лес', mix: [['pine', 0.85], ['bush', 0.15]], gap: 6.5 },
+  f_oak: { name: 'Лиственный лес', mix: [['oak', 0.7], ['bush', 0.2], ['olive', 0.1]], gap: 7 },
+  f_med: { name: 'Маквис', mix: [['olive', 0.32], ['cypress', 0.18], ['oak', 0.1], ['bush', 0.4]], gap: 5.5 },
+  f_olive: { name: 'Оливковая роща', mix: [['olive', 1]], gap: 7.5 },
+  f_bush: { name: 'Кусты и камни', mix: [['bush', 0.82], ['rock', 0.18]], gap: 3.6 },
+};
+// пятно постройки (половины ширины и глубины, м) — для высоты земли и выбора
+export function dims(o) {
+  const B = BLD[o.k]; if (!B) return [1, 1];
+  if (B.size) return [B.size[0] / 2, B.size[1] / 2];
+  const u = B.unit || BAY, w = (o.w + (B.extraW || 0)) * u / 2;
+  return [w, (B.d ? o.d : o.w) * u / 2];
+}
+export const natKind = o => { const L = NAT[o.k].kinds; return L[(o.v || 0) % L.length]; };
+
+// буфер генератора → геометрия
+export function bufGeo(B) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(B.P.slice(0, B.n * 3), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(B.N.slice(0, B.n * 3), 3, true));
+  g.setAttribute('uv', new THREE.BufferAttribute(B.U.slice(0, B.n * 2), 2));
+  g.setAttribute('color', new THREE.BufferAttribute(B.Cl.slice(0, B.n * 3), 3, true));
+  g.setAttribute('aShut', new THREE.BufferAttribute(B.S.slice(0, B.n * 4), 4, true));
+  g.setIndex(new THREE.BufferAttribute(B.I.slice(0, B.ni), 1));
+  g.computeBoundingBox(); g.computeBoundingSphere();
+  return g;
+}
+// слияние копий моделей (поворот вокруг вертикали + сдвиг) в одну геометрию
+function mergeXf(list) {
+  let nv = 0, ni = 0; for (const [g] of list) { nv += g.attributes.position.count; ni += g.index.count; }
+  const P = new Float32Array(nv * 3), N = new Int8Array(nv * 3), U = new Float32Array(nv * 2), C = new Uint8Array(nv * 3), S = new Uint8Array(nv * 4), I = new Uint32Array(ni);
+  let ov = 0, oi = 0;
+  for (const [g, o] of list) {
+    const A = g.attributes, p = A.position.array, n = A.normal.array, ix = g.index.array, cnt = A.position.count, cs = Math.cos(o.r), sn = Math.sin(o.r);
+    for (let v = 0; v < cnt; v++) { const v3 = v * 3, q = (ov + v) * 3, x = p[v3], z = p[v3 + 2], nx = n[v3], nz = n[v3 + 2];
+      P[q] = o.x + x * cs + z * sn; P[q + 1] = o.y + p[v3 + 1]; P[q + 2] = o.z - x * sn + z * cs;
+      N[q] = Math.round(nx * cs + nz * sn); N[q + 1] = n[v3 + 1]; N[q + 2] = Math.round(-nx * sn + nz * cs); }
+    U.set(A.uv.array, ov * 2); C.set(A.color.array, ov * 3); S.set(A.aShut.array, ov * 4);
+    for (let k = 0; k < ix.length; k++) I[oi + k] = ix[k] + ov;
+    ov += cnt; oi += ix.length;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3, true)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+  g.setAttribute('color', new THREE.BufferAttribute(C, 3, true)); g.setAttribute('aShut', new THREE.BufferAttribute(S, 4, true)); g.setIndex(new THREE.BufferAttribute(I, 1));
+  g.computeBoundingSphere(); return g;
+}
+const rngS = seed => { let s = (seed * 2654435761 >>> 0) % 2147483647; if (s <= 0) s += 2147483646; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); r.pick = a => a[Math.floor(r() * a.length) % a.length]; return r; };
+
+const CH = 256;   // размер участка слияния, м
+export class EdObjects {
+  constructor(ed) {
+    this.ed = ed; this.list = new Map(); this.group = new THREE.Group(); this.selGroup = new THREE.Group();
+    this.chunks = new Map(); this.dirty = new Set(); this.cache = new Map(); this.selId = null;
+    this.W = { flat: 0, facing: (F, w) => w.nb === 1, bld: [], extraTrees: [], road: ed.road, renderer: ed.renderer, anim: [] };
+    this.M = KIT.makeMats(this.W);
+    this.trees = new TreeLayer(ed); this.group.add(this.trees.group); this.treesDirty = false; this.tT = 0;
+  }
+  // высота основания: самая высокая точка под пятном (ниже — каменный цоколь до самой низкой)
+  place(o) {
+    const T = this.ed.ter;
+    if (NAT[o.k]) { o.y = T.h(o.x, o.z); return; }
+    const B = BLD[o.k], [hw, hd] = dims(o), c = Math.cos(o.r), s = Math.sin(o.r);
+    if (B.center) { o.y = Math.max(T.h(o.x, o.z), 0.3); o.fd = 3; return; }
+    let mn = 1e9, mx = -1e9;
+    for (const [a, b] of [[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) { const lx = a * hw, lz = b * hd, h = T.h(o.x + lx * c + lz * s, o.z - lx * s + lz * c); mn = Math.min(mn, h); mx = Math.max(mx, h); }
+    o.y = Math.max(mx, 0.3) + (B.flat ? -0.08 : 0.04);
+    o.fd = clamp(Math.ceil((o.y - mn + 0.6) * 2) / 2, 0.5, 14);
+  }
+  key(o) { return clamp(Math.floor((o.x + HM) / CH), 0, 7) + 8 * clamp(Math.floor((o.z + HM) / CH), 0, 7); }
+  // модель здания (кэш по виду, размерам, этажам, зерну и глубине цоколя; крепость и площадь повторяют рельеф — для них ещё и место)
+  geom(o) {
+    const B = BLD[o.k], fd = o.fd ?? 1;
+    const key = B.terrain ? [o.k, o.w, o.d, o.s, o.x.toFixed(1), o.z.toFixed(1), o.r.toFixed(3), o.y.toFixed(2)].join('|') : [o.k, o.w, o.d, o.f, o.s, fd].join('|');
+    let G = this.cache.get(key); if (G) return G;
+    const W = this.W, M = this.M, r = rngS(o.s || 1), F = KIT.frame(0, 0, 0, 1);
+    if (B.terrain) { const T = this.ed.ter, c = Math.cos(o.r), s = Math.sin(o.r), y0 = o.y; W.flat = (x, z) => T.h(o.x + x * c + z * s, o.z - x * s + z * c) - y0; } else W.flat = 0;
+    W.bld.length = 0; W.extraTrees.length = 0;
+    const bufs = capture(W, () => B.make(W, M, F, o, r, fd));
+    const trees = W.extraTrees.map(t => ({ k: t.k, x: t.x, z: t.z, s: t.s })); W.flat = 0; W.bld.length = 0; W.extraTrees.length = 0;
+    const parts = [], box = new THREE.Box3();
+    for (const Bf of bufs.values()) { if (!Bf.n) continue; const g = bufGeo(Bf); parts.push({ geo: g, mat: Bf.mat, shadow: Bf.shadow !== false && Bf.mat !== M.lamp }); box.union(g.boundingBox); }
+    G = { parts, box, trees, key }; this.cache.set(key, G);
+    return G;
+  }
+  add(o) { this.list.set(o.i, o); this.place(o); this.touch(o); return o; }
+  remove(id) { const o = this.list.get(id); if (!o) return; if (this.selId === id) this.select(null); this.list.delete(id); this.touch(o); }
+  touch(o) { if (NAT[o.k] || BLD[o.k].trees) this.treesDirty = true; if (!NAT[o.k]) { this.dirty.add(this.key(o)); if (o.i === this.selId) this.selShow(o); } }
+  touchAll() { for (let k = 0; k < 64; k++) this.dirty.add(k); this.treesDirty = true; const o = this.list.get(this.selId); if (o && !NAT[o.k]) this.selShow(o); }
+  // выбранное здание рисуется отдельно: его можно двигать и крутить без пересборки участка
+  select(id) {
+    const prev = this.selId; if (prev === id) return; this.selId = id;
+    this.selClear();
+    const p = prev != null ? this.list.get(prev) : null; if (p && !NAT[p.k]) this.dirty.add(this.key(p));
+    const o = id != null ? this.list.get(id) : null;
+    if (o && !NAT[o.k]) { this.dirty.add(this.key(o)); this.selShow(o); }
+  }
+  selClear() { for (const m of this.selGroup.children.slice()) this.selGroup.remove(m); }
+  selShow(o) {
+    this.selClear(); const G = this.geom(o);
+    for (const p of G.parts) { const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = p.shadow; m.receiveShadow = true; this.selGroup.add(m); }
+    this.selGroup.position.set(o.x, o.y, o.z); this.selGroup.rotation.y = o.r;
+  }
+  flush(force) {
+    for (const k of this.dirty) this.rebuildChunk(k);
+    this.dirty.clear();
+    const now = performance.now();
+    if (this.treesDirty && (force || now - this.tT > 110)) { this.treesDirty = false; this.tT = now; this.trees.set(this.treeItems()); }
+    if (this.cache.size > 200) this.sweep();
+  }
+  treeItems() {
+    const out = [], T = this.ed.ter;
+    for (const o of this.list.values()) {
+      if (NAT[o.k]) { out.push({ kind: natKind(o), x: o.x, y: o.y, z: o.z, r: o.r, sc: o.sc }); continue; }
+      if (!BLD[o.k].trees) continue;
+      const G = this.geom(o), c = Math.cos(o.r), s = Math.sin(o.r);
+      G.trees.forEach((t, i) => { const x = o.x + t.x * c + t.z * s, z = o.z - t.x * s + t.z * c, y = T.h(x, z); if (y > 0.2) out.push({ kind: t.k, x, y, z, r: (i * 2.39 + o.s) % 6.28, sc: t.s }); });
+    }
+    return out;
+  }
+  rebuildChunk(k) {
+    const old = this.chunks.get(k); if (old) for (const m of old) { this.group.remove(m); m.geometry.dispose(); }
+    const by = new Map();
+    for (const o of this.list.values()) { if (NAT[o.k] || o.i === this.selId || this.key(o) !== k) continue;
+      for (const p of this.geom(o).parts) { let L = by.get(p.mat.uuid); if (!L) by.set(p.mat.uuid, L = { mat: p.mat, shadow: p.shadow, list: [] }); L.list.push([p.geo, o]); } }
+    const out = [];
+    for (const L of by.values()) { const m = new THREE.Mesh(mergeXf(L.list), L.mat); m.castShadow = L.shadow; m.receiveShadow = true; this.group.add(m); out.push(m); }
+    this.chunks.set(k, out);
+  }
+  // кэш моделей: выкидываем те, что больше не стоят на карте
+  sweep() {
+    const used = new Set(); for (const o of this.list.values()) if (!NAT[o.k]) used.add(this.geom(o).key);
+    for (const [k, G] of this.cache) if (!used.has(k)) { for (const p of G.parts) p.geo.dispose(); this.cache.delete(k); }
+  }
+  clear(keepCache) { this.select(null); for (const L of this.chunks.values()) for (const m of L) { this.group.remove(m); m.geometry.dispose(); } this.chunks.clear(); this.list.clear(); this.dirty.clear(); this.trees.set([]); if (!keepCache) this.sweep(); }
+  // луч → объект: здания — повёрнутый ящик модели, деревья и камни — ящик по размеру модели
+  pick(ray, filter) {
+    let best = null, bt = 1e9; const lo = new THREE.Vector3(), ld = new THREE.Vector3(), bx = new THREE.Box3(), hit = new THREE.Vector3(), rr = new THREE.Ray();
+    for (const o of this.list.values()) {
+      if (filter && !filter(o)) continue;
+      const dx = ray.origin.x - o.x, dz = ray.origin.z - o.z, c = Math.cos(o.r), s = Math.sin(o.r);
+      lo.set(dx * c - dz * s, ray.origin.y - o.y, dx * s + dz * c); ld.set(ray.direction.x * c - ray.direction.z * s, ray.direction.y, ray.direction.x * s + ray.direction.z * c);
+      if (NAT[o.k]) { const b = this.trees.bound(o); bx.min.set(-b[0], -0.5, -b[0]); bx.max.set(b[0], b[1], b[0]); }
+      else if (o.k === 'lamp') { bx.min.set(-0.7, 0, -0.7); bx.max.set(0.7, 6, 1.6); }
+      else if (BLD[o.k].flat) { const [hw, hd] = dims(o); bx.min.set(-hw, -1, -hd); bx.max.set(hw, 0.6, hd); }
+      else { bx.copy(this.geom(o).box); bx.min.y = Math.max(bx.min.y, -1); }
+      rr.set(lo, ld); if (!rr.intersectBox(bx, hit)) continue;
+      const t = hit.distanceTo(lo); if (t < bt) { bt = t; best = o; }
+    }
+    return best ? { o: best, t: bt } : null;
+  }
+}
+
+// ---------- деревья и камни: экземпляры; вблизи — модели, дальше — картинки сбоку и сверху ----------
+const V = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler(), SV = new THREE.Vector3(), M4 = new THREE.Matrix4(), CC = new THREE.Color();
+// снимок кроны сверху (на горизонтальную плоскость на высоте кроны): в виде сверху лес не пропадает
+function bakeTop(parts, rd) {
+  if (!rd) return null;
+  const box = new THREE.Box3(); for (const [g] of parts) { if (!g.boundingBox) g.computeBoundingBox(); box.union(g.boundingBox); }
+  const sc = new THREE.Scene(), cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2, S = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 1.02;
+  for (const [g, m] of parts) sc.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: m.map || null, color: m.color, alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: !!m.vertexColors, fog: false })));
+  const rt = new THREE.WebGLRenderTarget(256, 256, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+  const cam = new THREE.OrthographicCamera(-S / 2, S / 2, S / 2, -S / 2, 0.1, 1000); cam.up.set(0, 0, -1); cam.position.set(cx, box.max.y + 40, cz); cam.lookAt(cx, box.min.y, cz);
+  const old = rd.getRenderTarget(), oc = rd.getClearColor(new THREE.Color()), oa = rd.getClearAlpha();
+  rd.setRenderTarget(rt); rd.setClearColor(0x34401f, 0); rd.clear(); rd.render(sc, cam); rd.setRenderTarget(old); rd.setClearColor(oc, oa);
+  for (const o of sc.children) o.material.dispose();
+  const g = new THREE.PlaneGeometry(S, S); g.rotateX(-Math.PI / 2); g.translate(cx, box.min.y + (box.max.y - box.min.y) * 0.74, cz); g.computeBoundingSphere();
+  return [g, new THREE.MeshStandardMaterial({ map: rt.texture, alphaTest: 0.5, roughness: 0.9, envMapIntensity: 0.35 })];
+}
+class TreeLayer {
+  constructor(ed) {
+    this.ed = ed; this.group = new THREE.Group(); this.K = {}; this.cx = 1e9; this.cy = 0; this.cz = 0;
+    const R = ed.road, rd = ed.renderer, TK = R.treeKit(), PK = R.palmKit(), RK = R.rockKit();
+    const kind = (name, tiers, far, o = {}) => (this.K[name] = { name, tiers, far: far.filter(Boolean), items: [], tierM: null, farM: [], farCap: 0, hide: null, ...o });
+    if (TK) {
+      for (const n of ['oakA', 'oakB', 'ash', 'pineA', 'pineB', 'pineC']) { const T = TK[n]; if (!T) continue; const pine = n.startsWith('pine');
+        kind(n, [[[T.bark, T.leaf], 150, pine ? 48 : 36]], [T.imp, bakeTop([T.bark, T.leaf], rd)]); }
+      const B = TK.bush; if (B) kind('bush', [[[B.bark, B.leaf], 110, 140]], [B.imp, bakeTop([B.bark, B.leaf], rd)]);
+      const T = TK.oakA; if (T) { const top = bakeTop([T.bark, T.leaf], rd);
+        kind('olive', [[[T.bark, [T.leaf[0], tinted(T.leaf[1], OLIVE, 'olive')]], 150, 48]], [[T.imp[0], tinted(T.imp[1], OLIVE, 'olive-imp')], top && [top[0], tinted(top[1], OLIVE, 'olive-top')]]); }
+    }
+    if (PK) kind('palm', [[PK, 170, 48]], [R.palmImp, bakeTop(PK, rd)]);
+    { const m = cypressMat(); kind('cypress', [[[[cypressGeo(10, 12, 7), m]], 320, 400]], [[cypressGeo(5, 4, 9), m]], { cyp: true }); }
+    if (RK) for (const n of ['namaqualand_boulder_05', 'namaqualand_boulder_02', 'coast_rocks_05', 'rock_moss_set_01', 'rock_face_01', 'mountainside', 'namaqualand_cliff_01', 'rock_face_02']) if (RK[n]) kind(n, [[RK[n].hi, 160, 40], [RK[n].lo, 2600, 400]], [], { rk: RK[n] });
+    for (const k of Object.values(this.K)) { const b = new THREE.Box3(); for (const [g] of k.tiers[0][0]) { if (!g.boundingBox) g.computeBoundingBox(); b.union(g.boundingBox); } k.box = b; }
+  }
+  has(name) { return !!this.K[name]; }
+  // полуширина и высота (для выбора пальцем)
+  bound(o) { const k = this.K[natKind(o)]; if (!k) return [1, 3]; const s = k.rk ? o.sc / k.rk.size.y : o.sc, b = k.box;
+    return [Math.max(0.9, Math.max(b.max.x - b.min.x, b.max.z - b.min.z) * s * (k.cyp ? 0.9 : k.rk ? 0.5 : 0.3)), Math.max(1.2, (b.max.y - b.min.y) * s)]; }
+  hideMat(k, m) {
+    const c = m.clone(), base = m.onBeforeCompile, key = m.customProgramCacheKey ? m.customProgramCacheKey() : '', U = k.hide;
+    c.onBeforeCompile = (sh, rd) => { if (base) base.call(c, sh, rd); else fogHook(sh); sh.uniforms.uHide3 = U;
+      sh.vertexShader = 'uniform vec4 uHide3;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef USE_INSTANCING\n if (distance(instanceMatrix[3].xyz, uHide3.xyz) < uHide3.w) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\n#endif'); };
+    c.customProgramCacheKey = () => key + '-medhide'; return c;
+  }
+  mat4(k, it) { const s = it.s; return M4.compose(V.set(it.x, it.y, it.z), Q.setFromEuler(E.set(0, it.r, 0)), k.cyp ? SV.set(s * 0.9, s, s * 0.9) : SV.setScalar(s)); }
+  set(items) {
+    for (const k of Object.values(this.K)) k.items.length = 0;
+    for (const t of items) { const k = this.K[t.kind]; if (!k) continue; const s = k.rk ? t.sc / k.rk.size.y : t.sc; k.items.push({ x: t.x, y: t.y - (k.rk ? 0.25 * s : 0.08), z: t.z, r: t.r, s }); }
+    for (const k of Object.values(this.K)) {
+      const n = k.items.length;
+      if (n && !k.tierM) k.tierM = k.tiers.map(([parts, , cap], ti) => parts.map(([g, m]) => { const im = new THREE.InstancedMesh(g, m, cap); im.count = 0; im.castShadow = ti === 0; im.receiveShadow = true; im.frustumCulled = false; this.group.add(im); return im; }));
+      if (!k.far.length || (!n && !k.farCap)) continue;
+      if (!k.hide) k.hide = { value: new THREE.Vector4(0, 0, 0, -1) };
+      if (n > k.farCap) { const cap = Math.max(64, 2 ** Math.ceil(Math.log2(n)));
+        for (const im of k.farM) { this.group.remove(im); im.dispose(); }
+        k.farM = k.far.map(([g, m]) => { const im = new THREE.InstancedMesh(g, this.hideMat(k, m), cap); im.castShadow = false; im.receiveShadow = true; this.group.add(im); return im; }); k.farCap = cap; }
+      for (const im of k.farM) {
+        for (let i = 0; i < n; i++) { const it = k.items[i]; im.setMatrixAt(i, this.mat4(k, it)); const h = ((Math.sin(it.x * 12.9898 + it.z * 78.233) * 43758.5453) % 1 + 1) % 1; im.setColorAt(i, CC.setRGB(0.8 + h * 0.24, 0.82 + h * 0.2, 0.76 + h * 0.2)); }
+        im.count = n; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.computeBoundingSphere();
+      }
+    }
+    this.cx = 1e9;
+  }
+  // ближние модели вокруг камеры (по расстоянию в пространстве); картинки прячутся там, где стоят модели
+  refresh(cam, force) {
+    const p = cam.position; if (!force && Math.hypot(p.x - this.cx, p.y - this.cy, p.z - this.cz) < 5) return;
+    this.cx = p.x; this.cy = p.y; this.cz = p.z;
+    for (const k of Object.values(this.K)) {
+      if (!k.tierM) continue;
+      const n = k.items.length, T = k.tiers, cnt = T.map(() => 0), RH = T[T.length - 1][1], cand = [];
+      for (let i = 0; i < n; i++) { const it = k.items[i], d2 = (it.x - p.x) ** 2 + (it.y - p.y) ** 2 + (it.z - p.z) ** 2; if (d2 < RH * RH) cand.push(d2, i); }
+      const ord = []; for (let c = 0; c < cand.length; c += 2) ord.push(c); ord.sort((a, b) => cand[a] - cand[b]);
+      let cover = RH;
+      for (const c of ord) { const d2 = cand[c], it = k.items[cand[c + 1]];
+        let ti = 0; while (ti < T.length - 1 && (d2 > T[ti][1] ** 2 || cnt[ti] >= T[ti][2])) ti++;
+        if (cnt[ti] >= T[ti][2] || d2 > T[ti][1] ** 2) { if (cover === RH) cover = Math.sqrt(d2); continue; }
+        this.mat4(k, it); for (const im of k.tierM[ti]) im.setMatrixAt(cnt[ti], M4); cnt[ti]++; }
+      k.tierM.forEach((L, ti) => { for (const im of L) { im.count = cnt[ti]; im.instanceMatrix.needsUpdate = true; } });
+      if (k.hide) k.hide.value.set(p.x, p.y, p.z, cover - 0.3);
+    }
+  }
+}
