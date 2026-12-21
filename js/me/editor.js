@@ -92,12 +92,13 @@ export class MapEditor {
     this.hemi.color.setHex(L.hemiSky); this.hemi.groundColor.setHex(L.hemiGround); this.hemi.intensity = L.hemiI;
     this.scene.fog.color.setHex(L.fogColor); this.scene.fog.near = c.dist * 1.3 + 1800; this.scene.fog.far = c.dist * 3 + 11000;
     this.ter.WU.uT.value = t; this.roads.SIGT.value = t;
+    this.ter.U.uGridC.value.setScalar(lerp(1, 0.13, L.night));   // ночью сетка не светится
     for (const f of this.objs.W.anim) f();
     // кисть: круг под пальцем
     const B = this.ter.U.uBrush.value; B.w = (this.tool === 'terrain' || this.tool === 'nature' && FOREST[this.natItem] || this.tool === 'erase') && this.brushAt ? 1 : 0;
     if (this.brushAt) { B.x = this.brushAt.x; B.y = this.brushAt.z; B.z = this.brushR(); }
     this.ter.U.uBrushC.value.setHex(this.tool === 'erase' ? 0xff6a5a : this.tool === 'nature' ? 0x9cf08a : 0xffffff);
-    if (this.dirtyT && t - this.dirtyT > 2.5) { this.dirtyT = 0; this.saveLocal(); }
+    if (this.dirtyT && performance.now() - this.dirtyT > 2500) { this.dirtyT = 0; this.saveLocal(); }   // автосохранение через 2.5 с после правки
     return L;
   }
   applyCam() {
@@ -473,7 +474,7 @@ export class MapEditor {
   undo() { const e = this.undoS.pop(); if (!e) { this.toast('Отменять нечего'); return; } if (e.ter) this.redoS.push(this.terSwap(e)); else { this.redoS.push(this.state()); this.restore(e); } this.changed(); }
   redo() { const e = this.redoS.pop(); if (!e) return; if (e.ter) this.undoS.push(this.terSwap(e)); else { this.undoS.push(this.state()); this.restore(e); } this.changed(); }
   changed() {
-    this.dirtyT = this.t || 1; this.saved = false;
+    this.dirtyT = performance.now(); this.saved = false;
     const n = this.objs.list.size, b = [...this.objs.list.values()].filter(o => BLD[o.k]).length;
     this.$('.me-stat').textContent = ` · дорог ${this.roads.edges.size} · зданий ${b} · деревьев и камней ${n - b}`;
   }

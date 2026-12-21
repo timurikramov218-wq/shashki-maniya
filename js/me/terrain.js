@@ -26,7 +26,7 @@ export class EdTerrain {
     g.setAttribute('aExt', new THREE.BufferAttribute(new Uint8Array(N2 * 3), 3, true).setUsage(THREE.DynamicDrawUsage));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), HM * 1.6); g.boundingBox = new THREE.Box3(new THREE.Vector3(-HM, -100, -HM), new THREE.Vector3(HM, 700, HM));
-    this.U = { uGrid: { value: 1 }, uBrush: { value: new THREE.Vector4(0, 0, 40, 0) }, uBrushC: { value: new THREE.Color(1, 1, 1) } };
+    this.U = { uGrid: { value: 1 }, uGridC: { value: new THREE.Color(1, 1, 1) }, uBrush: { value: new THREE.Vector4(0, 0, 40, 0) }, uBrushC: { value: new THREE.Color(1, 1, 1) } };
     this.mat = this.groundMat(road);
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.receiveShadow = true; this.mesh.frustumCulled = false;
     this.group = new THREE.Group(); this.group.add(this.mesh);
@@ -47,11 +47,11 @@ export class EdTerrain {
     const base = road.groundMat('sol'), m = base.clone(), bob = base.onBeforeCompile, U = this.U;
     m.onBeforeCompile = (sh, r) => {
       bob.call(m, sh, r); Object.assign(sh.uniforms, U);
-      sh.fragmentShader = 'uniform float uGrid; uniform vec4 uBrush; uniform vec3 uBrushC;\n' + sh.fragmentShader.replace('#include <fog_fragment>', `{
+      sh.fragmentShader = 'uniform float uGrid; uniform vec3 uGridC; uniform vec4 uBrush; uniform vec3 uBrushC;\n' + sh.fragmentShader.replace('#include <fog_fragment>', `{
         vec2 q = vWP.xz / 8.0, fq = max(fwidth(q), vec2(1e-4)), a = abs(fract(q - 0.5) - 0.5) / fq; float l1 = 1.0 - min(min(a.x, a.y), 1.0);
         vec2 q2 = vWP.xz / 64.0, f2 = max(fwidth(q2), vec2(1e-5)), b = abs(fract(q2 - 0.5) - 0.5) / (f2 * 1.6); float l2 = 1.0 - min(min(b.x, b.y), 1.0);
         float fine = 1.0 - smoothstep(0.12, 0.45, max(fq.x, fq.y));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), uGrid * (l1 * 0.14 * fine + l2 * 0.3));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, uGridC, uGrid * (l1 * 0.14 * fine + l2 * 0.3));
         if (uBrush.w > 0.0) { float d = distance(vWP.xz, uBrush.xy), fw = max(fwidth(d) * 1.5, 0.25);
           float ring = 1.0 - smoothstep(0.0, fw, abs(d - uBrush.z)); float fill = (1.0 - smoothstep(uBrush.z - fw, uBrush.z, d)) * 0.12;
           gl_FragColor.rgb = mix(gl_FragColor.rgb, uBrushC, clamp(ring * 0.85 + fill, 0.0, 1.0) * uBrush.w); }
