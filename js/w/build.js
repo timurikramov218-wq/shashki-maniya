@@ -253,18 +253,18 @@ function railTex(aniso) {
 function facadeMat(T, key, o = {}) {
   const ns = o.ns || 1.1;
   const m = new THREE.MeshStandardMaterial({ map: T.map, normalMap: T.nrm, normalScale: new THREE.Vector2(ns, ns), emissiveMap: T.mask, emissive: 0xffffff, vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 0.9 });
-  const U = { uEC: { value: new THREE.Color(o.ec ?? 0xffa860) }, uCells: { value: new THREE.Vector2(4, T.rows) }, uLitP: { value: o.lit ?? 0.35 }, uKd: { value: o.kd || 0 } };
+  const U = { uEC: { value: new THREE.Color(o.ec ?? 0xffa860) }, uCells: { value: new THREE.Vector2(4, T.rows) }, uLitP: { value: o.lit ?? 0.35 }, uKd: { value: o.kd || 0 }, uNm: { value: o.nm ?? 1.8 } };
   m.onBeforeCompile = sh => {
     fogHook(sh); Object.assign(sh.uniforms, U); sh.uniforms.uNight = NIGHT;
     sh.vertexShader = 'attribute vec4 aShut;\nvarying vec4 vShut;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vShut = aShut;');
-    sh.fragmentShader = 'uniform float uNight, uLitP, uKd; uniform vec3 uEC; uniform vec2 uCells; varying vec4 vShut;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform float uNight, uLitP, uKd, uNm; uniform vec3 uEC; uniform vec2 uCells; varying vec4 vShut;\n' + sh.fragmentShader
       .replace('#include <color_fragment>', `vec4 eT = texture2D(emissiveMap, vEmissiveMapUv); float glassK = smoothstep(0.05, 0.12, eT.r);
         diffuseColor.rgb *= mix(vec3(1.0), vColor, eT.g) * mix(vec3(1.0), vShut.rgb, eT.b);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.1, glassK);')
       .replace('#include <emissivemap_fragment>', `{ vec2 cl = floor(vMapUv * uCells); float hh = fract(sin(dot(cl, vec2(12.9898, 78.233)) + vShut.a * 61.7) * 43758.5453);
         float lit = step(1.0 - uLitP, hh); vec2 fw = fwidth(vMapUv * uCells); lit = mix(lit, uLitP * 0.8, smoothstep(0.35, 1.2, max(fw.x, fw.y)));
         vec3 ec = uEC * mix(vec3(1.0), vec3(0.55, 0.72, 1.25), step(0.88, fract(hh * 17.31))) * (0.5 + 0.5 * fract(hh * 5.77));
-        totalEmissiveRadiance = ec * eT.r * glassK * lit * (uNight * 1.8 + uKd); }`);
+        totalEmissiveRadiance = ec * eT.r * glassK * lit * (uNight * uNm + uKd); }`);
   };
   m.customProgramCacheKey = () => 'sol-fac-' + key;
   return m;
@@ -273,7 +273,7 @@ function makeMats(W) {
   const an = Math.min(16, W.renderer ? W.renderer.capabilities.getMaxAnisotropy() : 8);
   const pv = paveTex(an), M = {
     res: facadeMat(resTex(an), 'res', { lit: 0.36, ec: 0xffa45a }),
-    gnd: facadeMat(gndTex(an), 'gnd', { lit: 0.82, kd: 0.22, ec: 0xffc890 }),
+    gnd: facadeMat(gndTex(an), 'gnd', { lit: 0.82, kd: 0.22, ec: 0xffc08a, nm: 1.15 }),
     vil: facadeMat(vilTex(an), 'vil', { lit: 0.42, ec: 0xff9c50 }),
     stn: facadeMat(stoneTex(an), 'stn', { ns: 1.3 }),
     trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, normalMap: TEX.noiseN, normalScale: new THREE.Vector2(0.3, 0.3) }),
@@ -681,14 +681,22 @@ function cityPart(W, M, r) {
     if (s0 >= 0) { const q0 = at(R, (s0 + s1) / 2), sd = q0 && q0.tx < 0 ? -1 : 1;
       promenade(W, M, R, s0, s1, sd, 4.3);
       walk(R, sd, s0, s1, () => ({ nb: 3 + Math.floor(r() * 3.6), min: 2, nd: 4 + Math.floor(r() * 2), set: 4.35, gap: 0, make: make(R, true) })); } }
-  // дворы внутри кварталов
-  for (let z = -2350; z < CITY.z1; z += 26) for (let x = CITY.x0; x < CITY.x1; x += 26) {
-    const px = x + (r() - 0.5) * 8, pz = z + (r() - 0.5) * 8; if (!inCity(px, pz) || coastD(px, pz) < 60 || r() < 0.18) continue;
-    const nb = 3 + (r() * 3.5 | 0), nd = 3 + (r() * 2.5 | 0), F = r() < 0.5 ? frame(px, pz, 0, 1) : frame(px, pz, 1, 0), Wd = nb * BAY, Dp = nd * BAY;
-    const s = site(W, F, Wd, Dp, { pad: 2.5, gap: 2.6, spread: 4, city: true }); if (!s) continue;
-    const pastel = r() < 0.2;
-    cityHouse(W, M, F, Wd, Dp, { base: s.base, found: s.found, nf: 2 + (r() * 3.6 | 0), gnd: false, det: false, roof: r() < 0.3 ? 'hip' : 'flat',
-      wall: lin(r.pick(pastel ? P_PASTEL : P_CITY), 0.92 + r() * 0.1), shut: lin(r.pick(P_SHUT)), roofC: lin(r.pick(P_ROOF)), ku: r() * 4 | 0, kv: r() * 4 | 0, rg: 0 }, r);
+  // внутри кварталов — палаццо с внутренними дворами рядами вдоль переулков; за сеткой улиц — виллы с садами
+  const XS = [-1560, -1260, -950, -650, -380], ZS = [-2105, -1935, -1765, -1595], IN = 31, CR = W.roadById.coast;
+  const coastZ = (xa, xb) => { let m = -1e9; for (let i = 0; i <= CR.n; i++) if (CR.x[i] >= xa - 30 && CR.x[i] <= xb + 30) m = Math.max(m, CR.z[i]); return m; };
+  for (let i = 0; i < XS.length - 1; i++) {
+    const zb = [coastZ(XS[i], XS[i + 1]) + CR.hw + 4.35 + 16 + 2.5, ...ZS];
+    for (let j = 0; j < zb.length - 1; j++) palazzi(W, M, XS[i] + IN, XS[i + 1] - IN, j ? zb[j] + IN : zb[0], zb[j + 1] - IN, ctr, r);
+  }
+  const core = (x, z) => x > XS[0] - 30 && x < XS[XS.length - 1] + 30 && z < ZS[ZS.length - 1] + 30;
+  for (let z = -2350; z < CITY.z1 + 30; z += 30) for (let x = CITY.x0 - 40; x < CITY.x1 + 40; x += 30) {
+    const px = x + (r() - 0.5) * 12, pz = z + (r() - 0.5) * 12;
+    if (!inCity(px, pz) || core(px, pz) || coastD(px, pz) < 60 || r() < 0.42) continue;
+    if (Math.hypot((px + 1770) / 190, (pz + 2150) / 165) < 1) continue;   // замковый холм — без построек
+    const nb = 3 + (r() * 2 | 0), nd = 2 + (r() * 2 | 0), Wd = nb * BAY, Dp = nd * BAY, sg = r() < 0.5 ? 1 : -1;
+    const F = r() < 0.5 ? frame(px, pz, 0, sg) : frame(px, pz, sg, 0), s = site(W, F, Wd, Dp, { pad: 2, gap: 4, spread: 2.4, coast: 40, city: true }); if (!s) continue;
+    vHouse(W, M, F, Wd, Dp, villageOpts(s, r() < 0.6 ? P_PASTEL : P_VIL, false, r, 2 + (r() < 0.3 ? 1 : 0), false), r);
+    for (let k = 0; k < 2; k++) { if (r() < 0.35) continue; const p = wp(F, (r() < 0.5 ? -1 : 1) * (Wd / 2 + 3 + r() * 3), (r() - 0.5) * Dp, 0); gardenTree(W, p[0], p[2], r); }
   }
   // фонари вдоль улиц (там же, где их свет на асфальте: шаг 28 м, по обе стороны) и пальмы на бульваре
   for (const R of roads) { const sp = R.T.lamps || 28;
@@ -721,6 +729,41 @@ function promenade(W, M, R, s0, s1, sd, wd) {
     const ga = gH(W, ...P(a, i1, 0).filter((v, k) => k !== 1)), gb = gH(W, ...P(b, i1, 0).filter((v, k) => k !== 1)), lo = Math.min(ga, gb) - 0.3;
     if (lo < Math.min(ya, yb) - 0.05) { col(C.stone); if (sd > 0) quad(Bt, P(a, i1, lo), P(b, i1, lo), P(b, i1, yb), P(a, i1, ya), 0, 0, 1, 0, 1, 0.2, 0, 0.2); else quad(Bt, P(b, i1, lo), P(a, i1, lo), P(a, i1, ya), P(b, i1, yb), 0, 0, 1, 0, 1, 0.2, 0, 0.2); }
   }
+}
+
+// дерево в саду или во дворе (не на доме и не на дороге)
+function gardenTree(W, x, z, r) {
+  if (inBld(x, z, 1.4) || onRoad(W, x, z, 1.5)) return;
+  const u = r(); W.extraTrees.push(u < 0.45 ? { k: 'olive', x, z, s: 0.38 + r() * 0.12 } : u < 0.72 ? { k: 'cypress', x, z, s: 9 + r() * 5 } : { k: 'palm', x, z, s: 0.75 + r() * 0.25 });
+}
+// ряды палаццо в прямоугольнике [X0, X1] × [Z0, Z1]: между ними переулки, участки вымощены
+function palazzi(W, M, X0, X1, Z0, Z1, ctr, r) {
+  const LANE = 6.4, MIN = 7;
+  for (let z = Z0; Z1 - z >= MIN * BAY;) {
+    let nd = Math.min(8 + (r() * 4 | 0), Math.floor((Z1 - z) / BAY)); const rz = Z1 - z - nd * BAY - LANE; if (rz < MIN * BAY) nd = Math.floor((Z1 - z) / BAY);
+    for (let x = X0; X1 - x >= MIN * BAY;) {
+      let nb = Math.min(8 + (r() * 7 | 0), Math.floor((X1 - x) / BAY)); const rx = X1 - x - nb * BAY - LANE; if (rx < MIN * BAY) nb = Math.floor((X1 - x) / BAY);
+      lot(W, M, x + nb * BAY / 2, z + nd * BAY / 2, nb, nd, ctr, r);
+      x += nb * BAY + LANE;
+    }
+    z += nd * BAY + LANE;
+  }
+}
+function lot(W, M, cx, cz, nb, nd, ctr, r) {
+  const Wd = nb * BAY, Dp = nd * BAY, F = frame(cx, cz, 0, r() < 0.5 ? 1 : -1), s = site(W, F, Wd, Dp, { pad: 0.3, gap: 1.2, spread: 2.8, coast: 40, city: true });
+  if (!s) { for (let k = 0; k < 3; k++) if (r() < 0.6) gardenTree(W, cx + (r() - 0.5) * Wd, cz + (r() - 0.5) * Dp, r); return; }
+  const d = Math.hypot(cx - ctr.x, cz - ctr.z), cw = 1 - ss(200, 750, d), pastel = r() < 0.2, nf = 3 + Math.floor(r() * 1.7 + cw * 1.8);
+  const base = s.mx + 0.15;   // участок — терраса на высшей точке: ниже — каменный цоколь и подпорная стенка
+  const o = { base, found: s.found, nf, gnd: false, det: false, roof: r() < 0.62 ? 'hip' : 'flat', wall: lin(r.pick(pastel ? P_PASTEL : P_CITY), 0.92 + r() * 0.1),
+    shut: lin(r.pick(P_SHUT)), roofC: lin(r.pick(P_ROOF)), ku: r() * 4 | 0, kv: r() * 4 | 0, rg: 0 };
+  paveRect(W, M, F, -Wd / 2 - 3.2, Wd / 2 + 3.2, -Dp / 2 - 3.2, Dp / 2 + 3.2, base - 0.03);
+  const ndw = nb >= 12 && nd >= 11 ? 4 : 3;
+  if (nb - 2 * ndw < 3 || nd - 2 * ndw < 2) { cityHouse(W, M, F, Wd, Dp, o, r); return; }   // мал для двора — сплошной дом
+  const wd = ndw * BAY, ln = Dp - 2 * wd, sideNf = Math.max(2, nf - (r() < 0.65 ? 1 : 0));
+  cityHouse(W, M, sub(F, 0, Dp / 2 - wd / 2, 0, 1), Wd, wd, o, r);
+  cityHouse(W, M, sub(F, 0, -Dp / 2 + wd / 2, 0, -1), Wd, wd, { ...o, ku: (o.ku + 2) & 3 }, r);
+  for (const sg of [-1, 1]) cityHouse(W, M, sub(F, sg * (Wd / 2 - wd / 2), 0, sg, 0), ln, wd, { ...o, nf: sideNf, ku: (o.ku + 1 + sg) & 3 }, r);
+  if (r() < 0.85) { const p = wp(F, (r() - 0.5) * (Wd - 2 * wd - 5), (r() - 0.5) * (ln - 5), 0); gardenTree(W, p[0], p[2], r); }
 }
 
 // ---------- деревни ----------
@@ -799,7 +842,17 @@ function castlePart(W, M, r) {
   col(tint); for (const w of walls4(2 * kw, 2 * kw)) { const G = sub(K, (w.a0 + w.a1) / 2, (w.b0 + w.b1) / 2, w.na, w.nb); for (let a = -kw + 0.6; a < kw - 0.5; a += 2.4) boxL(St, G, a, a + 1.2, -0.9, 0.1, ky, ky + 1.1, us); }
   col(lin(0x15181b)); for (const w of walls4(2 * kw, 2 * kw)) { const G = sub(K, (w.a0 + w.a1) / 2, (w.b0 + w.b1) / 2, w.na, w.nb); for (const a of [-3, 3]) archQ(Bt, sub(G, a, 0, 0, 1), 0.7, 1.6, ky - 6, 0.03); }
   bAdd(W, K, kw, kw, top - 4, ky + 1);
-  for (let k = 0; k < 7; k++) { const a = r() * 6.28, d = 62 + r() * 30, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * 0.85; if (gH(W, x, z) > SEA_Y + 4) W.extraTrees.push({ k: r() < 0.6 ? 'cypress' : 'pineC', x, z, s: r() < 0.6 ? 11 + r() * 5 : 0.9 }); }
+  for (let k = 0; k < 7; k++) { const a = r() * 6.28, d = 62 + r() * 30, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * 0.85; if (gH(W, x, z) > SEA_Y + 4) { const cy = r() < 0.6; W.extraTrees.push({ k: cy ? 'cypress' : 'olive', x, z, s: cy ? 11 + r() * 5 : 0.42 + r() * 0.1 }); } }
+}
+
+// склоны замкового холма: оливы, кусты, кипарисы (холм в черте города — общий разброс флоры сюда не заходит)
+function castleGreen(W, r) {
+  const cx = -1770, cz = -2150;
+  for (let k = 0; k < 170; k++) {
+    const a = r() * 6.2832, d = 0.4 + r() * 0.62, x = cx + Math.cos(a) * 185 * d, z = cz + Math.sin(a) * 160 * d;
+    if (Math.hypot((x - cx) / 1.12, (z - cz) / 0.9) < 62 || gH(W, x, z) < SEA_Y + 4 || coastD(x, z) < 25 || inBld(x, z, 2) || onRoad(W, x, z, 2.5)) continue;
+    const u = r(); W.extraTrees.push(u < 0.5 ? { k: 'bush', x, z, s: 1 + r() * 1.3 } : u < 0.86 ? { k: 'olive', x, z, s: 0.38 + r() * 0.14 } : { k: 'cypress', x, z, s: 10 + r() * 5 });
+  }
 }
 
 // ---------- сетки ----------
@@ -833,6 +886,7 @@ export function buildTowns(W) {
   cityPart(W, M, r);
   for (const T of TOWNS) if (T.kind === 'village') villagePart(W, M, T, r);
   farmsPart(W, M, r);
+  castleGreen(W, r);
   const tris = flush(W);
   W.noFlora = (x, z) => inBld(x, z, 1.6);
   W.townStats = { houses: W.bld.length, tris, ms: Math.round(performance.now() - t0), no: { ...SST } };

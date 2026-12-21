@@ -106,7 +106,8 @@ export function buildLayers(W) {
     const shoulder = 0, east = ss(600, 1800, -x);   // обочину рисует само полотно: по вершинам 6,4 м полоса выходит ромбами
     const dry = Math.max(shoulder, ss(0.55, 0.72, n1 + (n2 - 0.5) * 0.3) * (0.45 + 0.4 * east), cAt(VW, i, j) * 0.5 * ss(0.4, 0.6, n2));
     // каменистый луг: на склонах предгорий и в горах, пятнами на холмах
-    const rocky = Math.min(1, ss(120, 260, h) * 0.75 * (0.5 + n2) + ss(0.62, 0.75, cAt(N3, i, j)) * 0.5);
+    let rocky = Math.min(1, ss(120, 260, h) * 0.75 * (0.5 + n2) + ss(0.62, 0.75, cAt(N3, i, j)) * 0.5);
+    { const cx = (x + 1770) / 150, cz = (z + 2150) / 128, c2 = cx * cx + cz * cz; if (c2 < 2) rocky = Math.max(rocky, (1 - ss(0.5, 1.8, c2)) * (0.55 + 0.4 * n2)); }   // замковый холм — каменистый
     // пляж
     const beach = dc > -40 && dc < 90 ? (1 - ss(28 + 30 * n2, 70 + 20 * n2, dc)) * (1 - ss(2.2, 5.5, h - SEA_Y)) * (1 - ss(10, 30, cl) * ss(4, 8, h - SEA_Y)) : 0;
     const fw = ss(0.5, 0.64, cAt(NF, i, j)) * ss(1300, 1900, z) * (1 - ss(330, 420, h));
