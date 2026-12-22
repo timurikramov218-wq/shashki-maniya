@@ -727,6 +727,8 @@ let med = null, medNow = false;
 function getMed() { return med || (med = new MapEditor({ renderer, road, traffic, root: $('med'), onExit: closeMapEditor, onDrive: () => startCity(), toast: note })); }
 // поездка по городу из конструктора: светофоры, поток машин, свой старт
 let city = null, cityBusy = false;
+// тень машины считается по кузову и колёсам: салон, фары и мелочи внутри кузова на неё не влияют, а весят половину
+function slimShadow() { car.traverse(o => { if (o.isMesh && o.castShadow && /interior|light|badge|engine|seat|steer|dash|cabin|grill|caliper|brake|disc/i.test(o.name + ' ' + (o.material?.name || ''))) o.castShadow = false; }); }
 async function startCity() {
   if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; }
   cityBusy = true; tuneSnap(); audio.init(); dragClear(); const fromEd = !!med?.on; $('fade').classList.add('on'); note(med ? 'Готовлю поездку…' : 'Строю твой город…');
@@ -742,7 +744,7 @@ async function startCity() {
     run = { s0: P.s, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0, odo: 0 };
     runAt = performance.now(); playing = true; paused = false; lastBiome = ''; scene.add(car);
     $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
-    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); setTimeout(() => $('fade').classList.remove('on'), 250);
+    slimShadow(); camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); setTimeout(() => $('fade').classList.remove('on'), 250);
   } catch (e) { console.error('city', e); $('menu').hidden = false; $('fade').classList.remove('on'); note('Не получилось открыть город: ' + e.message); } finally { cityBusy = false; }
 }
 function openMapEditor() {
@@ -1744,6 +1746,7 @@ $('mp-share').onclick = async () => {
 
 // ---------- физика игрока: см. physics.js ----------
 let curL = null;
+const OPEN = { lock: 1.35, rate: 1.6, lat: 1.6, brake: 2 };   // открытый мир: поворотливее и тормоза вдвое сильнее, чем в шашках
 function physics(dt) {
   if (P.crashed) {
     P.crashT += dt; P.vx *= Math.exp(-dt * 1.6); P.crashSpin += dt * P.v * 0.08;
@@ -1758,7 +1761,7 @@ function physics(dt) {
   const f = PF(fr), L = curL;
   const mu = (WM && !f.road ? (f.sand > 0.5 ? 0.76 : 0.9) : 1.06) * (1 - 0.16 * L.wet) * (1 - 0.25 * L.snow);
   P.nitroOK = P.nitro > 0.02;
-  step(P, drag ? drag.inp : input, { k: drag ? 0 : f.k, grade: f.grade, mu }, dt);   // драг: машина идёт по своей полосе
+  step(P, drag ? drag.inp : input, { k: drag ? 0 : f.k, grade: WM && SUS.on ? SUS.p.x : f.grade, mu, ow: WM ? OPEN : null, air: !!WM && P.air }, dt);   // драг: машина идёт по своей полосе
   const nitroOn = input.nitro && P.nitroOK && P.thr > 0.5;
   P.nitro = Math.max(0, Math.min(1, P.nitro + (nitroOn ? -dt / 4 : dt / 22)));
   if (WM) { worldPhys(dt, f); P.yaw = P.psi; return; }
@@ -1841,9 +1844,9 @@ $('wmap-x').onclick = closeWorldMap;
 }
 // открытый мир: бездорожье тормозит и трясёт, деревья и камни твёрдые, в воде машина вязнет
 function worldPhys(dt, f) {
-  if (!f.road) { const k = f.sand > 0.5 ? 0.16 : 0.07; P.vx *= Math.exp(-dt * k * Math.min(1, P.v / 15)); shake = Math.max(shake, Math.min(0.1, P.v * 0.0025)); }
-  const SY = WM.seaY ?? SEA_Y; if (f.y < SY - 0.35) { P.vx *= Math.exp(-dt * 2.2); P.vy *= Math.exp(-dt * 2.2); }
-  P.sink = f.y < SY - 1.1 ? (P.sink || 0) + dt : 0;
+  if (!f.road && !P.air) { const k = f.sand > 0.5 ? 0.16 : 0.07; P.vx *= Math.exp(-dt * k * Math.min(1, P.v / 15)); shake = Math.max(shake, Math.min(0.1, P.v * 0.0025)); }
+  const SY = WM.seaY ?? SEA_Y, dry = WM.isCity && (P.air || f.road || f.tun || WM.inTun); if (!dry && f.y < SY - 0.35) { P.vx *= Math.exp(-dt * 2.2); P.vy *= Math.exp(-dt * 2.2); }
+  P.sink = !dry && f.y < SY - 1.1 ? (P.sink || 0) + dt : 0;
   if (P.sink > 1.3) { P.sink = 0; $('fade').classList.add('on'); setTimeout(() => { Object.assign(P, { vx: 0, vy: 0, v: 0, r: 0 }); WM?.spawn(P); snapCam = true; $('fade').classList.remove('on'); }, 350); toast('Машина утонула — обратно на старт'); }
   const hit = WM.collide(P, car.userData.len || 4.7, car.userData.wid || 1.9);
   if (hit > 2) { shake = Math.max(shake, Math.min(1, hit * 0.06)); audio.hit(Math.min(1, 0.2 + hit * 0.05)); run.combo = 0; run.mult = 1; run.dr = 0; }
@@ -2031,7 +2034,7 @@ const showroom = { yaw: 0, pitch: 0.12, drag: null, idle: 9 };
 function updateCamera(dt) {
   if (!camOK(save.cam)) { save.cam = 0; $('cam-t').textContent = CAMS[0].name; }   // у этой машины нет салона — обычная камера
   const C = CAMS[save.cam], f = PF(fr), carH = f.h + P.psi;
-  const x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, y = f.y, sp = Math.min(1.2, P.v / 80);
+  const x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, y = SUS.on ? SUS.y.x : f.y, gr = SUS.on ? SUS.p.x : f.grade, sp = Math.min(1.2, P.v / 80);
   // обзор: пока палец на экране — держим, потом плавно возвращаем назад
   if (!orbit.drag && !C.free) { orbit.idle += dt; if (orbit.idle > 1.2) { const k = 1 - Math.exp(-dt * 2.5); orbit.yaw -= orbit.yaw * k; orbit.pitch -= orbit.pitch * k; } }
   orbit.yaw = Math.atan2(Math.sin(orbit.yaw), Math.cos(orbit.yaw));
@@ -2061,9 +2064,9 @@ function updateCamera(dt) {
     // вид из машины: камера жёстко на кузове, обзор — поворот головы
     const fx = Math.sin(carH), fz = Math.cos(carH);
     const cc = (C.key && car.userData.cams?.[C.key]) || (C.seat && car.userData.cams?.hood) || C, cz = cc.z, cy = cc.y, sd = cc.side ?? C.side ?? 0;   // точка камеры своя у каждой машины; sd: смещение влево
-    camPos.set(x + fx * cz + Math.cos(carH) * sd, y + cy + f.grade * cz, z + fz * cz - Math.sin(carH) * sd);
+    camPos.set(x + fx * cz + Math.cos(carH) * sd, y + cy + gr * cz, z + fz * cz - Math.sin(carH) * sd);
     const lh = carH + orbit.yaw, lp = orbit.pitch * 0.6 - 0.04 + (C.tilt || 0);
-    camLook.set(camPos.x + Math.sin(lh) * 10, camPos.y + Math.sin(-lp) * 10 + f.grade * 10, camPos.z + Math.cos(lh) * 10);
+    camLook.set(camPos.x + Math.sin(lh) * 10, camPos.y + Math.sin(-lp) * 10 + gr * 10, camPos.z + Math.cos(lh) * 10);
     camera.position.copy(camPos); camera.lookAt(camLook);
     camera.rotation.z += -P.ay * 0.0025;
     snapCam = false;
@@ -2209,7 +2212,7 @@ function lighting(dt, t) {
   if (WM?.isTrack && WM.ringS) { ring.position.set(WM.box.cx, -30, WM.box.cz); ring.scale.x = ring.scale.z = WM.ringS; ring.material.userData.clipZ.value = -1e9; } else if (WM) { ring.position.set(0, -30, 0); ring.scale.x = ring.scale.z = 1.9 * WHALF / 2560; ring.material.userData.clipZ.value = WM.ringClip ?? -WHALF + 300; } else { ring.position.set(px, f.y - 30, pz); ring.scale.x = ring.scale.z = 1; ring.material.userData.clipZ.value = -1e9; } const amp = WM?.isTrack ? WM.ringAmp ?? 0.7 : { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35, tropics: 0.6, ocean: 0.25, savanna: 0.5, volcano: 1.4 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.userData.haze.value.copy(scene.fog.color);
   // отражения: окружение из неба раз в несколько секунд
-  const tunK = Math.round((lighting.tun || 0) * 4); if (t - envT > 3 || (skyChanged && t - envT > 0.5) || (tunK !== lighting.tunK && t - envT > 0.25)) { envT = t; lighting.tunK = tunK; updateEnv(L.night); }
+  const tunK = Math.round((lighting.tun || 0) * 4); if (t - envT > 3 || (skyChanged && t - envT > (WM?.isCity && WM.age > 8 ? 3 : 0.5)) || (tunK !== lighting.tunK && t - envT > 0.25)) { envT = t; lighting.tunK = tunK; updateEnv(L.night); }
   carEnv(car && car.parent === scene);
   { const G = L.grade || GRADE[L.key] || GRADE.desert, k = 1 - Math.exp(-dt * 1.5), u = grade.uniforms, film = playing && CAMS[save.cam].film;
     // «Кино»: цвета спокойнее, как на видео с камеры; темнее углы, чуть заметнее зерно
@@ -2285,11 +2288,40 @@ function updateBounce(dt) {
   bounce.pitch = a * 0.022 * Math.sin(w + Math.PI / 2);
   const b = car?.userData.body; if (b) b.position.y = bounce.y;
 }
+// ---------- подвеска (открытый мир) ----------
+// Каждое колесо идёт по своей высоте: бордюр или кочка размазаны по пятну контакта, а резкая ступенька догоняется за ~0.1 с.
+// Кузов висит на пружинах с амортизаторами: высота, тангаж и крен меняются плавно; вверх машину толкают пружины, вниз — только тяжесть.
+const spr = () => ({ x: 0, v: 0, t: 0, d: 0 });
+const SUS = { on: false, wm: null, y: spr(), p: spr(), r: spr(), g: [], e: [], h: [] };
+function spring(S, T, dt, w, z, amin) {
+  const d = (T - S.t) / Math.max(dt, 1e-4); S.d += (d - S.d) * (1 - Math.exp(-dt * 25)); const n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n, t0 = S.t; S.t = T;
+  for (let i = 1; i <= n; i++) { const t = t0 + (T - t0) * i / n; let a = w * w * (t - S.x) + 2 * z * w * (S.d - S.v); if (a < amin || (amin > -100 && S.x - t > 0.1)) a = amin; S.v += a * h; S.x += S.v * h; }
+}
+function suspend(dt, f, h) {
+  const W = car.userData.wheels, ok = WM?.isCity && !P.fly && W.length >= 4; if (!ok) { SUS.on = P.air = false; for (const w of W) if (w.off) { w.m.position.y -= w.off; w.off = 0; } return false; }
+  const x0 = f.x + f.rx * P.u, z0 = f.z + f.rz * P.u, sn = Math.sin(h), cs = Math.cos(h), snap = !SUS.on || SUS.wm !== WM || SUS.car !== car || Math.hypot(x0 - SUS.x0, z0 - SUS.z0) > 4 + P.v * dt * 2, lim = 0.012 + P.v * dt * 0.9; SUS.x0 = x0; SUS.z0 = z0;
+  let F = 0, B = 0, nf = 0, lf = 0, lb = 0, l = 0, r = 0, tr = 0, Y = 0;
+  W.forEach((w, i) => { const lx = w.m.position.x, lz = w.m.position.z, x = x0 + lx * cs + lz * sn, z = z0 - lx * sn + lz * cs, g = WM.wheel(x, z, sn, cs, f.y);
+    if (snap) SUS.e[i] = 0; else { const j = g - SUS.g[i]; if (Math.abs(j) > lim) SUS.e[i] -= j - Math.sign(j) * lim; SUS.e[i] = Math.max(-0.6, Math.min(0.6, SUS.e[i])) * Math.exp(-dt * 13); }
+    SUS.g[i] = g; const H = SUS.h[i] = g + SUS.e[i]; Y += H; if (w.front) { F += H; lf += lz; nf++; } else { B += H; lb += lz; } if (lx > 0) { l += H; tr += lx; } else { r += H; tr -= lx; } });
+  const n = W.length; if (!nf || nf === n) return SUS.on = false; const fz = lf / nf, bz = lb / (n - nf), sp = Math.max(-1.1, Math.min(1.1, (F / nf - B / (n - nf)) / (fz - bz))), sr = Math.max(-0.9, Math.min(0.9, (l - r) / Math.max(1, tr))), mid = Y / n - sp * (lf + lb) / n;
+  if (snap) { for (const [S, v] of [[SUS.y, mid], [SUS.p, sp], [SUS.r, sr]]) { S.x = S.t = v; S.v = S.d = 0; } SUS.on = true; SUS.wm = WM; SUS.car = car; P.air = false; SUS.air = 0; }
+  else { const v0 = SUS.y.v; spring(SUS.y, mid, dt, 11, 0.6, -10.8); P.air = SUS.y.x - mid > 0.14; P._alt = SUS.y.x;
+    if (P.air) { SUS.air += dt; const S = SUS.p, tr = Math.max(-0.6, Math.min(0.6, SUS.y.v / Math.max(10, P.v)));   // в воздухе нос медленно опускается по траектории, крен сохраняется
+      S.v += ((tr - S.x) * 5 - S.v * 2.4) * dt; S.x += S.v * dt; S.t = sp; S.d = 0; const R = SUS.r; R.v *= Math.exp(-dt * 1.2); R.x += R.v * dt; R.t = sr; R.d = 0; }
+    else { spring(SUS.p, sp, dt, 12.5, 0.65, -1e9); spring(SUS.r, sr, dt, 12.5, 0.65, -1e9);
+      if (SUS.air > 0.2) { const hit = Math.max(0, SUS.y.d - v0); shake = Math.max(shake, Math.min(0.7, hit * 0.07)); if (hit > 2) audio.hit(Math.min(0.7, hit * 0.06)); P.vx *= 1 - Math.min(0.2, Math.max(0, hit - 4) * 0.02);   // приземление
+        for (const w of W) { car.localToWorld(WP.set(w.m.position.x, 0, w.m.position.z)); WV.set(sn * P.vx * 0.5, 0, cs * P.vx * 0.5); for (let k = 0; k < 3; k++) smoke.emit(WP, WV, 1); } } SUS.air = 0; }
+    if (SUS.y.x < mid - 0.1) { const hit = SUS.y.d - SUS.y.v; if (hit > 1.6) shake = Math.max(shake, Math.min(0.35, hit * 0.06)); SUS.y.x = mid - 0.1; SUS.y.v = Math.max(SUS.y.v, SUS.y.d); } }   // отбойник сжатия
+  W.forEach((w, i) => { const o = Math.max(-0.1, Math.min(0.1, SUS.h[i] - (SUS.y.x + w.m.position.z * SUS.p.x + w.m.position.x * SUS.r.x))); w.m.position.y += o - (w.off || 0); w.off = o; });
+  return true;
+}
 function placePlayer(dt) {
   const f = PF(fr), h = f.h + P.psi + P.crashSpin;
   // в открытом мире наклон по земле сглажен (сетка рельефа из треугольников по 6 м)
   const kg = 1 - Math.exp(-dt * 12); placePlayer.g = WM ? (placePlayer.g ?? f.grade) + (f.grade - (placePlayer.g ?? f.grade)) * kg : f.grade; placePlayer.r = WM ? (placePlayer.r ?? f.roll) + (f.roll - (placePlayer.r ?? f.roll)) * kg : 0;
-  car.position.set(f.x + f.rx * P.u, f.y + 0.02, f.z + f.rz * P.u);
+  const su = suspend(dt, f, h); if (su) { placePlayer.g = SUS.p.x; placePlayer.r = Math.atan(SUS.r.x); }
+  car.position.set(f.x + f.rx * P.u, (su ? SUS.y.x : f.y) + 0.02, f.z + f.rz * P.u);
   car.rotation.set(-Math.atan(placePlayer.g) + (P.fly ? P.fly.pitch : 0), h, (P.fly ? P.fly.roll : 0) + placePlayer.r);
   if (P.fly) flyPose(car, P.fly, car.userData.hgt || 1.3);
   // крен в повороте и клевок/приседание от ускорений (подвеска)
@@ -2316,7 +2348,7 @@ function placePlayer(dt) {
   const amt = Math.min(1, P.slideR * 4 + (burn ? P.spin * 0.6 : 0) + P.lock * 0.6);
   WV.set(Math.sin(h) * P.vx, 0, Math.cos(h) * P.vx);
   car.userData.wheels.forEach((w, i) => {
-    const on = (w.front ? front : rear) && P.v > 3 && !P.crashed;
+    const on = (w.front ? front : rear) && P.v > 3 && !P.crashed && !P.air;
     car.localToWorld(WP.set(w.m.position.x, 0, w.m.position.z));
     skids.mark(i, WP, on);
     if (on && !w.front && Math.random() < 0.35 + amt) smoke.emit(WP, WV, 0.8 + amt);
@@ -2716,5 +2748,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sm = { startCity, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { startCity, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })();

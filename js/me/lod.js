@@ -1,0 +1,63 @@
+// Лёгкие копии моделей и «что в кадре»: вблизи стоят полные модели, дальше — копии с меньшим числом треугольников,
+// за спиной не рисуется ничего, тени считаются только рядом и по лёгким копиям.
+import * as THREE from 'three';
+import { MeshoptSimplifier as MS } from '../lib/meshopt_simplifier.js';
+let ok = false; MS.ready.then(() => { ok = true; });
+export const tris = g => (g.index ? g.index.count : g.attributes.position.count) / 3;
+
+// тот же набор вершин, но меньше треугольников
+export function lighter(g, ratio = 0.3, err = 0.04) {
+  if (!ok || !g.index || g.index.count < 900 || !(g.attributes.position.array instanceof Float32Array)) return g;
+  try { const I = new Uint32Array(g.index.array), [r] = MS.simplify(I, g.attributes.position.array, 3, Math.max(96, Math.floor(I.length * ratio / 3) * 3), err); if (r.length > I.length * 0.85 || r.length < 12) return g;
+    const o = new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(new THREE.BufferAttribute(g.attributes.position.count > 65535 ? r : new Uint16Array(r), 1)); o.boundingBox = g.boundingBox; if (!g.boundingSphere) g.computeBoundingSphere(); o.boundingSphere = g.boundingSphere; return o; } catch (e) { console.warn('lod', e); return g; }
+}
+// гладкая копия без развёртки — для крашеных деталей без текстур (у них все вершины разрезаны, обычное упрощение не берёт)
+export function welded(g, ratio, err) {
+  const P = g.attributes.position, M = new Map(), v = [], id = new Uint32Array(P.count); for (let i = 0; i < P.count; i++) { const k = [P.getX(i), P.getY(i), P.getZ(i)].map(a => Math.round(a * 1000)).join(); let n = M.get(k); if (n === undefined) { M.set(k, n = v.length / 3); v.push(P.getX(i), P.getY(i), P.getZ(i)); } id[i] = n; }
+  const I = [], G = g.index?.array, n = G ? G.length : P.count; for (let i = 0; i < n; i += 3) { const [a, b, c] = [0, 1, 2].map(k => id[G ? G[i + k] : i + k]); if (a !== b && b !== c && a !== c) I.push(a, b, c); }
+  const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); o.setIndex(I); const r = lighter(o, ratio, err); if (r === o) return g; const q = r.toNonIndexed(); q.computeVertexNormals(); q.computeBoundingSphere(); return q;
+}
+// куски, связанные треугольниками (ветки, пучки листьев)
+function pieces(g) {
+  const I = g.index.array, p = Int32Array.from({ length: g.attributes.position.count }, (_, i) => i), f = i => { while (p[i] !== i) i = p[i] = p[p[i]]; return i; };
+  for (let i = 0; i < I.length; i += 3) { const a = f(I[i]); p[f(I[i + 1])] = a; p[f(I[i + 2])] = a; } const M = new Map(); for (let i = 0; i < I.length; i += 3) { const k = f(I[i]); let L = M.get(k); if (!L) M.set(k, L = []); L.push(I[i], I[i + 1], I[i + 2]); } return [...M.values()];
+}
+// листва: остаётся часть пучков, но чуть крупнее — крона такая же густая
+function leaves(g, keep) {
+  const L = pieces(g); if (L.length < 60) return lighter(g, keep, 0.06); const A = g.attributes, src = {}, idx = [], S = Math.min(1.5, 1 / Math.sqrt(keep)); for (const k in A) src[k] = []; let n = 0, acc = 0;
+  for (const T of L) { acc += keep; if (acc < 1) continue; acc -= 1; const m = new Map(); let cx = 0, cy = 0, cz = 0; for (const i of T) if (!m.has(i)) { m.set(i, n + m.size); cx += A.position.getX(i); cy += A.position.getY(i); cz += A.position.getZ(i); } cx /= m.size; cy /= m.size; cz /= m.size;
+    for (const i of m.keys()) for (const k in A) { const a = A[k]; if (k === 'position') src[k].push(cx + (a.getX(i) - cx) * S, cy + (a.getY(i) - cy) * S, cz + (a.getZ(i) - cz) * S); else for (let c = 0; c < a.itemSize; c++) src[k].push(a.getComponent(i, c)); } for (const i of T) idx.push(m.get(i)); n += m.size; }
+  const o = new THREE.BufferGeometry(); for (const k in A) o.setAttribute(k, new THREE.Float32BufferAttribute(src[k], A[k].itemSize)); o.setIndex(idx); o.computeBoundingSphere(); return o;
+}
+// ствол: крупные ветки остаются, мелкие веточки внутри кроны убираются
+function trunk(g, keep) {
+  const L = pieces(g), P = g.attributes.position; if (L.length < 6) return lighter(g, keep, 0.06);
+  const size = T => { let a = [1e9, 1e9, 1e9], b = [-1e9, -1e9, -1e9]; for (const i of T) for (let c = 0; c < 3; c++) { const v = P.getComponent(i, c); a[c] = Math.min(a[c], v); b[c] = Math.max(b[c], v); } return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); };
+  const S = L.map(T => [size(T), T]).sort((a, b) => b[0] - a[0]), max = g.index.count * keep * 1.6, I = []; for (const [, T] of S) { if (I.length && I.length + T.length > max) break; for (const i of T) I.push(i); }
+  const o = new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(I); if (!g.boundingSphere) g.computeBoundingSphere(); o.boundingSphere = g.boundingSphere; return lighter(o, 0.55, 0.05);
+}
+const leafy = m => m.alphaTest > 0 || m.transparent;
+export const lightTree = parts => parts.map(([g, m]) => [!g.index ? g : leafy(m) ? leaves(g, 0.42) : trunk(g, 0.3), m]);
+
+// ---------- что в кадре: клин обзора камеры сверху ----------
+const D = new THREE.Vector3();
+export function wedge(cam) {
+  cam.getWorldDirection(D); const h = Math.hypot(D.x, D.z), tv = Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1), den = h - tv * Math.abs(D.y); if (den < 0.2) return null;   // смотрим почти сверху — в кадре всё вокруг
+  const a = Math.min(1.5, Math.atan(tv * cam.aspect / den) + 0.16); return { x: cam.position.x, z: cam.position.z, dx: D.x / h, dz: D.z / h, c: Math.cos(a), s: Math.sin(a) };
+}
+export const seen = (w, x, z, r) => { if (!w) return true; const ex = x - w.x, ez = z - w.z, f = ex * w.dx + ez * w.dz, u = Math.abs(-ex * w.dz + ez * w.dx); return u * w.c - f * w.s < r; };
+export const turned = (a, b) => !a !== !b || (a && b && (a.dx * b.dx + a.dz * b.dz < 0.995 || (a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 36));
+
+// тени: в карту теней попадают только первые n копий (список отсортирован от ближних к дальним)
+export function shadowFirst(im) {
+  im.userData.sh = 0; let c = 0; im.onBeforeShadow = () => { c = im.count; im.count = Math.min(im.userData.only ? 1e9 : c, im.userData.sh); }; im.onAfterShadow = () => { im.count = c; }; return im;
+}
+// меш только для тени
+export function shadowOnly(g, m, cap) { const im = new THREE.InstancedMesh(g, m, cap); im.count = 0; im.castShadow = true; im.frustumCulled = false; im.userData.only = true; return shadowFirst(im); }
+
+// большая сетка — на куски по карте, чтобы не рисовать то, что за спиной
+export function tiles(g, cell = 380) {
+  if (!g.index || g.index.count < 6000) return [g]; const I = g.index.array, P = g.attributes.position, M = new Map();
+  for (let i = 0; i < I.length; i += 3) { const x = (P.getX(I[i]) + P.getX(I[i + 1]) + P.getX(I[i + 2])) / 3, z = (P.getZ(I[i]) + P.getZ(I[i + 1]) + P.getZ(I[i + 2])) / 3, k = Math.floor(x / cell) * 1000 + Math.floor(z / cell); let L = M.get(k); if (!L) M.set(k, L = []); L.push(I[i], I[i + 1], I[i + 2]); }
+  const big = P.count > 65535, V = new THREE.Vector3(); return [...M.values()].map(L => { const o = new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(new THREE.BufferAttribute(big ? new Uint32Array(L) : new Uint16Array(L), 1)); const b = new THREE.Box3(); for (const i of L) b.expandByPoint(V.fromBufferAttribute(P, i)); o.boundingBox = b; o.boundingSphere = b.getBoundingSphere(new THREE.Sphere()); return o; });
+}

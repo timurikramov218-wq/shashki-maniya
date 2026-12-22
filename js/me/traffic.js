@@ -15,6 +15,9 @@ const VMAX = { street: 12.5, avenue: 16, road: 18, hwy: 27, dirt: 8 }, RANK = { 
 const ACC = 2.3, DEC = 2.8, NEAR = 190, NREAL = 22, TAU = Math.PI * 2;
 const O = {}, Q = {}, M4 = new THREE.Matrix4(), QT = new THREE.Quaternion(), EU = new THREE.Euler(0, 0, 0, 'YXZ'), V = new THREE.Vector3(), S1 = new THREE.Vector3(), C1 = new THREE.Color();
 
+// средний цвет кузова каждой модели (для простых машин вдали)
+const TINT = {"Bmw4":[0.408,0.413,0.41],"Clio":[0.315,0.022,0.033],"Cruze":[0.245,0.062,0.074],"Golf7":[0.205,0.312,0.376],"Kia_Ceed":[0.516,0.497,0.499],"Mazda2":[0.212,0.429,0.189],"Mazda3":[0.343,0.029,0.046],"Skoda_Octavia":[0.339,0.355,0.385],"Freelander":[0.039,0.125,0.28],"Ford_Excursion":[0.033,0.032,0.032],"Chevy":[0.203,0.041,0.05],"Ford_F150":[0.555,0.518,0.448],"Vw_Amorak":[0.161,0.125,0.1],"Ford_Transit":[0.308,0.037,0.049],"Ford_E150":[0.496,0.496,0.495],"Mb_Sprinter":[0.391,0.397,0.408],"Maxity":[0.547,0.555,0.572],"Nissan_Atlas":[0.382,0.409,0.441],"Truck1":[0.457,0.465,0.517],"Mb_Unimog":[0.472,0.478,0.481],"P_Compact":[0.003,0.297,0.529],"P_Coupe":[0.008,0.027,0.227],"P_Hatch":[0.52,0.393,0.008],"P_Minivan":[0.062,0.036,0.033],"P_Offroad":[0.013,0.015,0.009],"P_Pickup":[0.03,0.05,0.033],"P_Sedan":[0.09,0.073,0.027],"P_Sport":[0.324,0.014,0.013],"P_Suv":[0.053,0.051,0.051],"P_Wagon":[0.041,0.076,0.084],"C_Taxi":[0.59,0.206,0.017],"C_Police":[0.251,0.25,0.25],"C_Ambulance":[0.626,0.516,0.518],"C_Service":[0.519,0.423,0.445],"C_Towtruck":[0.571,0.2,0.007],"C_Postvan":[0.262,0.243,0.119]};
+
 // ---------- полоса: часть цепочки дороги в одну сторону; s — метры по ходу, lat — смещение вправо ----------
 class Lane {
   constructor(c, dir, i, n) { this.c = c; this.p = c.p; this.dir = dir; this.i = i; this.n = n; this.t = c.t; this.off = LANES[c.t][i]; this.len = c.p[c.p.length - 1].s; this.out = []; this.cars = []; this.vmax = VMAX[c.t] * (n > 1 ? 1.06 - 0.1 * i : 1); this.set = this.len < 14 ? 1 : 5.2; }
@@ -51,7 +54,7 @@ class Turn {
 }
 
 export class CityTraffic {
-  constructor(ed) { this.ed = ed; this.group = new THREE.Group(); this.lanes = []; this.nodes = []; this.cars = []; this.on = true; this.eye = { x: 0, y: 0, z: 0 }; this.nid = 0; this.col = {}; }
+  constructor(ed) { this.ed = ed; this.group = new THREE.Group(); this.lanes = []; this.nodes = []; this.cars = []; this.on = true; this.eye = { x: 0, y: 0, z: 0 }; this.nid = 0; this.col = { ...TINT }; }
 
   // ---------- сеть полос из дорог конструктора ----------
   graph() {

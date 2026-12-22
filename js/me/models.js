@@ -4,6 +4,7 @@
 // по материалам. Природа (кипарис, олива, пальма, сосна, дуб, куст, камень, скала) — экземплярами: вблизи полные
 // модели, вдали — картинки, как в игре.
 import * as THREE from 'three';
+import { lightTree, seen, turned, shadowOnly } from './lod.js';
 import { KIT, capture } from '../w/build.js';
 import { cypressGeo, cypressMat, tinted, OLIVE } from '../w/flora.js';
 import { fogHook } from '../sky.js';
@@ -183,7 +184,7 @@ export class EdObjects {
   flush(force) {
     for (const k of this.dirty) this.rebuildChunk(k);
     this.dirty.clear();
-    if (this.propsDirty) { this.propsDirty = false; const L = []; for (const o of this.list.values()) if (PROP[o.k] && !this.hid?.has(o.i)) L.push(o); this.props.set(L); }
+    if (this.propsDirty) { this.propsDirty = false; const L = []; for (const o of this.list.values()) if (PROP[o.k] && !this.hid?.has(o.i)) L.push(o); this.props.set(L); this.ed.roads && (this.ed.roads.sigDirty = true); }
     this.fields.flush(this.list, force);
     const now = performance.now();
     if (this.treesDirty && (force || now - this.tT > 110)) { this.treesDirty = false; this.tT = now; this.trees.set(this.treeItems()); }
@@ -297,7 +298,8 @@ class TreeLayer {
     for (const t of items) { const k = this.K[t.kind]; if (!k) continue; const s = k.rk ? t.sc / k.rk.size.y : t.sc; k.items.push({ x: t.x, y: t.y - (k.rk ? 0.25 * s : 0.08), z: t.z, r: t.r, s }); }
     for (const k of Object.values(this.K)) {
       const n = k.items.length;
-      if (n && !k.tierM) k.tierM = k.tiers.map(([parts, , cap], ti) => parts.map(([g, m]) => { const im = new THREE.InstancedMesh(g, m, cap); im.count = 0; im.castShadow = ti === 0; im.receiveShadow = true; im.frustumCulled = false; this.group.add(im); return im; }));
+      if (n && !k.tierM) { const lite = k.tiers.length > 1 ? k.tiers[1][0] : lightTree(k.tiers[0][0]); if (k.tiers.length < 2 && !k.cyp) k.tiers = [[k.tiers[0][0], 42, 14], [lite, k.tiers[0][1], k.tiers[0][2]]];
+        k.shM = lite.map(([g, m]) => { const im = shadowOnly(g, m, 90); this.group.add(im); return im; }); k.tierM = k.tiers.map(([parts, , cap], ti) => parts.map(([g, m]) => { const im = new THREE.InstancedMesh(g, m, cap); im.count = 0; im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false; this.group.add(im); return im; })); }
       if (!k.far.length || (!n && !k.farCap)) continue;
       if (!k.hide) k.hide = { value: new THREE.Vector4(0, 0, 0, -1) };
       if (n > k.farCap) { const cap = Math.max(64, 2 ** Math.ceil(Math.log2(n)));
@@ -311,20 +313,22 @@ class TreeLayer {
     this.cx = 1e9;
   }
   // ближние модели вокруг камеры (по расстоянию в пространстве); картинки прячутся там, где стоят модели
-  refresh(cam, force) {
-    const p = cam.position; if (!force && Math.hypot(p.x - this.cx, p.y - this.cy, p.z - this.cz) < 5) return;
+  refresh(cam, force, w = null) {
+    const p = cam.position; if (!force && Math.hypot(p.x - this.cx, p.y - this.cy, p.z - this.cz) < 5 && !turned(w, this.w)) return; this.w = w;
     this.cx = p.x; this.cy = p.y; this.cz = p.z;
     for (const k of Object.values(this.K)) {
       if (!k.tierM) continue;
       const n = k.items.length, T = k.tiers, cnt = T.map(() => 0), RH = T[T.length - 1][1], cand = [];
       for (let i = 0; i < n; i++) { const it = k.items[i], d2 = (it.x - p.x) ** 2 + (it.y - p.y) ** 2 + (it.z - p.z) ** 2; if (d2 < RH * RH) cand.push(d2, i); }
       const ord = []; for (let c = 0; c < cand.length; c += 2) ord.push(c); ord.sort((a, b) => cand[a] - cand[b]);
-      let cover = RH;
-      for (const c of ord) { const d2 = cand[c], it = k.items[cand[c + 1]];
+      let cover = RH, ns = 0;
+      for (const c of ord) { const d2 = cand[c], it = k.items[cand[c + 1]], m = ns < 90 && d2 < 8100; if (m) { this.mat4(k, it); for (const im of k.shM) im.setMatrixAt(ns, M4); ns++; }
+        if (d2 > 900 && !seen(w, it.x, it.z, k.rk ? 9 : 7)) continue;   // за спиной не рисуем
         let ti = 0; while (ti < T.length - 1 && (d2 > T[ti][1] ** 2 || cnt[ti] >= T[ti][2])) ti++;
         if (cnt[ti] >= T[ti][2] || d2 > T[ti][1] ** 2) { if (cover === RH) cover = Math.sqrt(d2); continue; }
         this.mat4(k, it); for (const im of k.tierM[ti]) im.setMatrixAt(cnt[ti], M4); cnt[ti]++; }
-      k.tierM.forEach((L, ti) => { for (const im of L) { im.count = cnt[ti]; im.instanceMatrix.needsUpdate = true; } });
+      k.tierM.forEach((L, ti) => { for (const im of L) { im.count = cnt[ti]; im.visible = cnt[ti] > 0; im.instanceMatrix.needsUpdate = true; } });
+      for (const im of k.shM) { im.userData.sh = ns; im.visible = ns > 0; im.instanceMatrix.needsUpdate = true; }
       if (k.hide) k.hide.value.set(p.x, p.y, p.z, cover - 0.3);
     }
   }

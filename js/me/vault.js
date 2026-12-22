@@ -5,7 +5,7 @@ const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.o
 
 export class Vault {
   open() {
-    return this.p ||= new Promise((ok, no) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => { r.result.createObjectStore('meta', { keyPath: 'k' }); r.result.createObjectStore('data'); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); setTimeout(() => no(new Error('idb')), 6000); }).catch(e => { console.warn('vault', e); return null; });
+    return this.p ||= new Promise((ok, no) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => { r.result.createObjectStore('meta', { keyPath: 'k' }); r.result.createObjectStore('data'); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); setTimeout(() => no(new Error('idb')), 6000); }).catch(e => { this.p = null; console.warn('vault', e); return null; });
   }
   async list() { const db = await this.open(); if (!db) return []; try { return (await req(db.transaction('meta').objectStore('meta').getAll())).sort((a, b) => b.t - a.t); } catch (e) { return []; } }
   async get(k) { const db = await this.open(); if (!db) return null; return req(db.transaction('data').objectStore('data').get(k)); }

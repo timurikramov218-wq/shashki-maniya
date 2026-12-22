@@ -10,6 +10,7 @@ import { MAPW, HM, RES, NV, N2, clamp, lerp, sst } from './common.js';
 const DK = 14;   // глубина воды в текстуре: 0…14 м
 export const TEMPLATES = { plain: 'Равнина', island: 'Остров', coast: 'Побережье', valley: 'Долина в горах' };
 
+const TC = 12, tEdge = a => Math.round(a * (NV - 1) / TC), tOf = i => { let a = Math.min(TC - 1, Math.floor(i * TC / (NV - 1))); while (tEdge(a) > i) a--; while (tEdge(a + 1) <= i) a++; return a; };
 export class EdTerrain {
   constructor(road) {
     this.H = new Float32Array(N2); this.D = new Float32Array(N2); this.P = new Uint8Array(N2 * 4);   // P: камень, горная трава, сухая земля, песок
@@ -17,19 +18,18 @@ export class EdTerrain {
     this.corr = [];   // полосы дорог { x0, z0, y0, x1, z1, y1, w, br } и круги перекрёстков { c: 1, x, z, y, r }
     const g = this.geo = new THREE.BufferGeometry(), pos = new Float32Array(N2 * 3), uv = new Float32Array(N2 * 2);
     for (let j = 0, k = 0; j < NV; j++) for (let i = 0; i < NV; i++, k++) { const x = -HM + i * RES, z = -HM + j * RES; pos[k * 3] = x; pos[k * 3 + 2] = z; uv[k * 2] = x / 9; uv[k * 2 + 1] = z / 9; }
-    const idx = new Uint32Array((NV - 1) * (NV - 1) * 6); let q = 0;
-    for (let j = 0; j < NV - 1; j++) for (let i = 0; i < NV - 1; i++) { const a = j * NV + i, b = a + NV, c = a + 1, d = b + 1; idx[q++] = a; idx[q++] = b; idx[q++] = c; idx[q++] = c; idx[q++] = b; idx[q++] = d; }
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(N2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(N2 * 3), 3, true).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aExt', new THREE.BufferAttribute(new Uint8Array(N2 * 3), 3, true).setUsage(THREE.DynamicDrawUsage));
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), HM * 1.6); g.boundingBox = new THREE.Box3(new THREE.Vector3(-HM, -100, -HM), new THREE.Vector3(HM, 700, HM));
     this.U = { uGrid: { value: 1 }, uGridC: { value: new THREE.Color(1, 1, 1) }, uBrush: { value: new THREE.Vector4(0, 0, 40, 0) }, uBrushC: { value: new THREE.Color(1, 1, 1) } };
     this.mat = this.groundMat(road);
-    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.receiveShadow = true; this.mesh.frustumCulled = false;
-    this.group = new THREE.Group(); this.group.add(this.mesh);
+    this.group = new THREE.Group();
+    // земля — 12×12 кусков с общими вершинами: за спиной не рисуется
+    this.tl = []; for (let b = 0; b < TC; b++) for (let a = 0; a < TC; a++) { const i0 = tEdge(a), i1 = tEdge(a + 1), j0 = tEdge(b), j1 = tEdge(b + 1), idx = new Uint32Array((i1 - i0) * (j1 - j0) * 6); let q = 0; for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const v = j * NV + i; idx[q++] = v; idx[q++] = v + NV; idx[q++] = v + 1; idx[q++] = v + 1; idx[q++] = v + NV; idx[q++] = v + NV + 1; }
+      const t = new THREE.BufferGeometry(); for (const k in g.attributes) t.setAttribute(k, g.attributes[k]); t.setIndex(new THREE.BufferAttribute(idx, 1)); t.boundingBox = new THREE.Box3(); t.boundingSphere = new THREE.Sphere(); const m = new THREE.Mesh(t, this.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); this.tl.push({ i0, i1, j0, j1, idx: t.index, g: t }); }
     // глубина воды — текстура для шейдера воды
     this.dep = new Uint8Array(N2); this.depT = new THREE.DataTexture(this.dep, NV, NV, THREE.RedFormat, THREE.UnsignedByteType);
     this.depT.magFilter = this.depT.minFilter = THREE.LinearFilter; this.depT.needsUpdate = true;
@@ -155,6 +155,7 @@ export class EdTerrain {
       ext[k3] = Math.max(P[p + 3], (1 - sst(0.6, 2.2, Math.max(h, this.H[k]))) * 255); ext[k3 + 1] = 0; ext[k3 + 2] = 36;
       dep[k] = this.hv[k] ? 0 : clamp((0.02 - h) / DK, 0, 1) * 255;
     }
+    for (const t of this.tl) { if (t.i1 < i0 || t.i0 > i1 || t.j1 < j0 || t.j0 > j1) continue; let a = 1e9, b = -1e9; for (let j = t.j0; j <= t.j1; j++) for (let i = t.i0, k = j * NV + i; i <= t.i1; i++, k++) { const h = D[k]; if (h < a) a = h; if (h > b) b = h; } t.g.boundingBox.min.set(-HM + t.i0 * RES, a, -HM + t.j0 * RES); t.g.boundingBox.max.set(-HM + t.i1 * RES, b, -HM + t.j1 * RES); t.g.boundingBox.getBoundingSphere(t.g.boundingSphere); }
     const s = j0 * NV, n = (j1 - j0 + 1) * NV;
     for (const [a, sz] of [[A.position, 3], [A.normal, 3], [A.color, 3], [A.aExt, 3]]) { a.addUpdateRange(s * sz, n * sz); a.needsUpdate = true; }
     this.depT.needsUpdate = true;
@@ -162,9 +163,9 @@ export class EdTerrain {
   }
   // вырезанные клетки (выемки туннелей): ключ — j * NV + i левого верхнего угла; вода в них не рисуется
   setHoles(S) {
-    const I = this.geo.index, a = I.array, D = this.D, cell = (k, on) => { const j = k / NV | 0, i = k - j * NV, q = (j * (NV - 1) + i) * 6; if (on) { const c = k + 1, b = k + NV; a[q] = k; a[q + 1] = b; a[q + 2] = c; a[q + 3] = c; a[q + 4] = b; a[q + 5] = b + 1; } else for (let n = 0; n < 6; n++) a[q + n] = k; I.addUpdateRange(q, 6); };
+    const D = this.D, cell = (k, on) => { const j = k / NV | 0, i = k - j * NV, t = this.tl[tOf(j) * TC + tOf(i)], I = t.idx, a = I.array, q = ((j - t.j0) * (t.i1 - t.i0) + i - t.i0) * 6; if (on) { const c = k + 1, b = k + NV; a[q] = k; a[q + 1] = b; a[q + 2] = c; a[q + 3] = c; a[q + 4] = b; a[q + 5] = b + 1; } else for (let n = 0; n < 6; n++) a[q + n] = k; I.needsUpdate = true; };
     let any = false; const old = this.holes; for (const k of old) if (!S.has(k)) { cell(k, true); any = true; } for (const k of S) if (!old.has(k)) { cell(k, false); any = true; }
-    this.holes = S; if (!any) return; if (I.updateRanges.length > 400) I.clearUpdateRanges(); I.needsUpdate = true;
+    this.holes = S; if (!any) return;
     const V = L => { for (const k of L) for (const q of [k, k + 1, k + NV, k + NV + 1]) { this.hv[q] = L === S ? 1 : 0; this.dep[q] = L === S ? 0 : clamp((0.02 - D[q]) / DK, 0, 1) * 255; } }; V(old); V(S); this.depT.needsUpdate = true;
   }
   updateSkirt() {
