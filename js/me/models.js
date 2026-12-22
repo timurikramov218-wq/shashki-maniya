@@ -183,7 +183,7 @@ export class EdObjects {
   flush(force) {
     for (const k of this.dirty) this.rebuildChunk(k);
     this.dirty.clear();
-    if (this.propsDirty) { this.propsDirty = false; const L = []; for (const o of this.list.values()) if (PROP[o.k]) L.push(o); this.props.set(L); }
+    if (this.propsDirty) { this.propsDirty = false; const L = []; for (const o of this.list.values()) if (PROP[o.k] && !this.hid?.has(o.i)) L.push(o); this.props.set(L); }
     this.fields.flush(this.list, force);
     const now = performance.now();
     if (this.treesDirty && (force || now - this.tT > 110)) { this.treesDirty = false; this.tT = now; this.trees.set(this.treeItems()); }
@@ -192,6 +192,7 @@ export class EdObjects {
   treeItems() {
     const out = [], T = this.ed.ter;
     for (const o of this.list.values()) {
+      if (this.hid?.has(o.i)) continue;   // при поездке: то, что оказалось на асфальте
       if (NAT[o.k]) { out.push({ kind: natKind(o), x: o.x, y: o.y, z: o.z, r: o.r, sc: o.sc }); continue; }
       if (!BLD[o.k]?.trees) continue;
       const G = this.geom(o), c = Math.cos(o.r), s = Math.sin(o.r);

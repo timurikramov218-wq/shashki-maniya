@@ -548,6 +548,10 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .me-chip { height: 34px; padding: 0 12px; color: #fff; background: rgba(10,12,15,0.55); border: 1px solid rgba(255,255,255,0.16); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font: 500 11px var(--body); letter-spacing: 0.08em; white-space: nowrap; transition: background .12s; }
 .me-chip.on { background: #fff; color: #000; border-color: #fff; }
 .me-chip:disabled { opacity: 0.35; }
+.me-btn.me-go { background: #34d06a; border-color: #34d06a; color: #000; }
+.me-vers { display: flex; flex-direction: column; gap: 6px; max-height: 168px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.me-ver { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; text-align: left; color: #fff; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); font: 500 13px var(--body); }
+.me-ver span { opacity: 0.65; font-size: 12px; }
 .me-chip.me-go { background: #34d06a; border-color: #34d06a; color: #000; }
 .me-chip.me-go:disabled { background: rgba(10,12,15,0.55); border-color: rgba(255,255,255,0.16); color: #fff; }
 .me-chip.me-red { color: #ff8a80; border-color: rgba(255,90,80,0.5); }

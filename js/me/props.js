@@ -188,7 +188,8 @@ const MAKE = {
   rail() { const K = new Kit(), c = 0xb4bac0; for (const x of [-2, 0, 2]) K.box(0.12, 0.8, 0.14, x * 0.98, 0.36, -0.1, 0x8b9197); for (const [y, z, r] of [[0.68, 0.045, 0.5], [0.6, 0.045, -0.5], [0.5, 0.045, 0.5], [0.42, 0.045, -0.5]]) K.box(4, 0.1, 0.02, 0, y, z, c, 0, r); K.box(4, 0.04, 0.03, 0, 0.55, 0.01, c); return [K.out()]; },
   work() { const K = new Kit(); for (const x of [-0.85, 0.85]) { K.box(0.07, 1.1, 0.07, x, 0.55, 0, 0xd8dade); K.box(0.1, 0.08, 0.7, x, 0.04, 0, DARK); } for (const y of [0.95, 0.55]) for (let i = 0; i < 8; i++) K.box(0.25, 0.22, 0.05, -0.875 + i * 0.25, y, 0.04, i & 1 ? 0xf4f4f0 : 0xd8241f); const l = new THREE.SphereGeometry(0.1, 12, 8).translate(0.85, 1.2, 0); return [K.out(), [l, mat('amber', { color: 0xffa000, emissive: 0xff8a00, emissiveIntensity: 1.6 })]]; },
   bump(o) { const K = new Kit(), n = Math.max(2, Math.round(o.w / 0.5)); for (let i = 0; i < n; i++) { const x = -o.w / 2 + (i + 0.5) * o.w / n, c = i & 1 ? 0xf2c21a : 0x202225, a = new THREE.CylinderGeometry(1, 1, o.w / n, 16).rotateZ(Math.PI / 2).scale(1, 0.07, 0.3); K.add(a.translate(x, 0, 0), c); } return [K.out()]; },
-  gate() { const K = new Kit(); K.box(0.42, 1.1, 0.36, 0, 0.55, 0, 0xf0b81a); K.box(0.46, 0.08, 0.4, 0, 1.13, 0, DARK); for (let i = 0; i < 10; i++) K.box(0.5, 0.1, 0.06, -0.45 - i * 0.5, 0.95, 0.12, i & 1 ? 0xf4f4f0 : 0xd8241f); K.box(0.08, 0.95, 0.08, -5.1, 0.47, 0.12, POST); return [K.out()]; },
+  // шлагбаум: up 0…3 — насколько поднята стрела (перед машинами поднимается сам)
+  gate({ up = 0 }) { const K = new Kit(), A = new Kit(), a = up * 0.47; K.box(0.42, 1.1, 0.36, 0, 0.55, 0, 0xf0b81a); K.box(0.46, 0.08, 0.4, 0, 1.13, 0, DARK); for (let i = 0; i < 10; i++) A.box(0.5, 0.1, 0.06, -0.45 - i * 0.5, 0, 0.21, i & 1 ? 0xf4f4f0 : 0xd8241f); K.box(0.08, 0.95, 0.08, -5.1, 0.47, 0.12, POST); const g = A.out()[0]; g.rotateZ(-a); g.translate(0, 0.95, 0); return [K.out(), [g, VC()]]; },
   cam() { const K = new Kit(); K.cyl(0.09, 0.07, 4.4, 0, 0, 0, 0x6d747a); K.rod(0.05, 0, 4.25, 0, -1.3, 4.35, 0, 0x6d747a); K.box(0.32, 0.3, 0.6, -1.3, 4.25, 0.05, 0xe6e8ea); K.box(0.4, 0.05, 0.75, -1.3, 4.43, 0.08, 0xc9ccd0); K.cyl(0, 0, 0.01, 0, 0, 0, DARK); K.add(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 14).rotateX(Math.PI / 2).translate(-1.3, 4.25, 0.37), 0x0c0e11); K.box(0.4, 0.6, 0.25, 0, 1.6, 0.12, 0xd5d8db); return [K.out()]; },
   boll() { const K = new Kit(); K.cyl(0.09, 0.09, 0.95, 0, 0, 0, 0x2d3136); K.cyl(0.095, 0.095, 0.12, 0, 0.72, 0, 0xf2f2ee); K.cyl(0.11, 0.05, 0.06, 0, 0.95, 0, 0x2d3136); return [K.out()]; },
   park(o) { const n = o.w, W = n * 2.7, D = 12, K = new Kit(), y = 0.12; K.box(W + 0.5, 1.6, D + 0.5, 0, y - 0.82, 0, 0xbab5a9); const as = new THREE.BoxGeometry(W, 0.1, D).translate(0, y - 0.045, 0), uv = as.attributes.uv, p = as.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / 8, p.getZ(i) / 8);
@@ -221,12 +222,12 @@ for (const P of Object.values(PROP)) if (P.src) { const L = [].concat(P.src); if
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), VP = new THREE.Vector3(), VS = new THREE.Vector3();
 export class PropLayer {
   constructor(ed) { this.ed = ed; this.group = new THREE.Group(); this.K = new Map(); this.eye = new THREE.Vector3(1e9, 0, 0); this.plinth = { items: [], im: null, cap: 0 }; }
-  key(o) { const P = PROP[o.k]; return o.k + (P.v ? '#' + (o.v || 0) % P.v : '') + (P.w && !P.field ? '#w' + o.w : '') + (P.txt ? '#' + (o.t ?? P.txt) : ''); }
+  key(o) { const P = PROP[o.k]; return o.k + (P.v ? '#' + (o.v || 0) % P.v : '') + (P.w && !P.field ? '#w' + o.w : '') + (P.txt ? '#' + (o.t ?? P.txt) : '') + (o.up ? '#u' + o.up : ''); }
   // модель предмета: части, габариты; null — набор ещё не загружен
   get(o) {
     const key = this.key(o); let k = this.K.get(key); if (k) return k;
     const P = PROP[o.k], v = P.v ? (o.v || 0) % P.v : 0; if (!kitReady(P)) return null;
-    let parts = null; try { parts = P.field ? this.field(P, v) : P.sign ? signParts(o.k, v) : P.make ? MAKE[P.make]({ v, w: o.w, t: o.t ?? P.txt }) : model(this.ed.road, srcOf(P, v), P.rot || 0); } catch (e) { console.warn('prop', o.k, e); }
+    let parts = null; try { parts = P.field ? this.field(P, v) : P.sign ? signParts(o.k, v) : P.make ? MAKE[P.make]({ v, up: o.up, w: o.w, t: o.t ?? P.txt }) : model(this.ed.road, srcOf(P, v), P.rot || 0); } catch (e) { console.warn('prop', o.k, e); }
     if (!parts) return null;
     const box = boxOf(parts), size = box.getSize(new THREE.Vector3()).length(); for (const [g] of parts) g.computeBoundingSphere();
     this.K.set(key, k = { key, parts, box, size, fb: P.foot ? new THREE.Box3(new THREE.Vector3(-P.foot[0], box.min.y, -P.foot[1]), new THREE.Vector3(P.foot[0], box.max.y, P.foot[1])) : box, far: clamp(size * 230, 420, 9000), items: [], im: null, cap: 0, txt: !!P.txt }); return k;

@@ -36,6 +36,7 @@ const sdata = fs.existsSync('sounds') ? Object.fromEntries(fs.readdirSync('sound
 // внешние модели — рядом со страницей как base64-текст (такой тип файла раздаётся везде)
 const ext = {};
 for (const f of EXTERNAL) if (fs.existsSync(path.join('models', f))) { const n = path.basename(f, '.glb'); fs.mkdirSync(path.join(path.dirname(out), 'models'), { recursive: true }); fs.writeFileSync(path.join(path.dirname(out), 'models', n + '.txt'), fs.readFileSync(path.join('models', f)).toString('base64')); ext[n] = 'models/' + n + '.txt'; }
+{ const d = path.join(path.dirname(out), 'models'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'mycity.txt'), fs.readFileSync('maps/my-city.json').toString('base64')); ext.mycity = 'models/mycity.txt'; }   // город игрока
 html = html.replace(/<script type="module" src="js\/app\.js[^"]*"><\/script>/, () => `<script>window.__EXT=${JSON.stringify(ext)};window.__MODELS=${JSON.stringify(data)};window.__TEX=${JSON.stringify(tdata)};window.__SND=${JSON.stringify(sdata)};</script>\n<script type="module">${js}</script>`);
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, html);

@@ -24,6 +24,10 @@ for (const t of Object.values(RT)) { t.hwC = t.med + t.cw; t.hwO = t.hwC + Math.
 const SMOOTH = { hwy: 10, road: 5, avenue: 4, street: 3, dirt: 3 };
 const WHITE = [255, 255, 255], CURB = [222, 216, 204], POLE = [40, 43, 46];
 
+// светофоры: зелёный 10.5 с, жёлтый 2.7 с, секунда — всем красный; у каждого перекрёстка свой сдвиг. 2 — зелёный, 1 — жёлтый, 0 — красный
+const sigOff = (grp, id) => grp + (id * 0.37) % 2;
+export const sigState = (t, grp, id) => { const q = (((t + sigOff(grp, id) * 14) % 28) + 28) % 28; return q < 10.5 ? 2 : q < 13.2 ? 1 : 0; };
+
 // ---------- сборщик геометрии ----------
 class GB {
   constructor(extra) { this.P = []; this.N = []; this.U = []; this.C = []; this.I = []; this.X = extra ? [] : null; this.xs = extra || 0; this.n = 0; }
@@ -170,7 +174,7 @@ export class EdRoads {
     m.onBeforeCompile = sh => { fogHook(sh); sh.uniforms.uSigT = U;
       sh.vertexShader = 'attribute vec2 aSig; varying vec2 vSig;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSig = aSig;');
       sh.fragmentShader = 'uniform float uSigT; varying vec2 vSig;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { float t = mod(uSigT + vSig.y * 14.0, 28.0); float st = t < 11.0 ? 2.0 : (t < 14.0 ? 1.0 : 0.0);
+        { float t = mod(uSigT + vSig.y * 14.0, 28.0); float st = t < 10.5 ? 2.0 : (t < 13.2 ? 1.0 : 0.0);
           vec3 c = vSig.x < 0.5 ? vec3(1.0, 0.06, 0.03) : (vSig.x < 1.5 ? vec3(1.0, 0.5, 0.02) : vec3(0.08, 1.0, 0.42));
           float on = 1.0 - step(0.5, abs(vSig.x - st));
           totalEmissiveRadiance = c * (on * 7.0 + 0.04); diffuseColor.rgb = c * 0.06; }`); };
@@ -201,7 +205,9 @@ export class EdRoads {
   }
   // соединить узлы a и b; пересечённые дороги разрезаются — на пересечениях перекрёстки
   // (туннель проходит под другими дорогами, мост — над ними, без перекрёстка)
-  link(a, b, t, tun) {
+  link(a, b, t, tun) { const D = this.junc3(), out = this.link0(a, b, t, tun); this.lightsAll(n => !D.has(n.id)); return out; }   // новый перекрёсток — сразу со светофором
+  junc3() { const k = new Map(), D = new Set(); for (const e of this.edges.values()) for (const id of [e.a, e.b]) { const q = (k.get(id) || 0) + 1; k.set(id, q); if (q === 3) D.add(id); } return D; }
+  link0(a, b, t, tun) {
     const over = XF(tun).tun || XF(tun).bs;
     const A = this.nodes.get(a), B = this.nodes.get(b), len = Math.hypot(B.x - A.x, B.z - A.z), hits = [], out = [];
     if (len < 2) return out;
@@ -304,6 +310,7 @@ export class EdRoads {
       if (n.kind === 'junc' || n.kind === 'end') this.junctionGeo(G, n, corr.set('n' + n.id, []).get('n' + n.id));
     }
     // фонари — модели из набора зданий
+    this.lampPts = lamps;
     const parts = [];
     if (lamps.length) { const bufs = capture(this.W, () => { for (const [x, z, y, fx, fz] of lamps) KIT.lampPost(this.bm, x, z, y, fx, fz); }); for (const B of bufs.values()) if (B.n) parts.push([bufGeo(B), B.mat, B.mat !== this.bm.lamp]); }
     for (const m of this.meshes) { this.group.remove(m); m.geometry.dispose(); }
@@ -314,6 +321,13 @@ export class EdRoads {
     for (const [g, m, sh] of parts) add(g, m, sh);
     // рельеф: что поменялось в полосах
     return this.corridors(corr);
+  }
+  // светофоры на перекрёстки: где сходятся хотя бы три асфальтовые дороги. Короткий заезд к дому (тупик до 65 м)
+  // за дорогу не считается, если не попросили «везде» (all)
+  lightsAll(only, all) {
+    const A = new Map(); for (const e of this.edges.values()) for (const id of [e.a, e.b]) { let q = A.get(id); if (!q) A.set(id, q = []); q.push(e); }
+    const stub = (id, e) => { let l = 0; for (let q = 0; q < 40; q++) { const o = e.a === id ? e.b : e.a, a = this.nodes.get(id), b = this.nodes.get(o); l += Math.hypot(a.x - b.x, a.z - b.z); if (l > 65) return false; const L = A.get(o); if (L.length !== 2) return L.length === 1; e = L[0] === e ? L[1] : L[0]; id = o; } return false; };
+    let k = 0; for (const n of this.nodes.values()) { const L = A.get(n.id); if (n.tl || !L || L.length < 3 || only && !only(n)) continue; if (L.filter(e => e.t !== 'dirt' && !e.tun && (all || !stub(n.id, e))).length < 3) continue; n.tl = true; k++; } if (k) this.dirty = true; return k;
   }
   isJ(id) { const n = this.nodes.get(id); return n && n.kind === 'junc' && n.L.length >= 3 ? n : null; }
   trim(l, T) { if (l.end === 'a') l.e.ta = T; else l.e.tb = T; }
@@ -466,7 +480,7 @@ export class EdRoads {
   under(x, z, y, r) { for (const c of this.CH) { const w = RT[c.t].hwO + r, w2 = w * w; for (const p of c.p) if (p.y < y - 3.5 && p.tu !== 2 && (p.x - x) ** 2 + (p.z - z) ** 2 < w2) return true; } return false; }
   // асфальт перекрёстка (веер от центра), углы тротуаров, светофоры
   junctionGeo(G, n, cl) {
-    const L = n.L, k = L.length, y = n.y, P = [], N = [n.x, n.z];
+    const L = n.L, k = L.length, y = n.y, P = [], sq = []; n.poly = P; n.sq = sq; n.posts = null;
     const pt = (l, t, u) => [n.x + l.dx * t + l.nx * u, n.z + l.dz * t + l.nz * u];
     const corners = [];
     for (let i = 0; i < k; i++) {
@@ -499,6 +513,7 @@ export class EdRoads {
         const i0 = q[j], i1 = q[j + 1], o0 = [i0[0] + out[j][0] * wd[j], i0[1] + out[j][1] * wd[j]], o1 = [i1[0] + out[j + 1][0] * wd[j + 1], i1[1] + out[j + 1][1] * wd[j + 1]];
         if (Math.hypot(i1[0] - i0[0], i1[1] - i0[1]) < 0.01 && Math.hypot(o1[0] - o0[0], o1[1] - o0[1]) < 0.01) continue;
         const uv = [i0[0] / 4, i0[1] / 4, i1[0] / 4, i1[1] / 4, o1[0] / 4, o1[1] / 4, o0[0] / 4, o0[1] / 4];
+        sq.push([i0, i1, o1, o0, top]);
         Bt.q([i0[0], y + top, i0[1]], [i1[0], y + top, i1[1]], [o1[0], y + top, o1[1]], [o0[0], y + top, o0[1]], [0, 1, 0], uv);
         const fx = -(out[j][0] + out[j + 1][0]) / 2, fz = -(out[j][1] + out[j + 1][1]) / 2;
         if (city) G.trim.q([i0[0], y, i0[1]], [i1[0], y, i1[1]], [i1[0], y + top, i1[1]], [i0[0], y + top, i0[1]], [fx, 0, fz], [0, 0, 1, 0, 1, 0.1, 0, 0.1], CURB);
@@ -509,12 +524,12 @@ export class EdRoads {
     if (n.tl && k >= 3) {
       const ref = L[0];
       for (const l of L) {
-        const grp = Math.abs(l.dx * ref.dx + l.dz * ref.dz) > 0.7 ? 0 : 1, t = l.T + 1.3, u = -(l.w + 0.75), px = n.x + l.dx * t + l.nx * u, pz = n.z + l.dz * t + l.nz * u, py = y + (l.R.sw > 0 ? 0.15 : 0);
-        const mast = l.w >= 6, H = mast ? 6.2 : 3.6;
+        const grp = Math.abs(l.dx * ref.dx + l.dz * ref.dz) > 0.7 ? 0 : 1, so = sigOff(grp, n.id), t = l.T + 1.3, u = -(l.w + 0.75), px = n.x + l.dx * t + l.nx * u, pz = n.z + l.dz * t + l.nz * u, py = y + (l.R.sw > 0 ? 0.15 : 0);
+        l.grp = grp; (n.posts ||= []).push([px, pz]); const mast = l.w >= 6, H = mast ? 6.2 : 3.6;
         box(G.pole, px, py + H / 2, pz, l.dx, l.dz, 0.07, H / 2, 0.07, POLE);
         const head = (hx, hz, hy) => { box(G.pole, hx, hy, hz, l.dx, l.dz, 0.15, 0.5, 0.19, POLE);
           for (let j = 0; j < 3; j++) { const ly = hy + 0.3 - j * 0.3, fx = hx + l.dx * 0.16, fz = hz + l.dz * 0.16, ax = -l.dz, az = l.dx, r = 0.11;
-            G.lens.q([fx - ax * r, ly - r, fz - az * r], [fx + ax * r, ly - r, fz + az * r], [fx + ax * r, ly + r, fz + az * r], [fx - ax * r, ly + r, fz - az * r], [l.dx, 0, l.dz], [0, 0, 1, 0, 1, 1, 0, 1], WHITE, [j, grp]);
+            G.lens.q([fx - ax * r, ly - r, fz - az * r], [fx + ax * r, ly - r, fz + az * r], [fx + ax * r, ly + r, fz + az * r], [fx - ax * r, ly + r, fz - az * r], [l.dx, 0, l.dz], [0, 0, 1, 0, 1, 1, 0, 1], WHITE, [j, so]);
             box(G.pole, fx + l.dx * 0.1, ly + r + 0.02, fz + l.dz * 0.1, l.dx, l.dz, 0.12, 0.015, 0.14, POLE); } };
         head(px + l.dx * 0.05, pz + l.dz * 0.05, py + (mast ? 4.6 : 2.9));
         if (mast) { const al = l.w * 0.62, mx = px + l.nx * al / 2, mz = pz + l.nz * al / 2; box(G.pole, mx, py + H - 0.25, mz, l.nx, l.nz, al / 2 + 0.1, 0.06, 0.06, POLE);

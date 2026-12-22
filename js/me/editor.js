@@ -12,6 +12,8 @@ import { EdRoads, RT } from './roads.js';
 import { SPIN_T } from './more.js';
 import { PROP, CATS, kitOf, kitReady, kitErr, loadKit, prefetchKits } from './props.js';
 import { signIcon } from './signs.js';
+import { CityTraffic } from './traffic.js';
+import { Vault, bundled } from './vault.js';
 import { BST, stepH } from './bridge.js';
 import { HM, NV, N2, clamp, lerp } from './common.js';
 
@@ -64,6 +66,8 @@ export class MapEditor {
     this.ter = new EdTerrain(o.road); S.add(this.ter.group);
     this.objs = new EdObjects(this); S.add(this.objs.group, this.objs.selGroup);
     this.roads = new EdRoads(this); S.add(this.roads.group);
+    this.traffic = new CityTraffic(this); S.add(this.traffic.group); this.graphDirty = true;   // машины города: ездят и здесь, и в поездке
+    this.vault = new Vault();
     // подсветки: выбранное, узлы дорог, рисуемая дорога
     const lm = c => new THREE.LineBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.95 });
     this.selLine = new THREE.LineLoop(new THREE.BufferGeometry(), lm(0xffd24a)); this.selLine.renderOrder = 20; this.selLine.frustumCulled = false; S.add(this.selLine);
@@ -77,7 +81,7 @@ export class MapEditor {
     this.sel = null; this.oid = 1; this.undoS = []; this.redoS = []; this.name = 'Мой город'; this.dirtyT = 0; this.saved = true;
     this.pts = new Map(); this.g = null;
     this.ui();
-    this.loadLocal();
+    this.ready = this.loadLocal();
   }
   // ---------- вход и выход ----------
   open() {
@@ -87,18 +91,20 @@ export class MapEditor {
     this.onResize = () => this.resize(); addEventListener('resize', this.onResize);
     this.onKey = e => this.key(e); addEventListener('keydown', this.onKey); this.keys = new Set(); this.onKeyU = e => this.keys.delete(e.key.toLowerCase()); addEventListener('keyup', this.onKeyU);
   }
-  close() { this.on = false; this.root.hidden = true; this.saveLocal(); removeEventListener('resize', this.onResize); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyU); this.pts.clear(); this.g = null; }
+  close() { this.on = false; this.root.hidden = true; if (!this.saved) this.saveLocal().then(() => this.vault.cloud(this.last)); removeEventListener('resize', this.onResize); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyU); this.pts.clear(); this.g = null; }
   resize() { this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); }
   // ---------- кадр ----------
   update(dt, t) {
     this.t = t;
     const rr = this.roads.dirty && (!this.dragging || t - (this.rbT || 0) > 0.09);
-    if (rr) { this.rbT = t; const rect = this.roads.rebuild(); if (rect) this.terrainChanged(rect, true); this.roads.after(); this.selDraw(); this.marksUpd(); if (this.tunChk && !this.dragging) this.tunCheck(); }
+    if (rr) { this.rbT = t; const rect = this.roads.rebuild(); if (rect) this.terrainChanged(rect, true); this.roads.after(); this.graphDirty = true; this.selDraw(); this.marksUpd(); if (this.tunChk && !this.dragging) this.tunCheck(); }
     if (this.brushTick) this.brushTick();
     if (Math.abs(this.cam.dist - (this.mkD || 0)) > this.cam.dist * 0.05) { this.mkD = this.cam.dist; this.marksUpd(); }   // метки узлов — по размеру экрана
     this.camTick(dt); this.applyCam();
     const E = this.eye.position; this.objs.flush(); this.objs.trees.refresh(this.eye); this.objs.props.refresh(E.x, E.y, E.z); this.objs.fields.refresh(E.x, E.y, E.z, t); SPIN_T.value = t;
     if (MODELS.size !== this.modN) { this.modN = MODELS.size; if (this.objs.trees.build() && this.th) { this.objs.treesDirty = true; this.thumbs(Object.keys(NAT).filter(k => !this.th[k])); } }   // догрузились деревья или камни
+    if (this.graphDirty && !this.dragging && !this.loading) { this.graphDirty = false; this.traffic.graph(); }
+    this.traffic.update(Math.min(dt || 0, 0.1), E, null, this.clock.L.night || 0);
     if (this.thQ.length) this.thumbStep();
     // свет: время суток
     const L = this.clock.light(), el = THREE.MathUtils.degToRad(L.sunEl), az = THREE.MathUtils.degToRad(L.sunAz), c = this.cam;
@@ -183,6 +189,7 @@ export class MapEditor {
         <div class="me-title"><b>Конструктор карты</b><span class="me-stat"></span></div>
         <div class="me-grow"></div>
         <button class="me-btn me-ic" data-a="undo" title="Отменить">↶</button><button class="me-btn me-ic" data-a="redo" title="Повторить">↷</button>
+        <button class="me-btn me-go" data-a="drive">Поездить</button>
         <button class="me-btn" data-a="time">День</button>
         <button class="me-btn me-hi" data-a="file">Макет</button>
       </div>
@@ -232,7 +239,7 @@ export class MapEditor {
     const item = (v, n, on, a) => `<button class="me-item${on ? ' on' : ''}" data-a="${a}:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${n}</span></button>`, more = (c, cur, a) => inCat(c).map(([v, p]) => item(v, p.n, v === cur, a)).join('');
     const chips = (list, cur, a) => list.map(([v, n]) => `<button class="me-chip${v === cur ? ' on' : ''}" data-a="${a}:${v}">${n}</button>`).join('');
     if (k === 'road') h = `<div class="me-row">${chips(Object.entries(RT).map(([v, t]) => [v, t.name]), this.roadT, 'rt')}</div>
-      <div class="me-row">${chips([['road', 'По точкам'], ['draw', 'Рисовать'], ['lights', 'Светофоры']], this.roadMode, 'rm')}<button class="me-chip me-tun${this.tunOn ? ' on' : ''}" data-a="tun"${this.roadMode === 'lights' ? ' disabled' : ''}>Туннель</button><button class="me-chip me-tun${this.brgOn ? ' on' : ''}" data-a="brg"${this.roadMode === 'lights' ? ' disabled' : ''}>Мост</button><button class="me-chip me-go" data-a="done"${this.chain == null ? ' disabled' : ''}>Готово</button></div>
+      <div class="me-row">${chips([['road', 'По точкам'], ['draw', 'Рисовать'], ['lights', 'Светофоры']], this.roadMode, 'rm')}${this.roadMode === 'lights' ? '<button class="me-chip" data-a="tlall">Поставить везде</button>' : ''}<button class="me-chip${this.traffic?.on ? ' on' : ''}" data-a="cars">Машины</button><button class="me-chip me-tun${this.tunOn ? ' on' : ''}" data-a="tun"${this.roadMode === 'lights' ? ' disabled' : ''}>Туннель</button><button class="me-chip me-tun${this.brgOn ? ' on' : ''}" data-a="brg"${this.roadMode === 'lights' ? ' disabled' : ''}>Мост</button><button class="me-chip me-go" data-a="done"${this.chain == null ? ' disabled' : ''}>Готово</button></div>
       ${this.brgOn && this.roadMode !== 'lights' ? `<div class="me-row">${chips(Object.entries(BST), String(this.bs), 'bst')}<span class="me-lab">Высота ${this.bh} м</span><button class="me-chip" data-a="bht:-">−</button><button class="me-chip" data-a="bht:+">+</button></div>` : ''}`;
     else if (k === 'build') h = `<div class="me-pal">${Object.entries(BLD).map(([v, b]) => `<button class="me-item${v === this.item ? ' on' : ''}" data-a="item:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${b.name}</span></button>`).join('')}${more('bld', this.item, 'item')}</div>`;
     else if (k === 'props') h = `<div class="me-row">${chips(CATS, this.propCat, 'cat')}</div><div class="me-pal">${more(this.propCat, this.propItem, 'prop')}</div>`;
@@ -248,6 +255,9 @@ export class MapEditor {
   act(a, btn) {
     const [k, v] = a.split(':');
     if (k === 'exit') { this.endChain(); this.o.onExit && this.o.onExit(); }
+    else if (k === 'drive') { this.endChain(); this.o.onDrive && this.o.onDrive(); }
+    else if (k === 'cars') { this.traffic.set(!this.traffic.on); this.panel(); this.toast(this.traffic.on ? 'Машины ездят по дорогам' : 'Машины убраны'); }
+    else if (k === 'tlall') { this.push(); const n = this.roads.lightsAll(null, true); if (!n) this.undoS.pop(); this.marksUpd(); this.changed(); this.toast(n ? 'Поставлены светофоры: ' + n : 'Светофоры уже стоят на всех перекрёстках'); }
     else if (k === 'undo') this.undo(); else if (k === 'redo') this.redo();
     else if (k === 'v') this.setTop(v === '2');
     else if (k === 'cat') { this.propCat = v; this.propItem = inCat(v)[0][0]; this.panel(); }
@@ -486,9 +496,10 @@ export class MapEditor {
     this.objs.add(o); this.select({ obj: o.i }); this.changed();
   }
   // большие наборы моделей: качаются один раз, когда открыли палитру с ними или загрузили карту, где они стоят
+  kitsLeft() { for (const o of this.objs.list.values()) { const D = PROP[o.k]; if (D && !kitReady(D) && !this.kitX?.[kitOf(D)]) return true; } return false; }
   needKit(k) {
     if (!k || this.kitW[k]) return; this.kitW[k] = true; delete (this.kitX ||= {})[k];
-    loadKit(k).then(() => { for (const o of this.objs.list.values()) if (PROP[o.k] && kitOf(PROP[o.k]) === k) { if (o.wait) { delete o.wait; if (PROP[o.k].bld) this.faceRoad(o); else this.standAt(o); } this.objs.place(o); } this.objs.propsDirty = this.objs.fields.dirty = true; this.selDraw(); this.paintThumbs(); }, () => { this.kitW[k] = false; this.kitX[k] = true; this.paintThumbs(true); this.toast('Модель не загрузилась. Проверь интернет и нажми на неё ещё раз. (' + k + ': ' + kitErr(k).slice(0, 60) + ')'); });
+    loadKit(k).then(() => { for (const o of this.objs.list.values()) if (PROP[o.k] && kitOf(PROP[o.k]) === k) { if (o.wait) { delete o.wait; if (PROP[o.k].bld) this.faceRoad(o); else this.standAt(o); } this.objs.place(o); } this.objs.propsDirty = this.objs.fields.dirty = this.graphDirty = true; this.selDraw(); this.paintThumbs(); }, () => { this.kitW[k] = false; this.kitX[k] = true; this.paintThumbs(true); this.toast('Модель не загрузилась. Проверь интернет и нажми на неё ещё раз. (' + k + ': ' + kitErr(k).slice(0, 60) + ')'); });
   }
   // точка на полотне моста под пальцем (мост выше земли — луч до неё не доходит)
   deckHit(x, y) {
@@ -711,14 +722,17 @@ export class MapEditor {
     return { v: 1, app: 'shashki-mania-map', name: this.name, saved: new Date().toISOString(), map: { size: 2048, grid: 4, n: NV, water: 0, heightUnit: 0.1, h: 'deflate-raw int16, row deltas', p: 'deflate-raw uint8 x4: rock, grassrock, dry, sand' },
       legend: { objs: '[id, kind, x, z, rotY, seed, w, d, floors, scale, variant, text?]; fields (kinds a_*): w, d — full size in units of 4 m', nodes: '[id, x, z, trafficLight]', edges: '[id, nodeA, nodeB, type, lamps, tunnel?, bridgeStyle? (1 beam, 2 arch, 3 suspension, 4 cable-stayed, 5 truss, 6 stone viaduct), bridgeHeight?]', kinds: Object.fromEntries([...Object.entries(BLD).map(([k, b]) => [k, b.name]), ...Object.entries(NAT).map(([k, b]) => [k, b.name]), ...Object.entries(PROP).map(([k, b]) => [k, b.n]), ...Object.entries(RT).map(([k, b]) => [k, b.name])]) },
       stats: this.stats(), cam: [Math.round(this.cam.x), Math.round(this.cam.z), Math.round(this.cam.dist), +this.cam.yaw.toFixed(2), +this.cam.pitch.toFixed(2), this.cam.top ? 1 : 0, +this.cam.p3.toFixed(2)],
-      ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
+      lights: 1, ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
   }
   async apply(d) {
     if (!d || d.app !== 'shashki-mania-map') throw new Error('не тот файл');
+    this.loading = true; try { await this.apply0(d); } finally { this.loading = false; this.graphDirty = true; }
+  }
+  async apply0(d) {
     const T = this.ter, D = new Int16Array((await unpack(d.h)).buffer), H = new Int16Array(N2);
     for (let j = 0; j < NV; j++) { let prev = 0; for (let i = 0; i < NV; i++) { const k = j * NV + i; H[k] = prev + D[k]; prev = H[k]; } }
     T.unpackH(H); T.P.set((await unpack(d.p)).subarray(0, N2 * 4));
-    this.roads.unpack(d); this.roads.corr = new Map(); T.corr = [];
+    this.roads.unpack(d); this.litN = d.lights ? 0 : this.roads.lightsAll(); this.roads.corr = new Map(); T.corr = [];
     this.objs.clear(); this.objs.fields.reset(); this.oid = 1;
     for (const [i, k, x, z, r, s, w, dd, f, sc, v, t] of d.objs || []) { if (!BLD[k] && !NAT[k] && !PROP[k]) continue; { const D = PROP[k] || NAT[k]; if (D && !kitReady(D)) this.needKit(kitOf(D)); } this.objs.add({ i, k, x, z, r, s, w, d: dd, f, sc, v, ...(t != null ? { t } : {}) }); this.oid = Math.max(this.oid, i + 1); }
     this.roads.dirty = true; this.roads.rebuild(); T.rebuildAll(); this.roads.after();
@@ -726,14 +740,26 @@ export class MapEditor {
     this.name = d.name || this.name; if (d.cam) { const c = this.cam; [c.x, c.z, c.dist, c.yaw, c.pitch] = d.cam; c.top = !!d.cam[5]; c.k = c.top ? 1 : 0; c.p3 = d.cam[6] ?? 0.78; if (c.top) c.pitch = TOP; c.y = Math.max(0, T.h(c.x, c.z)); this.anim = null; this.viewBtn(); }
     this.undoS.length = 0; this.redoS.length = 0; this.select(null); this.marksUpd(); this.changed(); this.saved = true; this.dirtyT = 0;
   }
-  async saveLocal() { try { const d = await this.serialize(); localStorage.setItem(KEY, JSON.stringify(d)); this.saved = true; } catch (e) { console.warn('save', e); if (!this.saveWarned) { this.saveWarned = true; this.toast('Автосохранение не влезло в память браузера — скачай файл макета (кнопка «Макет»)'); } } }
+  // автосохранение: в хранилище браузера (последняя карта и прошлые версии) и, если влезает, ещё и в localStorage
+  async saveLocal(keep) {
+    if (this.loading) return; const d = await this.serialize(), s = this.last = JSON.stringify(d); let a = false, b = false;
+    try { localStorage.setItem(KEY, s); a = true; } catch (e) { console.warn('save', e); }
+    b = await this.vault.save(s, { name: this.name, n: this.objs.list.size, r: this.roads.edges.size }, keep);
+    if (a || b) this.saved = true; else if (!this.saveWarned) { this.saveWarned = true; this.toast('Автосохранение не влезло в память браузера — скачай файл макета (кнопка «Макет»)'); }
+  }
+  // при запуске: самая свежая из копий на устройстве; если их нет — копия из облака страницы; если и её нет — город из игры
   async loadLocal() {
     let s = null; try { s = localStorage.getItem(KEY); } catch (e) {}
-    if (s) { try { await this.apply(JSON.parse(s)); return; } catch (e) { console.warn('load', e); } }
+    const L = []; if (s) try { L.push(JSON.parse(s)); } catch (e) {}
+    const v = await this.vault.last(); if (v) try { L.push(JSON.parse(v)); } catch (e) {}
+    L.sort((a, b) => (a.saved < b.saved ? 1 : -1));
+    for (const d of L) try { await this.apply(d); this.lit(); return; } catch (e) { console.warn('load', e); }
+    for (const get of [() => this.vault.fromCloud(), bundled]) try { const q = await get(); if (q) { await this.apply(JSON.parse(q)); this.lit(); return; } } catch (e) { console.warn('load', e); }
     this.changed(); this.saved = true; this.dirtyT = 0;
   }
-  newMap(kind, quiet) {
-    if (!quiet) this.push();
+  lit() { if (this.litN) { this.toast('Светофоры добавлены на перекрёстки: ' + this.litN); this.litN = 0; this.saveLocal(); } }
+  async newMap(kind, quiet) {
+    if (!quiet) { this.push(); await this.saveLocal(true); }   // старая карта остаётся в «Сохранённых версиях»
     this.objs.clear(); this.roads.clear(); this.roads.corr = new Map(); this.ter.corr = []; this.ter.template(kind); this.ter.rebuildAll(); this.roads.dirty = true;
     this.undoS.length = 0; this.redoS.length = 0; this.select(null); Object.assign(this.cam, { x: 0, z: 0, dist: 1500, yaw: 0 }); this.changed();
   }
@@ -752,15 +778,23 @@ export class MapEditor {
       <div class="me-row"><button class="me-chip" data-a="m:open">Открыть файл</button><button class="me-chip" data-a="m:paste">Вставить код</button></div>
       <textarea class="me-in me-code" placeholder="Вставь сюда код макета (SM1:…)" hidden></textarea>
       <div class="me-sep"></div>
+      <span class="me-lab">Сохранённые версии</span>
+      <div class="me-vers"><small>Смотрю…</small></div>
+      <div class="me-sep"></div>
       <span class="me-lab">Новая карта</span>
       <div class="me-row">${Object.entries(TEMPLATES).map(([k, n]) => `<button class="me-chip" data-a="m:new-${k}">${n}</button>`).join('')}</div>
       <small class="me-msg"></small>
       <input type="file" accept=".json,application/json,text/plain" hidden>
     </div>`;
-    M.hidden = false;
+    M.hidden = false; this.versions();
     const inp = M.querySelector('.me-in'); inp.onchange = () => { this.name = inp.value.trim() || 'Мой город'; this.changed(); };
-    M.querySelector('input[type=file]').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { await this.fromCode(await f.text()); this.msg('Макет открыт'); M.hidden = true; } catch (err) { this.msg('Не получилось открыть: ' + err.message); } };
-    const ta = M.querySelector('.me-code'); ta.oninput = async () => { const s = ta.value.trim(); if (s.length < 20) return; try { await this.fromCode(s); this.msg('Макет открыт'); M.hidden = true; } catch (err) { this.msg('Код не подходит: ' + err.message); } };
+    M.querySelector('input[type=file]').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const q = await f.text(); await this.saveLocal(true); await this.fromCode(q); this.litN = 0; await this.saveLocal(); this.msg('Макет открыт'); M.hidden = true; } catch (err) { this.msg('Не получилось открыть: ' + err.message); } };
+    const ta = M.querySelector('.me-code'); ta.oninput = async () => { const s = ta.value.trim(); if (s.length < 20) return; try { await this.saveLocal(true); await this.fromCode(s); this.litN = 0; await this.saveLocal(); this.msg('Макет открыт'); M.hidden = true; } catch (err) { this.msg('Код не подходит: ' + err.message); } };
+  }
+  // список копий: можно вернуть любую
+  async versions() {
+    const L = await this.vault.list(), e = this.$('.me-vers'); if (!e) return; const dt = t => new Date(t).toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+    e.innerHTML = L.map(v => `<button class="me-ver" data-a="m:ver-${v.k}"><b>${esc(v.name)}</b><span>${dt(v.t)} · дорог ${v.r}, предметов ${v.n}</span></button>`).join('') + '<button class="me-ver" data-a="m:ver-game"><b>Мой город</b><span>копия внутри игры, от 22 декабря</span></button>';
   }
   msg(m) { const e = this.$('.me-msg'); if (e) e.textContent = m; this.toast(m); }
   async modalAct(v) {
@@ -768,9 +802,11 @@ export class MapEditor {
     if (v === 'close') { M.hidden = true; return; }
     if (v === 'open') { M.querySelector('input[type=file]').click(); return; }
     if (v === 'paste') { const ta = M.querySelector('.me-code'); ta.hidden = false; ta.focus(); return; }
+    if (v.startsWith('ver-')) { const b = M.querySelector(`[data-a="m:${v}"]`); if (this.armed !== v) { this.armed = v; const s = b.querySelector('span'), old = s.textContent; s.textContent = 'Нажми ещё раз — открою эту версию'; clearTimeout(this.armT); this.armT = setTimeout(() => { this.armed = null; s.textContent = old; }, 4000); return; }
+      this.armed = null; try { const s = v === 'ver-game' ? await bundled() : await this.vault.get(+v.slice(4)); if (!s) throw new Error('копия не нашлась'); await this.saveLocal(true); await this.apply(JSON.parse(s)); this.litN = 0; await this.saveLocal(); M.hidden = true; this.toast('Версия открыта'); } catch (e) { this.msg('Не получилось: ' + e.message); } return; }
     if (v.startsWith('new-')) { const b = M.querySelector(`[data-a="m:${v}"]`);
-      if (this.armed !== v) { this.armed = v; clearTimeout(this.armT); this.armT = setTimeout(() => { this.armed = null; if (b) b.textContent = TEMPLATES[v.slice(4)]; }, 4000); if (b) b.textContent = 'Точно? Ещё раз'; this.msg('Текущая карта сотрётся — сначала можно скачать файл. Нажми ещё раз, чтобы начать новую.'); return; }
-      this.armed = null; this.newMap(v.slice(4)); M.hidden = true; this.toast('Новая карта'); return; }
+      if (this.armed !== v) { this.armed = v; clearTimeout(this.armT); this.armT = setTimeout(() => { this.armed = null; if (b) b.textContent = TEMPLATES[v.slice(4)]; }, 4000); if (b) b.textContent = 'Точно? Ещё раз'; this.msg('Текущая карта останется в «Сохранённых версиях». Нажми ещё раз, чтобы начать новую.'); return; }
+      this.armed = null; await this.newMap(v.slice(4)); M.hidden = true; this.toast('Новая карта'); return; }
     try {
       if (v === 'send') { this.msg('Отправляю…'); const db = await window.claude.use('db'); if (!db) throw new Error('хранилище недоступно');
         const s = JSON.stringify(await this.serialize()), parts = []; for (let i = 0; i < s.length; i += 180000) parts.push(s.slice(i, i + 180000));

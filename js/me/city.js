@@ -1,0 +1,142 @@
+// Поездка по городу из конструктора: тот же макет (рельеф, дороги, дома, деревья) переезжает в сцену игры, и по нему
+// ездит машина игрока. Здесь — то, что нужно игре: высота и покрытие под колёсами (мосты, тоннели, тротуары), столкновения
+// с домами, деревьями, столбами, отбойниками и машинами, карта, время суток.
+import * as THREE from 'three';
+import { Clock } from '../w/clock.js';
+import { MODELS } from '../cars.js';
+import { RT } from './roads.js';
+import { TUN } from './tunnel.js';
+import { BLD, dims } from './models.js';
+import { PROP, kitReady } from './props.js';
+import { SPIN_T } from './more.js';
+import { HM, NV, RES, clamp, sst } from './common.js';
+
+const C = 16, key = (i, j) => j * 1000 + i, cel = v => Math.floor((v + HM) / C);
+const inPoly = (P, x, z) => { let r = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if (a[1] > z !== b[1] > z && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) r = !r; } return r; };
+
+export class City {
+  constructor(ed, scene) {
+    this.ed = ed; this.scene = scene; this.isCity = true; this.key = 'sol'; this.noRing = true; this.seaY = 0; this.events = []; this.labels = []; this.lines = [];
+    this.clock = new Clock(); this.clock.set(13.2, 'clear'); this._f = {}; this._h = {}; this._s = {}; this.R = new Map(); this.title = [ed.name, 'Твой город · светофоры, поворотники, живой поток'];
+  }
+  light() { const L = this.clock.light(); L.name = this.ed.name; return L; }
+  // ---------- вход и выход ----------
+  enter() {
+    const e = this.ed; e.select(null); e.endChain(); if (e.roads.dirty) e.update(0, this.t || 0);
+    for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) this.scene.add(g);
+    e.ter.U.uGrid.value = 0; e.ter.U.uBrush.value.w = 0; e.roads.tun.path.visible = false; this.title[0] = e.name; e.traffic.closed(); this.index(); this.clearRoad(); this.solids(); this.findSpawn(); this.on = true; this.lastOK = null;
+  }
+  leave() { if (!this.on) return; this.on = false; const e = this.ed; for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) e.scene.add(g); e.ter.U.uGrid.value = 1; if (e.objs.hid) { e.objs.hid = null; e.objs.treesDirty = e.objs.propsDirty = true; } }
+  // ---------- дороги: сетка отрезков и перекрёстков ----------
+  index() {
+    const G = this.G = new Map(), put = (o, x0, z0, x1, z1) => { for (let j = cel(z0); j <= cel(z1); j++) for (let i = cel(x0); i <= cel(x1); i++) { const k = key(i, j); let L = G.get(k); if (!L) G.set(k, L = []); L.push(o); } };
+    this.lines = [];
+    for (const c of this.ed.roads.CH) { const T = RT[c.t], P = c.p, w = T.hwO + 1; for (let k = 0; k + 1 < P.length; k++) { const a = P[k], b = P[k + 1]; put({ a, b, T, c }, Math.min(a.x, b.x) - w, Math.min(a.z, b.z) - w, Math.max(a.x, b.x) + w, Math.max(a.z, b.z) + w); }
+      const pts = []; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; const add = (x, z) => { pts.push(x, z); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }, na = this.ed.roads.nodes.get(c.na), nb = this.ed.roads.nodes.get(c.nb); if (na) add(na.x, na.z); P.forEach((p, i) => { if (i % 3 === 0 || i === P.length - 1) add(p.x, p.z); }); if (nb) add(nb.x, nb.z); this.lines.push({ pts, bb: [x0, z0, x1, z1], closed: false }); }
+    for (const n of this.ed.roads.nodes.values()) if (n.poly && (n.kind === 'junc' || n.kind === 'end')) { let r = 2; for (const p of n.poly) r = Math.max(r, Math.hypot(p[0] - n.x, p[1] - n.z)); for (const q of n.sq) for (let i = 0; i < 4; i++) r = Math.max(r, Math.hypot(q[i][0] - n.x, q[i][1] - n.z)); put({ n, r }, n.x - r, n.z - r, n.x + r, n.z + r); }
+  }
+  // высота земли — точно по треугольникам сетки
+  ground(x, z) {
+    if (Math.abs(x) >= HM || Math.abs(z) >= HM) return -34; const D = this.ed.ter.D, fx = (x + HM) / RES, fz = (z + HM) / RES, i = Math.min(NV - 2, fx | 0), j = Math.min(NV - 2, fz | 0), u = fx - i, v = fz - j, k = j * NV + i, a = D[k], c = D[k + 1], b = D[k + NV], d = D[k + NV + 1];
+    return u + v <= 1 ? a + (c - a) * u + (b - a) * v : d + (b - d) * (1 - u) + (c - d) * (1 - v);
+  }
+  // дорога под точкой на нужном уровне (мост, под мостом, тоннель); null — дороги нет
+  road(x, z, yRef, o) {
+    const L = this.G.get(key(cel(x), cel(z))); if (!L) return false; let best = 1e9;
+    for (const s of L) { let y, pen = 0, tu = 0, br = 0;
+      if (s.n) { const n = s.n; if ((x - n.x) ** 2 + (z - n.z) ** 2 > s.r * s.r) continue; if (inPoly(n.poly, x, z)) y = n.y; else { const q = n.sq.find(q => inPoly(q.slice(0, 4), x, z)); if (!q) continue; y = n.y + q[4]; pen = 0.01; } }
+      else { const { a, b, T } = s, dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1e-6, l = Math.sqrt(l2), t = ((x - a.x) * dx + (z - a.z) * dz) / l2; if (t < -0.5 || t > 1.5) continue; const u = Math.abs(((x - a.x) * -dz + (z - a.z) * dx) / l); if (u > T.hwO + 0.15) continue;
+        const f = clamp(t, 0, 1); pen = Math.abs(t - f) + 0.001; y = a.y + (b.y - a.y) * f; if (T.sw > 0) { y += 0.15 * sst(T.hwC - 0.1, T.hwC + 0.4, u); if (T.med > 0) y += 0.15 * (1 - sst(T.med - 0.4, T.med + 0.1, u)); } tu = Math.max(a.tu || 0, b.tu || 0); br = a.br || b.br; }
+      if (yRef === undefined ? tu === 2 : Math.abs(y - yRef) > 2.6) continue; const sc = pen * 4 + (yRef === undefined ? -y : Math.abs(y - yRef) * 0.05); if (sc < best) { best = sc; o.y = y; o.tu = tu; o.br = br; o.c = s.c || null; } }
+    return best < 1e9;
+  }
+  surf(x, z, yRef, o) {
+    const g = this.ground(x, z); o.tu = o.br = 0; o.c = null;
+    if (this.road(x, z, yRef, o) && (yRef !== undefined || o.y > g - 1.5)) { o.road = true; o.sand = 0; return o; }
+    o.y = yRef !== undefined && this.inTun && g > yRef + 2.5 ? yRef : g; o.road = false; o.tu = o.br = 0; const T = this.ed.ter, i = clamp(Math.round((x + HM) / RES), 0, NV - 1), j = clamp(Math.round((z + HM) / RES), 0, NV - 1), k = (j * NV + i) * 4; o.sand = T.P[k + 3] > 120 || g < 1.2 ? 1 : 0; return o;
+  }
+  height(x, z) { if (this.mapOn || this.lastY === undefined) return Math.max(this.surf(x, z, undefined, this._h).y, 0); const s = this.surf(x, z, this.lastY, this._h); return !s.road && this.inTun ? this.lastY : s.road ? s.y : Math.max(s.y, 0); }
+  frame(P, o) {
+    const x = -P.u, z = P.s, s = this.surf(x, z, P._y, this._f), y = s.y, tu = s.tu, br = s.br, road = s.road, sand = s.sand, c = Math.sin(P.psi || 0), cz = Math.cos(P.psi || 0), L = 1.4, S = this._s, h = (a, b) => this.surf(a, b, y, S).y;
+    const hf = h(x + c * L, z + cz * L), hb = h(x - c * L, z - cz * L), hl = h(x + cz * 0.9, z - c * 0.9), hr = h(x - cz * 0.9, z + c * 0.9);
+    o.x = 0; o.z = z; o.y = y; o.h = 0; o.fx = 0; o.fz = 1; o.rx = -1; o.rz = 0; o.k = 0; o.grade = clamp((hf - hb) / (2 * L), -0.8, 0.8); o.roll = Math.atan(clamp((hl - hr) / 1.8, -1, 1)) * 0.9; o.tun = tu === 2; o.br = !!br; o.off = 0; o.riv = 0; o.road = road; o.sand = sand; P._y = y; return o;
+  }
+  // деревья, кусты, камни и знаки, которые оказались на проезжей части, при поездке убираются (в макете остаются)
+  clearRoad() {
+    const e = this.ed, H = new Set(), o = {};
+    for (const q of e.objs.list.values()) { const P = PROP[q.k]; if (P ? !(P.c === 'nat' || P.sign) : BLD[q.k]) continue; if (!this.road(q.x, q.z, q.y, o) || !this.onLane(q.x, q.z, q.y, P?.sign ? 0 : 0.7)) continue; H.add(q.i); }
+    e.objs.hid = H; e.objs.treesDirty = e.objs.propsDirty = true;
+  }
+  onLane(x, z, y, m) {
+    for (const s of this.G.get(key(cel(x), cel(z))) || []) { if (s.n) { if (Math.abs(s.n.y - y) < 2.6 && inPoly(s.n.poly, x, z)) return true; continue; } const { a, b, T } = s, dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1e-6, t = ((x - a.x) * dx + (z - a.z) * dz) / l2, u = Math.abs(((x - a.x) * -dz + (z - a.z) * dx) / Math.sqrt(l2)); if (t > -0.3 && t < 1.3 && u < T.hwC + m && u > T.med - m && Math.abs(a.y + (b.y - a.y) * clamp(t, 0, 1) - y) < 2.6) return true; } return false;
+  }
+  // ---------- твёрдые предметы ----------
+  // форма предмета на высоте бампера: клетки, где у модели есть стенки (у арки твёрдые только опоры)
+  shape(k, parts, box, s0 = 1) {
+    let F = this.R.get(k); if (F !== undefined) return F; const b = box, w = b.max.x - b.min.x, d = b.max.z - b.min.z, q = clamp(Math.max(w, d) / 48, 0.22, 1.1), nx = Math.ceil(w / q) + 1, nz = Math.ceil(d / q) + 1, G = new Uint8Array(nx * nz), y0 = 0.28 / s0, y1 = 1.35 / s0; let n = 0;
+    const A = new THREE.Vector3(), B = new THREE.Vector3(), D = new THREE.Vector3();
+    for (const [g] of parts) { const p = g.attributes.position, ix = g.index, m = ix ? ix.count : p.count; for (let i = 0; i + 2 < m; i += 3) { A.fromBufferAttribute(p, ix ? ix.getX(i) : i); B.fromBufferAttribute(p, ix ? ix.getX(i + 1) : i + 1); D.fromBufferAttribute(p, ix ? ix.getX(i + 2) : i + 2); if (Math.max(A.y, B.y, D.y) < y0 || Math.min(A.y, B.y, D.y) > y1) continue;
+      const st = q * 0.7, na = Math.min(160, Math.ceil(A.distanceTo(B) / st) + 1), nb = Math.min(160, Math.ceil(Math.max(A.distanceTo(D), B.distanceTo(D)) / st) + 1); for (let e = 0; e <= nb; e++) { const v = e / nb; for (let f = 0; f <= na; f++) { const u = f / na * (1 - v), t = 1 - u - v, y = A.y * t + B.y * u + D.y * v; if (y < y0 || y > y1) continue; const c = Math.floor((A.x * t + B.x * u + D.x * v - b.min.x) / q) + nx * Math.floor((A.z * t + B.z * u + D.z * v - b.min.z) / q); if (!G[c]) { G[c] = 1; n++; } } } } }
+    F = n ? { G, q, nx, nz, x0: b.min.x, z0: b.min.z, r: Math.hypot(Math.max(-b.min.x, b.max.x), Math.max(-b.min.z, b.max.z)), h: b.max.y } : null; this.R.set(k, F); return F;
+  }
+  solids() {
+    const S = this.S = new Map(), e = this.ed, put = (o, r) => { for (let j = cel(o.z - r); j <= cel(o.z + r); j++) for (let i = cel(o.x - r); i <= cel(o.x + r); i++) { const k = key(i, j); let L = S.get(k); if (!L) S.set(k, L = []); L.push(o); } }, circ = (x, z, r, y, h) => put({ x, z, r, y0: y, y1: y + h }, r); this.miss = 0;
+    for (const o of e.objs.list.values()) { const P = PROP[o.k], B = BLD[o.k]; if (e.objs.hid?.has(o.i)) continue;
+      if (P) { if (P.field) continue; const k = e.objs.props.get(o.up ? { ...o, up: 0 } : o); if (!k) { if (!kitReady(P)) this.miss++; continue; } if (k.box.max.y - Math.max(k.box.min.y, 0) < 0.4) continue; const s = P.sc ? o.sc || 1 : 1, F = this.shape(k.key + (P.sc ? s.toFixed(1) : ''), k.parts, k.box, s); if (F) put({ x: o.x, z: o.z, F, s, c: Math.cos(o.r), n: Math.sin(o.r), y0: o.y - 0.5, y1: o.y + F.h * s, o }, F.r * s); continue; }
+      if (B) { if (B.flat || o.k === 'lamp') { if (o.k === 'lamp') circ(o.x, o.z, 0.15, o.y, 5); continue; } if (B.terrain) { const G = e.objs.geom(o), F = this.shape(G.key, G.parts.map(p => [p.geo]), G.box); if (F) put({ x: o.x, z: o.z, F, s: 1, c: Math.cos(o.r), n: Math.sin(o.r), y0: o.y - 9, y1: o.y + 30 }, F.r); continue; } const [hw, hd] = dims(o); put({ x: o.x, z: o.z, hw, hd, c: Math.cos(o.r), n: Math.sin(o.r), y0: o.y - 4, y1: o.y + 40 }, Math.hypot(hw, hd)); continue; }
+      if (o.k === 'bush') continue; const b = e.objs.trees.bound(o), rk = o.k === 'rock' || o.k === 'cliff'; if (rk && o.sc < 0.7) continue; circ(o.x, o.z, rk ? b[0] * 0.85 : o.k === 'cypress' ? 0.45 : o.k === 'baobab' ? 1.5 * o.sc : 0.34 * Math.max(0.7, o.sc), o.y - 1, Math.max(b[1], 2)); }
+    for (const [x, z, y] of e.roads.lampPts || []) circ(x, z, 0.13, y, 6); for (const n of e.roads.nodes.values()) for (const [x, z] of n.posts || []) circ(x, z, 0.12, n.y, 5);
+  }
+  // пересекает ли круг что-то твёрдое
+  near(cx, cz, rad, y, fn) {
+    const L = this.S.get(key(cel(cx), cel(cz))); if (!L) return;
+    for (const s of L) { if (y !== undefined && (y > s.y1 || y + 1.5 < s.y0) || s.o?.up) continue; const dx = cx - s.x, dz = cz - s.z;
+      if (s.r) { const d = Math.hypot(dx, dz), m = s.r + rad; if (d < m && d > 1e-3) fn(dx / d, dz / d, m - d, 0.85); continue; }
+      const lx = dx * s.c - dz * s.n, lz = dx * s.n + dz * s.c, W = (a, b, p, f) => fn(a * s.c + b * s.n, -a * s.n + b * s.c, p, f);
+      if (s.F) { const F = s.F, q = F.q * s.s, gx = lx - F.x0 * s.s, gz = lz - F.z0 * s.s, i0 = Math.max(0, Math.floor((gx - rad) / q)), i1 = Math.min(F.nx - 1, Math.floor((gx + rad) / q)), j0 = Math.max(0, Math.floor((gz - rad) / q)), j1 = Math.min(F.nz - 1, Math.floor((gz + rad) / q)); let bd = rad * rad, bx = 0, bz = 0, hit = false, ax = 0, az = 0, n = 0;
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { if (!F.G[j * F.nx + i]) continue; const ex = gx - clamp(gx, i * q, (i + 1) * q), ez = gz - clamp(gz, j * q, (j + 1) * q), d = ex * ex + ez * ez; if (d < rad * rad) { ax += gx - (i + 0.5) * q; az += gz - (j + 0.5) * q; n++; } if (d < bd) { bd = d; bx = ex; bz = ez; hit = true; } }
+        if (hit) { let d = Math.sqrt(bd); if (d < 0.02) { bx = ax; bz = az; const l = Math.hypot(ax, az) || 1; W(bx / l, bz / l, rad * 0.6, 0.85); } else W(bx / d, bz / d, rad - d, 0.88); } continue; }
+      const pa = s.hw + rad - Math.abs(lx), pb = s.hd + rad - Math.abs(lz); if (pa <= 0 || pb <= 0) continue; if (pa < pb) W(lx < 0 ? -1 : 1, 0, pa, 0.9); else W(0, lz < 0 ? -1 : 1, pb, 0.9); }
+  }
+  collide(P, len, wid) {
+    let x = -P.u, z = P.s, hit = 0; const fx = Math.sin(P.psi), fz = Math.cos(P.psi), rad = wid * 0.5, y = P._y, T = this.ed.traffic; let Vx = P.vx * fx + P.vy * fz, Vz = P.vx * fz - P.vy * fx;
+    const push = (nx, nz, pen, fr = 0.85) => { x += nx * pen; z += nz * pen; const vn = Vx * nx + Vz * nz; if (vn < 0) { hit = Math.max(hit, -vn); Vx -= 1.25 * vn * nx; Vz -= 1.25 * vn * nz; Vx *= fr; Vz *= fr; } };
+    for (const off of [len * 0.32, 0, -len * 0.32]) { this.near(x + fx * off, z + fz * off, rad, y, push);
+      for (const c of T.cars) { if (Math.abs(c.x - x) + Math.abs(c.z - z) > 14 || Math.abs(c.y - y) > 3) continue; const ux = Math.sin(c.yaw), uz = Math.cos(c.yaw), r = c.wid * 0.5, m = r + rad; for (const q of [0.33, 0, -0.33]) { const ex = c.x + ux * c.len * q, ez = c.z + uz * c.len * q, dx = x + fx * off - ex, dz = z + fz * off - ez, d = Math.hypot(dx, dz); if (d >= m || d < 1e-3) continue; const nx = dx / d, nz = dz / d, cl = -((Vx - ux * c.v - c.vx) * nx + (Vz - uz * c.v - c.vz) * nz); push(nx, nz, (m - d) * 0.8); c.kx -= nx * (m - d) * 0.2; c.kz -= nz * (m - d) * 0.2; if (cl > 0.8) T.hit(c, -nx, -nz, Math.min(cl, 26), x, z); } }
+      this.walls(x + fx * off, z + fz * off, rad, y, push); }
+    const B = HM - 3; if (x > B) push(-1, 0, x - B); if (x < -B) push(1, 0, -B - x); if (z > B) push(0, -1, z - B); if (z < -B) push(0, 1, -B - z);
+    if (hit) { P.u = -x; P.s = z; P.vx = Vx * fx + Vz * fz; P.vy = Vx * fz - Vz * fx; P.r *= 0.6; } else { P.u = -x; P.s = z; } return hit;
+  }
+  // парапеты мостов, стены тоннелей, разделитель автострады
+  walls(x, z, rad, y, push) {
+    const L = this.G.get(key(cel(x), cel(z))); if (!L) return; let done = null;
+    for (const s of L) { if (s.n) continue; const { a, b, T } = s, tu = a.tu || b.tu, br = a.br && b.br, md = !T.city && T.med > 0; if (!tu && !br && !md || done === s.c) continue; const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1e-6, t = ((x - a.x) * dx + (z - a.z) * dz) / l2; if (t < 0 || t > 1 || Math.abs(a.y + (b.y - a.y) * t - y) > 2.8) continue; const l = Math.sqrt(l2), nx = -dz / l, nz = dx / l, u = (x - a.x) * nx + (z - a.z) * nz, W = tu ? TUN(T).hi : T.hwO; if (Math.abs(u) > W + 1.5) continue; done = s.c;
+      if (tu || br) { if (u > W - rad) push(-nx, -nz, u - (W - rad), 0.97); else if (u < -W + rad) push(nx, nz, -W + rad - u, 0.97); }
+      if (md && Math.abs(u) < 0.3 + rad) { const g = u < 0 ? -1 : 1; push(nx * g, nz * g, 0.3 + rad - Math.abs(u), 0.97); } }
+  }
+  // ---------- старт, карта ----------
+  lanePt(L, s) { const q = L.pos(s, 0, {}); return { x: q.x, z: q.z, y: q.y, tx: q.dx, tz: q.dz }; }
+  // старт — на проспекте (или главной дороге) ближе к домам, в правой полосе
+  findSpawn() {
+    let bx = 0, bz = 0, n = 0; for (const o of this.ed.objs.list.values()) if (BLD[o.k] && o.k !== 'lamp' || PROP[o.k]?.bld) { bx += o.x; bz += o.z; n++; } if (n) { bx /= n; bz /= n; } let best = null, bd = 1e18;
+    for (const L of this.ed.traffic.lanes) { if (L.i !== L.n - 1 || L.len < 40 || L.c.p.some(p => p.tu || p.br)) continue; const q = this.lanePt(L, L.len * 0.4), near = [...this.ed.objs.list.values()].reduce((k, o) => k + (BLD[o.k] && Math.hypot(o.x - q.x, o.z - q.z) < 160 ? 1 : 0), 0), d = Math.hypot(q.x - bx, q.z - bz) - Math.min(near, 25) * 40 - { avenue: 500, street: 260, road: 150, hwy: 100, dirt: -400 }[L.t]; if (d < bd) { bd = d; best = q; } }
+    this.spawnPt = best || { x: 0, z: 0, y: undefined, tx: 0, tz: 1 }; this.marina = { x: this.spawnPt.x, z: this.spawnPt.z };
+  }
+  put(P, p) { P.u = -p.x; P.s = p.z; P.psi = Math.atan2(p.tx, p.tz); P._y = this.lastY = p.y; this.inTun = false; for (const c of this.ed.traffic.cars.slice()) if (Math.hypot(c.x - p.x, c.z - p.z) < 14) { const T = this.ed.traffic; T.kill(c); if (!T.drop(c)) T.cars.splice(T.cars.indexOf(c), 1); } }
+  // в начале — на старт, после падения в воду — туда, где последний раз ехал по дороге
+  spawn(P) { this.put(P, this.lastOK || this.spawnPt); }
+  travel(P, p) { this.put(P, p); Object.assign(P, { vx: 0, vy: 0, v: 0, r: 0, sink: 0 }); }
+  nearestSample(x, z) { let b = null, bd = 1e18; for (const L of this.ed.traffic.lanes) { if (L.i !== L.n - 1) continue; for (let s = Math.min(6, L.len / 2); s < L.len; s += 6) { const k = L.p[L.find(L.dir > 0 ? s : L.len - s)]; if (k.tu) continue; const q = L.pos(s, 0, {}), d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < bd) { bd = d; b = [L, s]; } } } return b ? this.lanePt(...b) : this.spawnPt; }
+  mapMode(on) { this.mapOn = on; }
+  // ---------- кадр ----------
+  update(dt, t, x, z, P) {
+    this.t = t; const e = this.ed, cam = this.camera.position, E = P ? { x, y: P._y + 2, z } : cam;
+    if (P) { this.lastY = P._y; const s = this.surf(x, z, P._y, this._h); this.inTun = s.tu > 0; if (s.road && !s.tu && P.v > 2) this.lastOK = { x, z, y: s.y, tx: Math.sin(P.psi), tz: Math.cos(P.psi) }; }
+    e.objs.flush(); e.objs.trees.refresh({ position: this.mapOn ? cam : E }); e.objs.props.refresh(E.x, E.y, E.z); e.objs.fields.refresh(E.x, E.y, E.z, t); SPIN_T.value = t; e.ter.WU.uT.value = t; e.roads.SIGT.value = t; for (const f of e.objs.W.anim) f();
+    if (MODELS.size !== e.modN) { e.modN = MODELS.size; if (e.objs.trees.build()) { e.objs.treesDirty = true; } }
+    if (this.miss && (this.mT = (this.mT || 0) + dt) > 3) { this.mT = 0; this.solids(); }
+    if (e.graphDirty) { e.graphDirty = false; e.traffic.closed(); }   // догрузились дома и предметы — уточнить, какие заезды перекрыты
+    if (dt > 0) this.clock.update(dt); const nt = this.clock.L.night || 0;
+    if (P) { const fx = Math.sin(P.psi), fz = Math.cos(P.psi); e.traffic.update(dt, E, { x, y: P._y, z, fx, fz, v: P.vx, len: 4.7, wid: 1.95 }, nt); } else e.traffic.update(dt, E, null, nt);
+  }
+}
