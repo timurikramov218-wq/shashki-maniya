@@ -21,9 +21,10 @@ export const RT = {
   road: { name: 'Дорога', cw: 3.75, med: 0, sw: 0, sh: 1.4, R: 10, bend: 45, lamp: 40, lamps: false },
   hwy: { name: 'Автострада', cw: 11.25, med: 1.6, sw: 0, sh: 2.6, R: 18, bend: 140, lamp: 44, lamps: true },
   dirt: { name: 'Грунтовка', cw: 2.6, med: 0, sw: 0, sh: 0, R: 7, bend: 14, lamp: 0, lamps: false, dirt: true },
+  drag: { name: 'Драг-полоса', cw: 6, med: 0, sw: 0, sh: 2.4, R: 10, bend: 60, lamp: 44, lamps: true, drag: true },   // прямая для гонок: поток сюда не заезжает
 };
 for (const t of Object.values(RT)) { t.hwC = t.med + t.cw; t.hwO = t.hwC + Math.max(t.sw, t.sh); t.lift = t.sw > 0 ? 0.1 : -0.05; }
-const SMOOTH = { hwy: 10, road: 5, avenue: 4, street: 3, dirt: 3 };
+const SMOOTH = { drag: 8, hwy: 10, road: 5, avenue: 4, street: 3, dirt: 3 };
 const WHITE = [255, 255, 255], CURB = [222, 216, 204], POLE = [40, 43, 46];
 
 // светофоры: зелёный 10.5 с, жёлтый 2.7 с, секунда — всем красный; у каждого перекрёстка свой сдвиг. 2 — зелёный, 1 — жёлтый, 0 — красный
@@ -453,7 +454,8 @@ export class EdRoads {
     if (!R.dirt) {
       if (R.city && md === 0) dash(0, 3, 5);
       if (R.city && md > 0) for (const sd of [-1, 1]) dash(sd * (md + 3.5), 3, 6);
-      if (!R.city && md === 0) { dash(0, 4, 8); for (const sd of [-1, 1]) line(sd * (hw - 0.25), 0.18); }
+      if (R.drag) { line(0, 0.22); for (const sd of [-1, 1]) line(sd * (hw - 0.25), 0.25); }
+      else if (!R.city && md === 0) { dash(0, 4, 8); for (const sd of [-1, 1]) line(sd * (hw - 0.25), 0.18); }
       if (!R.city && md > 0) { for (const sd of [-1, 1]) { line(sd * (md + 0.2), 0.18); line(sd * (hw - 0.3), 0.22); dash(sd * (md + 3.75), 6, 12); dash(sd * (md + 7.5), 6, 12); } }
       // у перекрёстков: зебры (в городе) и стоп-линии
       for (const [J, at0, sgn] of [[ja, 0, -1], [jb, len, 1]]) {

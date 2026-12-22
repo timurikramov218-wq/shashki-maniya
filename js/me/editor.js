@@ -5,12 +5,13 @@
 // файл и код макета — по нему потом строится открытый мир.
 import * as THREE from 'three';
 import { farmUp } from './farm.js';
+import { resortUp, streetUp } from './resort.js';
 import { Clock, moonlight } from '../w/clock.js';
 import { EdTerrain, TEMPLATES } from './terrain.js';
 import { MODELS } from '../cars.js';
 import { EdObjects, BLD, NAT, FOREST, dims, natKind } from './models.js';
 import { EdRoads, RT } from './roads.js';
-import { SPIN_T } from './more.js';
+import { tick } from './anim.js';
 import { PROP, CATS, kitOf, kitReady, kitErr, loadKit, prefetchKits } from './props.js';
 import { signIcon } from './signs.js';
 import { wedge } from './lod.js';
@@ -103,7 +104,7 @@ export class MapEditor {
     if (this.brushTick) this.brushTick();
     if (Math.abs(this.cam.dist - (this.mkD || 0)) > this.cam.dist * 0.05) { this.mkD = this.cam.dist; this.marksUpd(); }   // метки узлов — по размеру экрана
     this.camTick(dt); this.applyCam();
-    const E = this.eye.position; this.objs.flush(); const vw = this.cam.k > 0.02 ? null : wedge(this.camera); this.objs.trees.refresh(this.eye, false, vw); this.objs.props.refresh(E.x, E.y, E.z, vw); this.roads.signals(E, vw); this.objs.fields.refresh(E.x, E.y, E.z, t); SPIN_T.value = t;
+    const E = this.eye.position; this.objs.flush(); const vw = this.cam.k > 0.02 ? null : wedge(this.camera); this.objs.trees.refresh(this.eye, false, vw); this.objs.props.refresh(E.x, E.y, E.z, vw); this.roads.signals(E, vw); this.objs.fields.refresh(E.x, E.y, E.z, t); tick(t, this.clock.L.night || 0, this.clock.h);
     if (MODELS.size !== this.modN) { this.modN = MODELS.size; if (this.objs.trees.build() && this.th) { this.objs.treesDirty = true; this.thumbs(Object.keys(NAT).filter(k => !this.th[k])); } }   // догрузились деревья или камни
     if (this.graphDirty && !this.dragging && !this.loading) { this.graphDirty = false; this.traffic.graph(); }
     this.traffic.update(Math.min(dt || 0, 0.1), E, null, this.clock.L.night || 0);
@@ -499,6 +500,7 @@ export class MapEditor {
   }
   // большие наборы моделей: качаются один раз, когда открыли палитру с ними или загрузили карту, где они стоят
   kitsLeft() { for (const o of this.objs.list.values()) { const D = PROP[o.k]; if (D && !kitReady(D) && !this.kitX?.[kitOf(D)]) return true; } return false; }
+  kitFor(k) { return kitOf(PROP[k] || NAT[k]); }
   needKit(k) {
     if (!k || this.kitW[k]) return; this.kitW[k] = true; delete (this.kitX ||= {})[k];
     loadKit(k).then(() => { for (const o of this.objs.list.values()) if (PROP[o.k] && kitOf(PROP[o.k]) === k) { if (o.wait) { delete o.wait; if (PROP[o.k].bld) this.faceRoad(o); else this.standAt(o); } this.objs.place(o); } this.objs.propsDirty = this.objs.fields.dirty = this.graphDirty = true; this.selDraw(); this.paintThumbs(); }, () => { this.kitW[k] = false; this.kitX[k] = true; this.paintThumbs(true); this.toast('Модель не загрузилась. Проверь интернет и нажми на неё ещё раз. (' + k + ': ' + kitErr(k).slice(0, 60) + ')'); });
@@ -724,7 +726,7 @@ export class MapEditor {
     return { v: 1, app: 'shashki-mania-map', name: this.name, saved: new Date().toISOString(), map: { size: 2048, grid: 4, n: NV, water: 0, heightUnit: 0.1, h: 'deflate-raw int16, row deltas', p: 'deflate-raw uint8 x4: rock, grassrock, dry, sand' },
       legend: { objs: '[id, kind, x, z, rotY, seed, w, d, floors, scale, variant, text?]; fields (kinds a_*): w, d — full size in units of 4 m', nodes: '[id, x, z, trafficLight]', edges: '[id, nodeA, nodeB, type, lamps, tunnel?, bridgeStyle? (1 beam, 2 arch, 3 suspension, 4 cable-stayed, 5 truss, 6 stone viaduct), bridgeHeight?]', kinds: Object.fromEntries([...Object.entries(BLD).map(([k, b]) => [k, b.name]), ...Object.entries(NAT).map(([k, b]) => [k, b.name]), ...Object.entries(PROP).map(([k, b]) => [k, b.n]), ...Object.entries(RT).map(([k, b]) => [k, b.name])]) },
       stats: this.stats(), cam: [Math.round(this.cam.x), Math.round(this.cam.z), Math.round(this.cam.dist), +this.cam.yaw.toFixed(2), +this.cam.pitch.toFixed(2), this.cam.top ? 1 : 0, +this.cam.p3.toFixed(2)],
-      lights: 1, oaks: 2, farm: 1, ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
+      lights: 1, oaks: 2, farm: 1, resort: 1, street: 1, ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
   }
   async apply(d) {
     if (!d || d.app !== 'shashki-mania-map') throw new Error('не тот файл');
@@ -742,6 +744,7 @@ export class MapEditor {
     this.name = d.name || this.name; if (d.cam) { const c = this.cam; [c.x, c.z, c.dist, c.yaw, c.pitch] = d.cam; c.top = !!d.cam[5]; c.k = c.top ? 1 : 0; c.p3 = d.cam[6] ?? 0.78; if (c.top) c.pitch = TOP; c.y = Math.max(0, T.h(c.x, c.z)); this.anim = null; this.viewBtn(); }
     this.undoS.length = 0; this.redoS.length = 0; this.select(null); this.marksUpd(); this.changed(); this.saved = true; this.dirtyT = 0;
     this.oakN = d.oaks > 1 ? 0 : d.oaks ? this.medianSwap() : this.medianOaks(); this.farmN = d.farm ? 0 : farmUp(this, { PROP, NAT, kitReady, kitOf, dims });
+    const K = { PROP, NAT, BLD, kitReady, kitOf, dims }; this.resN = d.resort ? 0 : resortUp(this, K); if (this.resN && this.roads.dirty) { const r = this.roads.rebuild(); if (r) this.terrainChanged(r, true); this.roads.after(); } this.strN = d.street ? 0 : streetUp(this, K);
   }
   // какое дерево посадить на газоне между полосами: среди песка — высокая пальма, в зелёных кварталах — липа (крона выше машин)
   alley(x, z, dx, dz, w) { const T = this.ter; let n = 0, s = 0; for (const a of [-14, 0, 14]) for (const b of [-w - 9, -w - 4, w + 4, w + 9]) { const i = Math.round((x + dx * a - dz * b + HM) / 4), j = Math.round((z + dz * a + dx * b + HM) / 4); if (i < 0 || j < 0 || i >= NV || j >= NV) continue; n++; if (T.P[(j * NV + i) * 4 + 3] > 120) s++; } return n && s / n > 0.34 ? 'palmhi' : 'linden'; }
@@ -781,7 +784,8 @@ export class MapEditor {
     for (const get of [() => this.vault.fromCloud(), bundled]) try { const q = await get(); if (q) { await this.apply(JSON.parse(q)); this.lit(); return; } } catch (e) { console.warn('load', e); }
     this.changed(); this.saved = true; this.dirtyT = 0;
   }
-  lit() { if (this.farmN) { this.toast('Ферма на острове достроена: дорожки, двор, ровные поля'); this.farmN = 0; this.saveLocal(); }
+  lit() { if (this.resN || this.strN) { this.toast((this.resN ? 'На восточном берегу — курорт и драг-полоса 402 м. ' : '') + (this.strN ? 'На улицах новые скамейки, гидранты и другие мелочи' : '')); this.resN = this.strN = this.farmN = 0; this.saveLocal(); return; }
+    if (this.farmN) { this.toast('Ферма на острове достроена: дорожки, двор, ровные поля'); this.farmN = 0; this.saveLocal(); }
     if (this.oakN) { this.toast('Липы и пальмы между дорог посажены: ' + this.oakN); this.oakN = 0; this.saveLocal(); }
     if (this.litN) { this.toast('Светофоры добавлены на перекрёстки: ' + this.litN); this.litN = 0; this.saveLocal(); } }
   async newMap(kind, quiet) {

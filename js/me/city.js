@@ -8,7 +8,8 @@ import { RT } from './roads.js';
 import { TUN } from './tunnel.js';
 import { BLD, dims } from './models.js';
 import { PROP, kitReady } from './props.js';
-import { SPIN_T } from './more.js';
+import { tick } from './anim.js';
+import { Play } from './play.js';
 import { wedge } from './lod.js';
 import { HM, NV, RES, clamp, sst } from './common.js';
 
@@ -25,9 +26,9 @@ export class City {
   enter() {
     const e = this.ed; e.select(null); e.endChain(); if (e.roads.dirty) e.update(0, this.t || 0);
     for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) this.scene.add(g);
-    e.ter.U.uGrid.value = 0; e.ter.U.uBrush.value.w = 0; e.roads.tun.path.visible = false; this.title[0] = e.name; e.traffic.closed(); this.index(); this.clearRoad(); this.solids(); this.findSpawn(); this.on = true; this.age = 0; this.lastOK = null;
+    e.ter.U.uGrid.value = 0; e.ter.U.uBrush.value.w = 0; e.roads.tun.path.visible = false; this.title[0] = e.name; e.traffic.closed(); this.index(); this.clearRoad(); this.solids(); this.findSpawn(); (this.play ||= new Play(this)).enter(); this.on = true; this.age = 0; this.lastOK = null;
   }
-  leave() { if (!this.on) return; this.on = false; const e = this.ed; for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) e.scene.add(g); e.ter.U.uGrid.value = 1; if (e.objs.hid) { e.objs.hid = null; e.objs.treesDirty = e.objs.propsDirty = true; } }
+  leave() { if (!this.on) return; this.on = false; this.play?.leave(); const e = this.ed; for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) e.scene.add(g); e.ter.U.uGrid.value = 1; if (e.objs.hid) { e.objs.hid = null; e.objs.treesDirty = e.objs.propsDirty = true; } }
   // ---------- дороги: сетка отрезков и перекрёстков ----------
   index() {
     const G = this.G = new Map(), put = (o, x0, z0, x1, z1) => { for (let j = cel(z0); j <= cel(z1); j++) for (let i = cel(x0); i <= cel(x1); i++) { const k = key(i, j); let L = G.get(k); if (!L) G.set(k, L = []); L.push(o); } };
@@ -93,9 +94,9 @@ export class City {
   // пересекает ли круг что-то твёрдое
   near(cx, cz, rad, y, fn) {
     const L = this.S.get(key(cel(cx), cel(cz))); if (!L) return;
-    for (const s of L) { if (y !== undefined && (y > s.y1 || y + 1.5 < s.y0) || s.o?.up) continue; const dx = cx - s.x, dz = cz - s.z;
+    for (const s of L) { if (s.off || y !== undefined && (y > s.y1 || y + 1.5 < s.y0) || s.o?.up) continue; const dx = cx - s.x, dz = cz - s.z;
       if (s.r) { const d = Math.hypot(dx, dz), m = s.r + rad; if (d < m && d > 1e-3) fn(dx / d, dz / d, m - d, 0.85); continue; }
-      const lx = dx * s.c - dz * s.n, lz = dx * s.n + dz * s.c, W = (a, b, p, f) => fn(a * s.c + b * s.n, -a * s.n + b * s.c, p, f);
+      const lx = dx * s.c - dz * s.n, lz = dx * s.n + dz * s.c, W = (a, b, p, f) => (this.cs = s) && fn(a * s.c + b * s.n, -a * s.n + b * s.c, p, f);
       if (s.F) { const F = s.F, q = F.q * s.s, gx = lx - F.x0 * s.s, gz = lz - F.z0 * s.s, i0 = Math.max(0, Math.floor((gx - rad) / q)), i1 = Math.min(F.nx - 1, Math.floor((gx + rad) / q)), j0 = Math.max(0, Math.floor((gz - rad) / q)), j1 = Math.min(F.nz - 1, Math.floor((gz + rad) / q)); let bd = rad * rad, bx = 0, bz = 0, hit = false, ax = 0, az = 0, n = 0;
         for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { if (!F.G[j * F.nx + i]) continue; const ex = gx - clamp(gx, i * q, (i + 1) * q), ez = gz - clamp(gz, j * q, (j + 1) * q), d = ex * ex + ez * ez; if (d < rad * rad) { ax += gx - (i + 0.5) * q; az += gz - (j + 0.5) * q; n++; } if (d < bd) { bd = d; bx = ex; bz = ez; hit = true; } }
         if (hit) { let d = Math.sqrt(bd); if (d < 0.02) { bx = ax; bz = az; const l = Math.hypot(ax, az) || 1; W(bx / l, bz / l, rad * 0.6, 0.85); } else W(bx / d, bz / d, rad - d, 0.88); } continue; }
@@ -103,12 +104,12 @@ export class City {
   }
   collide(P, len, wid) {
     let x = -P.u, z = P.s, hit = 0; const fx = Math.sin(P.psi), fz = Math.cos(P.psi), rad = wid * 0.5, y = P.air ? P._alt : P._y, T = this.ed.traffic; let Vx = P.vx * fx + P.vy * fz, Vz = P.vx * fz - P.vy * fx;
-    const push = (nx, nz, pen, fr = 0.85) => { x += nx * pen; z += nz * pen; const vn = Vx * nx + Vz * nz; if (vn < 0) { hit = Math.max(hit, -vn); Vx -= 1.25 * vn * nx; Vz -= 1.25 * vn * nz; Vx *= fr; Vz *= fr; } };
+    const push = (nx, nz, pen, fr = 0.85) => { const s = this.cs; this.cs = null; if (s?.o && PROP[s.o.k]?.knock) { const v = Math.hypot(Vx, Vz); if (v > 3) { this.play.hit(s, Vx / v, Vz / v, v); Vx *= 0.975; Vz *= 0.975; this.bump = Math.max(this.bump || 0, 1.5); return; } } x += nx * pen; z += nz * pen; const vn = Vx * nx + Vz * nz; if (vn < 0) { hit = Math.max(hit, -vn); Vx -= 1.25 * vn * nx; Vz -= 1.25 * vn * nz; Vx *= fr; Vz *= fr; } };
     for (const off of [len * 0.32, 0, -len * 0.32]) { this.near(x + fx * off, z + fz * off, rad, y, push);
       for (const c of T.cars) { if (Math.abs(c.x - x) + Math.abs(c.z - z) > 14 || Math.abs(c.y - y) > (P.air ? 1.5 : 3)) continue; const ux = Math.sin(c.yaw), uz = Math.cos(c.yaw), r = c.wid * 0.5, m = r + rad; for (const q of [0.33, 0, -0.33]) { const ex = c.x + ux * c.len * q, ez = c.z + uz * c.len * q, dx = x + fx * off - ex, dz = z + fz * off - ez, d = Math.hypot(dx, dz); if (d >= m || d < 1e-3) continue; const nx = dx / d, nz = dz / d, cl = -((Vx - ux * c.v - c.vx) * nx + (Vz - uz * c.v - c.vz) * nz); push(nx, nz, (m - d) * 0.8); c.kx -= nx * (m - d) * 0.2; c.kz -= nz * (m - d) * 0.2; if (cl > 0.8) T.hit(c, -nx, -nz, Math.min(cl, 26), x, z); } }
       this.walls(x + fx * off, z + fz * off, rad, y, push); }
     const B = HM - 3; if (x > B) push(-1, 0, x - B); if (x < -B) push(1, 0, -B - x); if (z > B) push(0, -1, z - B); if (z < -B) push(0, 1, -B - z);
-    if (hit) { P.u = -x; P.s = z; P.vx = Vx * fx + Vz * fz; P.vy = Vx * fz - Vz * fx; P.r *= 0.6; } else { P.u = -x; P.s = z; } return hit;
+    if (hit) { P.u = -x; P.s = z; P.vx = Vx * fx + Vz * fz; P.vy = Vx * fz - Vz * fx; P.r *= 0.6; } else if (this.bump) { P.vx = Vx * fx + Vz * fz; P.vy = Vx * fz - Vz * fx; P.u = -x; P.s = z; hit = 2.5; this.bump = 0; } else { P.u = -x; P.s = z; } return hit;
   }
   // парапеты мостов, стены тоннелей, разделитель автострады
   walls(x, z, rad, y, push) {
@@ -135,11 +136,12 @@ export class City {
   update(dt, t, x, z, P) {
     this.t = t; this.age = (this.age || 0) + dt; const e = this.ed, cam = this.camera.position, E = P ? { x, y: P._y + 2, z } : cam;
     if (P) { this.lastY = P._y; const s = this.surf(x, z, P._y, this._h); this.inTun = s.tu > 0; if (s.road && !s.tu && P.v > 2) this.lastOK = { x, z, y: s.y, tx: Math.sin(P.psi), tz: Math.cos(P.psi) }; }
-    e.objs.flush(); const w = this.mapOn ? null : wedge(this.camera); e.objs.trees.refresh({ position: this.mapOn ? cam : E }, false, w); e.objs.props.refresh(E.x, E.y, E.z, w); e.roads.signals(E, w); e.objs.fields.refresh(E.x, E.y, E.z, t); SPIN_T.value = t; e.ter.WU.uT.value = t; e.ter.water.material.envMapIntensity = 1.1 - 0.95 * (this.clock.L.night || 0); e.roads.SIGT.value = t; for (const f of e.objs.W.anim) f();
+    e.objs.flush(); const w = this.mapOn ? null : wedge(this.camera); e.objs.trees.refresh({ position: this.mapOn ? cam : E }, false, w); e.objs.props.refresh(E.x, E.y, E.z, w); e.roads.signals(E, w); e.objs.fields.refresh(E.x, E.y, E.z, t); tick(t, this.clock.L.night || 0, this.clock.h); e.ter.WU.uT.value = t; e.ter.water.material.envMapIntensity = 1.1 - 0.95 * (this.clock.L.night || 0); e.roads.SIGT.value = t; for (const f of e.objs.W.anim) f();
     if (MODELS.size !== e.modN) { e.modN = MODELS.size; if (e.objs.trees.build()) { e.objs.treesDirty = true; } }
     if (this.miss && (this.mT = (this.mT || 0) + dt) > 3) { this.mT = 0; this.solids(); }
     if (e.graphDirty) { e.graphDirty = false; e.traffic.closed(); }   // догрузились дома и предметы — уточнить, какие заезды перекрыты
     if (dt > 0) this.clock.update(dt); const nt = this.clock.L.night || 0;
+    if (P) this.play.update(dt, x, z, P);
     if (P) { const fx = Math.sin(P.psi), fz = Math.cos(P.psi); e.traffic.update(dt, E, { x, y: P._y, z, fx, fz, v: P.vx, len: 4.7, wid: 1.95 }, nt); } else e.traffic.update(dt, E, null, nt);
   }
 }

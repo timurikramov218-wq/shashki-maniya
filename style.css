@@ -602,3 +602,12 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
   .me-sel { top: calc(max(12px, env(safe-area-inset-top)) + 46px); right: 8px; left: 8px; width: auto; bottom: auto; } .me-cam { transform: translateY(-34%); }
   .me-btn { padding: 0 9px; letter-spacing: 0.06em; }
 }
+
+/* заезд на драг-полосе в городе, вспышка дорожной камеры */
+.cdrag { position: absolute; left: 50%; top: calc(74px + env(safe-area-inset-top)); transform: translateX(-50%); padding: 9px 20px 10px; border-radius: 14px; background: rgba(10,12,16,0.62); color: #fff; text-align: center; pointer-events: none; max-width: min(86vw, 520px); }
+.cdrag[hidden] { display: none; }
+.cdrag b { display: block; font: italic 800 clamp(20px, 3.4vw, 32px)/1.15 var(--display); font-variant-numeric: tabular-nums; }
+.cdrag small { display: block; font-size: 14px; line-height: 1.35; opacity: 0.86; }
+.cdrag.go b { color: #7dffa0; } .cdrag.bad b { color: #ff7a5c; } .cdrag.rec b { color: #ffd257; }
+.cflash { position: absolute; inset: 0; background: #fff; pointer-events: none; animation: cflash 0.4s ease-out forwards; }
+@keyframes cflash { from { opacity: 0.75; } to { opacity: 0; } }

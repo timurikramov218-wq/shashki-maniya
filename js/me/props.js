@@ -9,9 +9,11 @@ import { TEX, PHOTO } from '../textures.js';
 import { SIGNS, signParts } from './signs.js';
 import { FIELDS, fieldOf, fieldSample } from './fields.js';
 import { more } from './more.js';
+import { sea } from './sea.js';
+import { live, glow, LIVE } from './anim.js';
 import { clamp } from './common.js';
 
-export const CATS = [['sign', 'Знаки'], ['plate', 'Таблички'], ['road', 'Дорога'], ['city', 'Город'], ['field', 'Поля'], ['farm', 'Ферма'], ['car', 'Машины'], ['rest', 'Отдых'], ['sport', 'Спорт и детям'], ['ind', 'Стройка и завод'], ['water', 'На воде']];
+export const CATS = [['sign', 'Знаки'], ['plate', 'Таблички'], ['road', 'Дорога'], ['city', 'Город'], ['field', 'Поля'], ['farm', 'Ферма'], ['car', 'Машины'], ['rest', 'Отдых'], ['resort', 'Курорт'], ['sport', 'Спорт и детям'], ['ind', 'Стройка и завод'], ['water', 'На воде']];
 const car = (n, id) => ({ n, c: 'car', src: 'npc:' + id, side: 'car' });
 // n — название, c — раздел (bld и nat — в палитрах «Здания» и «Природа»), src — модель (или список вариантов), rot — разворот
 // модели фасадом к +z, side — как встать у дороги: sign — справа лицом к водителям, car — по полосе, along — вдоль, cross — поперёк
@@ -114,14 +116,22 @@ function flatten(node, keep) {
   return [...by.values()].map(([m, L]) => [L.length > 1 ? mergeGeometries(L) : L[0], m]);
 }
 const boxOf = parts => { const b = new THREE.Box3(); for (const [g] of parts) { g.computeBoundingBox(); b.union(g.boundingBox); } return b; };
+function wk(parts) { for (const [, m] of parts) if (!m.userData.wk) { m.userData.wk = 1; m.envMapIntensity = 0.55; if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = 0.35; } if (!m.map && m.color.r > 0.75 && m.color.g > 0.75 && m.color.b > 0.75) m.color.multiplyScalar(0.68);   // белые крыши не слепят
+      if (m.map) m.map.anisotropy = 8; if (m.alphaTest > 0 || (m.transparent && !/glass/i.test(m.name))) { m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide; } } return parts; }
+const raw = (kit, name) => { const n = MODELS.get(kit)?.getObjectByName(name); return n ? wk(flatten(n)) : null; };   // часть набора как есть, без сдвига к середине
+// однотонные части модели (без картинок) — одна часть с цветом в вершинах: вместо пяти вызовов рисования один
+function fuse(parts, key) {
+  const A = parts.filter(([g, m]) => !m.map && !m.transparent && !m.alphaTest && !m.emissiveMap); if (A.length < 2) return parts; let ro = 0, me = 0, T = 0;
+  const L = A.map(([g, m]) => { const q = g.index ? g.toNonIndexed() : g.clone(), n = q.attributes.position.count, c = new Float32Array(n * 3), o = q.attributes.color; for (let i = 0; i < n; i++) { c[i * 3] = m.color.r * (m.vertexColors && o ? o.getX(i) : 1); c[i * 3 + 1] = m.color.g * (m.vertexColors && o ? o.getY(i) : 1); c[i * 3 + 2] = m.color.b * (m.vertexColors && o ? o.getZ(i) : 1); } for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal') q.deleteAttribute(k); if (!q.attributes.normal) q.computeVertexNormals(); q.setAttribute('color', new THREE.BufferAttribute(c, 3)); ro += m.roughness * n; me += m.metalness * n; T += n; return q; });
+  const g = mergeGeometries(L); if (!g) return parts; return [[g, mat('fuse-' + key, { vertexColors: true, roughness: ro / T, metalness: Math.min(0.35, me / T), side: A.some(([, m]) => m.side === THREE.DoubleSide) ? THREE.DoubleSide : THREE.FrontSide })], ...parts.filter(p => !A.includes(p))];
+}
 function model(road, src, rot) {
   const [kit, name] = src.split(':'); let parts = null;
   if (kit === 'npc') { const g = buildNPC(name); if (!g) return null; parts = flatten(g, o => o.material.isMeshStandardMaterial); }
   else if (kit === 'prop') parts = road.propKit()?.[name]?.parts.map(([g, m]) => [g.clone(), m]);
   else if (kit === 'bld') { const K = road.bldKit()?.[name]; parts = K && (K.lo || K.hi).map(([g, m]) => [g.clone(), m]); }
   else { const n = MODELS.get(kit)?.getObjectByName(name); if (!n) return null; parts = flatten(n);
-    for (const [, m] of parts) if (!m.userData.wk) { m.userData.wk = 1; m.envMapIntensity = 0.55; if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = 0.35; } if (!m.map && m.color.r > 0.75 && m.color.g > 0.75 && m.color.b > 0.75) m.color.multiplyScalar(0.68);   // белые крыши не слепят
-      if (m.map) m.map.anisotropy = 8; if (m.alphaTest > 0 || (m.transparent && !/glass/i.test(m.name))) { m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide; } } }
+    wk(parts); }
   if (!parts || !parts.length) return null;
   if (rot) for (const [g] of parts) g.rotateY(rot);
   if (name === 'tlight') return parts;   // стойка в начале координат, стрела над дорогой
@@ -142,6 +152,7 @@ class Kit {
   rod(r, ax, ay, az, bx, by, bz, c, s = 8) { const a = new THREE.Vector3(ax, ay, az), d = new THREE.Vector3(bx, by, bz).sub(a), l = d.length(), g = new THREE.CylinderGeometry(r, r, l, s).translate(0, l / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); return this.add(g.translate(ax, ay, az), c); }
   out() { return [mergeGeometries(this.L), VC()]; }
 }
+const blink = m => { if (!m.userData.bl) { m.userData.bl = 1; LIVE.push(t => { m.emissiveIntensity = t * 1.4 % 1 < 0.5 ? 3 : 0.1; }); } return m; };
 const FONT = (px, w = 700) => `${w} ${px}px "Arial Narrow", Arial, "Helvetica Neue", sans-serif`;
 const rr = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
 // строка по центру, ужимается под ширину; длинная — в две строки
@@ -187,7 +198,7 @@ const MAKE = {
   chev(o) { const K = new Kit(); for (const x of [-1, 1]) K.cyl(0.05, 0.05, 1.7, x, 0, -0.06, POST); K.box(2.6, 0.62, 0.05, 0, 1.4, 0, POST);
     return [K.out(), face(2.6, 0.62, 0, 1.4, 0.028, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); if (o.v & 1) { g.translate(w, 0); g.scale(-1, 1); } g.fillStyle = '#d0121b'; for (let i = 0; i < 4; i++) { const x = i * w / 4 + w * 0.02, a = w * 0.12, q = h * 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + a, 0); g.lineTo(x + a + q * 0.7, h / 2); g.lineTo(x + a, h); g.lineTo(x, h); g.lineTo(x + q * 0.7, h / 2); g.fill(); } })]; },
   rail() { const K = new Kit(), c = 0xb4bac0; for (const x of [-2, 0, 2]) K.box(0.12, 0.8, 0.14, x * 0.98, 0.36, -0.1, 0x8b9197); for (const [y, z, r] of [[0.68, 0.045, 0.5], [0.6, 0.045, -0.5], [0.5, 0.045, 0.5], [0.42, 0.045, -0.5]]) K.box(4, 0.1, 0.02, 0, y, z, c, 0, r); K.box(4, 0.04, 0.03, 0, 0.55, 0.01, c); return [K.out()]; },
-  work() { const K = new Kit(); for (const x of [-0.85, 0.85]) { K.box(0.07, 1.1, 0.07, x, 0.55, 0, 0xd8dade); K.box(0.1, 0.08, 0.7, x, 0.04, 0, DARK); } for (const y of [0.95, 0.55]) for (let i = 0; i < 8; i++) K.box(0.25, 0.22, 0.05, -0.875 + i * 0.25, y, 0.04, i & 1 ? 0xf4f4f0 : 0xd8241f); const l = new THREE.SphereGeometry(0.1, 12, 8).translate(0.85, 1.2, 0); return [K.out(), [l, mat('amber', { color: 0xffa000, emissive: 0xff8a00, emissiveIntensity: 1.6 })]]; },
+  work() { const K = new Kit(); for (const x of [-0.85, 0.85]) { K.box(0.07, 1.1, 0.07, x, 0.55, 0, 0xd8dade); K.box(0.1, 0.08, 0.7, x, 0.04, 0, DARK); } for (const y of [0.95, 0.55]) for (let i = 0; i < 8; i++) K.box(0.25, 0.22, 0.05, -0.875 + i * 0.25, y, 0.04, i & 1 ? 0xf4f4f0 : 0xd8241f); const l = new THREE.SphereGeometry(0.1, 12, 8).translate(0.85, 1.2, 0); return [K.out(), [l, blink(mat('amber', { color: 0xffa000, emissive: 0xff8a00, emissiveIntensity: 1.6 }))]]; },
   bump(o) { const K = new Kit(), n = Math.max(2, Math.round(o.w / 0.5)); for (let i = 0; i < n; i++) { const x = -o.w / 2 + (i + 0.5) * o.w / n, c = i & 1 ? 0xf2c21a : 0x202225, a = new THREE.CylinderGeometry(1, 1, o.w / n, 16).rotateZ(Math.PI / 2).scale(1, 0.07, 0.3); K.add(a.translate(x, 0, 0), c); } return [K.out()]; },
   // шлагбаум: up 0…3 — насколько поднята стрела (перед машинами поднимается сам)
   gate({ up = 0 }) { const K = new Kit(), A = new Kit(), a = up * 0.47; K.box(0.42, 1.1, 0.36, 0, 0.55, 0, 0xf0b81a); K.box(0.46, 0.08, 0.4, 0, 1.13, 0, DARK); for (let i = 0; i < 10; i++) A.box(0.5, 0.1, 0.06, -0.45 - i * 0.5, 0, 0.21, i & 1 ? 0xf4f4f0 : 0xd8241f); K.box(0.08, 0.95, 0.08, -5.1, 0.47, 0.12, POST); const g = A.out()[0]; g.rotateZ(-a); g.translate(0, 0.95, 0); return [K.out(), [g, VC()]]; },
@@ -204,10 +215,10 @@ const MAKE = {
   fountain() { const K = new Kit(), s = 0xd6cebf; const lathe = (P, c) => K.add(new THREE.LatheGeometry(P.map(p => new THREE.Vector2(...p)), 40), c); lathe([[0, 0], [4.6, 0], [4.6, 0.2], [4.3, 0.25], [4.3, 0.75], [4.5, 0.8], [4.5, 0.95], [4, 0.95], [4, 0.3], [0, 0.3]], s); lathe([[0.55, 0.3], [0.35, 0.6], [0.3, 1.7], [0.5, 1.9], [1.7, 2.15], [1.85, 2.35], [1.7, 2.35], [0.3, 2.1], [0.2, 2.9], [0.35, 3.05], [0.85, 3.2], [0.92, 3.34], [0.8, 3.34], [0, 3.2]], 0xe2dbcd);
     const w = mat('fw', { color: 0x6fb7c9, roughness: 0.08, transparent: true, opacity: 0.82, envMapIntensity: 1.2 }), W = [new THREE.CircleGeometry(4.02, 40).rotateX(-Math.PI / 2).translate(0, 0.78, 0), new THREE.CircleGeometry(1.72, 32).rotateX(-Math.PI / 2).translate(0, 2.3, 0), new THREE.CircleGeometry(0.82, 24).rotateX(-Math.PI / 2).translate(0, 3.3, 0)], J = [];
     for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283, P = []; for (let t = 0; t <= 8; t++) { const q = t / 8, r = 1.8 + q * 1.3; P.push(new THREE.Vector3(Math.cos(a) * r, 2.36 + q * 0.5 - q * q * 2.1, Math.sin(a) * r)); } J.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P), 8, 0.035, 5)); } J.push(new THREE.CylinderGeometry(0.03, 0.07, 1.5, 8).translate(0, 4.05, 0));
-    return [K.out(), [mergeGeometries(W), w], [mergeGeometries(J), mat('fj', { color: 0xe8f6fa, roughness: 0.2, transparent: true, opacity: 0.6 })]]; },
+    return [K.out(), [mergeGeometries(W), w], [mergeGeometries(J), live(mat('fj', { color: 0xe8f6fa, roughness: 0.2, transparent: true, opacity: 0.6 }), 'jet')]]; },
   obelisk() { const K = new Kit(), g = 0xb9b2a6; for (const [w, y, h] of [[6, 0, 0.3], [4.8, 0.3, 0.3], [3.6, 0.6, 0.3]]) K.box(w, h, w, 0, y + h / 2, 0, 0xcac3b6); K.box(2.2, 2.2, 2.2, 0, 2, 0, g); K.box(2.6, 0.25, 2.6, 0, 3.2, 0, 0xd4cdbf); const o = new THREE.CylinderGeometry(0.5, 0.9, 10, 4, 1).rotateY(Math.PI / 4).translate(0, 8.3, 0).toNonIndexed(); o.computeVertexNormals(); K.add(o, g); const t = new THREE.ConeGeometry(0.5, 0.9, 4).rotateY(Math.PI / 4).translate(0, 13.75, 0).toNonIndexed(); t.computeVertexNormals(); K.add(t, 0xd8b45a); K.box(1.4, 0.8, 0.06, 0, 2.1, 1.12, 0x8a6a34); return [K.out()]; },
-  flag(o) { const K = new Kit(), P = [[0xd23a2e], [0x2f6fb5], [0xf0c22e], [0xf4f4f0, 0x2f6fb5, 0xd23a2e], [0x2f8a57, 0xf4f4f0, 0xd23a2e], [0x16191d, 0xf4f4f0]][o.v % 6], n = P.length; K.cyl(0.09, 0.05, 9, 0, 0, 0, 0xd9dcdf); K.cyl(0.35, 0.3, 0.3, 0, 0, 0, 0xb9b5ac); K.add(new THREE.SphereGeometry(0.11, 12, 8).translate(0, 9.05, 0), 0xe0b84a);
-    P.forEach((c, i) => { const h = 1.7 / n, g = new THREE.PlaneGeometry(2.7, h, 14, 1).translate(1.4, 8.85 - h * (i + 0.5), 0), p = g.attributes.position; for (let q = 0; q < p.count; q++) { const x = p.getX(q); p.setZ(q, Math.sin(x * 2.6) * 0.16 * Math.min(1, x)); } g.computeVertexNormals(); K.add(g, c); const b = g.clone(); b.index.array.reverse(); b.computeVertexNormals(); K.add(b, c); }); return [K.out()]; },
+  flag(o) { const K = new Kit(), F = new Kit(), P = [[0xd23a2e], [0x2f6fb5], [0xf0c22e], [0xf4f4f0, 0x2f6fb5, 0xd23a2e], [0x2f8a57, 0xf4f4f0, 0xd23a2e], [0x16191d, 0xf4f4f0]][o.v % 6], n = P.length; K.cyl(0.09, 0.05, 9, 0, 0, 0, 0xd9dcdf); K.cyl(0.35, 0.3, 0.3, 0, 0, 0, 0xb9b5ac); K.add(new THREE.SphereGeometry(0.11, 12, 8).translate(0, 9.05, 0), 0xe0b84a);
+    P.forEach((c, i) => { const h = 1.7 / n, g = new THREE.PlaneGeometry(2.7, h, 14, 1).translate(1.4, 8.85 - h * (i + 0.5), 0), p = g.attributes.position; for (let q = 0; q < p.count; q++) { const x = p.getX(q); p.setZ(q, 0); } g.computeVertexNormals(); F.add(g, c); const b = g.clone(); b.index.array.reverse(); b.computeVertexNormals(); F.add(b, c); }); return [K.out(), [F.out()[0], live(mat('lv-flag', { vertexColors: true, roughness: 0.7 }), 'flag')]]; },
   hydrant() { const K = new Kit(), r = 0xc62a20; K.cyl(0.2, 0.2, 0.06, 0, 0, 0, r); K.cyl(0.13, 0.13, 0.55, 0, 0.05, 0, r); K.cyl(0.17, 0.17, 0.05, 0, 0.56, 0, r); K.cyl(0.15, 0.05, 0.15, 0, 0.61, 0, r); K.cyl(0.03, 0.03, 0.06, 0, 0.76, 0, 0xd8b45a); K.rod(0.06, -0.24, 0.42, 0, 0.24, 0.42, 0, r, 10); K.rod(0.07, 0, 0.36, 0, 0, 0.36, 0.22, r, 10); return [K.out()]; },
   umbrella(o) { const K = new Kit(), c = CLOTH[o.v % 5]; K.cyl(0.3, 0.3, 0.08, 0, 0, 0, 0x8a8780); K.cyl(0.03, 0.03, 2.5, 0, 0, 0, 0xe5e1d6); const g = new THREE.ConeGeometry(1.6, 0.6, 8, 1, true).toNonIndexed(), p = g.attributes.position; g.translate(0, 2.4, 0); g.computeVertexNormals(); const a = K.add(g, c), col = a.attributes.color; for (let i = 0; i < p.count; i++) if ((i / 6 | 0) & 1) col.setXYZ(i, 0.88, 0.85, 0.78); const b = a.clone(), ix = Array.from({ length: p.count }, (_, i) => p.count - 1 - i); b.setIndex(ix); const nn = b.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, -nn.getX(i), -nn.getY(i), -nn.getZ(i)); K.L.push(b); return [K.out()]; },
   tent(o) { const K = new Kit(), c = [0xe07a2a, 0x3d7a4a, 0x2f6fb5, 0xc8a24a][o.v % 4], T = (P, cc) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P.flat(), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length * 2), 2)); g.computeVertexNormals(); K.add(g, cc); };
@@ -215,9 +226,11 @@ const MAKE = {
 };
 
 // ферма, спорт, стройка, вода и остальное — в more.js; поля — в fields.js
-{ const X = more({ Kit, mat, face, fit }); Object.assign(MAKE, X.MAKE); Object.assign(PROP, X.PROPS, FIELDS); PROP.r_cow.c = 'farm'; PROP.a_gard.kit = 'trees'; }
+{ const X = more({ Kit, mat, face, fit }); Object.assign(MAKE, X.MAKE); const Y = sea({ Kit, mat, raw, fuse }); Object.assign(MAKE, Y.MAKE); Object.assign(PROP, X.PROPS, Y.PROPS, FIELDS); PROP.c_hydr = { n: 'Гидрант', c: 'city', src: 'r_hydrant:hydrant', knock: 1, near: 1, side: 'sign' }; PROP.r_cow.c = 'farm'; PROP.a_gard.kit = 'trees'; }
 for (const P of Object.values(PROP)) if (Array.isArray(P.src)) P.v = P.src.length;
 for (const P of Object.values(PROP)) if (P.src) { const L = [].concat(P.src); if (!L[0].startsWith('wkit:')) continue; const k = 'w_' + L[0].slice(5), S = L.map(q => q.replace('wkit', k)); LATE[k] = 'models/' + k + '.glb'; P.src = Array.isArray(P.src) ? S : S[0]; }
+for (const P of Object.values(PROP)) { const k = P.kit || (typeof P.src === 'string' && P.src.split(':')[0]); if (k && k.startsWith('r_')) { LATE[k] = 'models/' + k + '.glb'; P.kitR = !P.make && !P.full; } }
+for (const k of ['d_cone', 'c_bin', 'r_barrel', 'r_crate', 'd_work', 'r_umb', 'r_terr', 'c_mail', 'd_water', 'f_scare', 'c_plant', 'd_boll', 'i_pal', 'p_num', 'p_shop']) if (PROP[k]) PROP[k].knock = 1;   // лёгкое: машина это сбивает
 
 // ---------- слой экземпляров ----------
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), VP = new THREE.Vector3(), VS = new THREE.Vector3();
@@ -228,10 +241,10 @@ export class PropLayer {
   get(o) {
     const key = this.key(o); let k = this.K.get(key); if (k) return k;
     const P = PROP[o.k], v = P.v ? (o.v || 0) % P.v : 0; if (!kitReady(P)) return null;
-    let parts = null; try { parts = P.field ? this.field(P, v) : P.sign ? signParts(o.k, v) : P.make ? MAKE[P.make]({ v, up: o.up, w: o.w, t: o.t ?? P.txt }) : model(this.ed.road, srcOf(P, v), P.rot || 0); } catch (e) { console.warn('prop', o.k, e); }
+    let parts = null; try { parts = P.field ? this.field(P, v) : P.sign ? signParts(o.k, v) : P.make ? MAKE[P.make]({ v, up: o.up, w: o.w, t: o.t ?? P.txt }) : model(this.ed.road, srcOf(P, v), P.rot || 0); if (parts && P.kitR) parts = fuse(parts, key); if (parts && P.dip) for (const [g] of parts) g.translate(0, -P.dip, 0); if (parts && P.src) for (const [, m] of parts) { if (P.live) live(m, P.live[0], [0, 0, 0], P.live[1]); if (P.glow) glow(m, P.glow); } } catch (e) { console.warn('prop', o.k, e); }
     if (!parts) return null;
-    const box = boxOf(parts), size = box.getSize(new THREE.Vector3()).length(); for (const [g] of parts) g.computeBoundingSphere();
-    this.K.set(key, k = { key, parts, box, size, fb: P.foot ? new THREE.Box3(new THREE.Vector3(-P.foot[0], box.min.y, -P.foot[1]), new THREE.Vector3(P.foot[0], box.max.y, P.foot[1])) : box, far: clamp(size * 130, 170, 9000), items: [], im: null, cap: 0, txt: !!P.txt }); return k;
+    const box = boxOf(parts), size = P.reach ? P.reach * 2 : box.getSize(new THREE.Vector3()).length(); for (const [g] of parts) g.computeBoundingSphere();
+    this.K.set(key, k = { key, parts, box, size, fb: P.foot ? new THREE.Box3(new THREE.Vector3(-P.foot[0], box.min.y, -P.foot[1]), new THREE.Vector3(P.foot[0], box.max.y, P.foot[1])) : box, far: P.lim ? P.lim : P.near ? clamp(size * 75, 85, 200) : clamp(size * 130, 170, 9000), items: [], im: null, cap: 0, txt: !!P.txt }); return k;
   }
   // образец поля для картинки (в саду — ещё и деревья)
   field(P, v) { const L = fieldSample(P, v), C = fieldOf(P, v); if (C.trees) { const T = this.ed.objs?.trees.K[C.trees.k]; if (!T) return null; for (const [g, m] of T.tiers[0][0]) L.push([mergeGeometries([-3, 3].flatMap(x => [-3, 3].map(z => g.clone().rotateY(x + z).scale(C.trees.s, C.trees.s, C.trees.s).translate(x, 0, z)))), m]); } return L; }
@@ -244,6 +257,9 @@ export class PropLayer {
     for (const [key, k] of this.K) if (k.txt && !k.items.length && k.im) { for (const im of [...k.im, ...k.lo, ...k.shM]) { this.group.remove(im); im.dispose(); } for (const [g, m] of k.parts) { g.dispose(); if (m.userData.own) { m.map?.dispose(); m.dispose(); } } this.K.delete(key); }   // старые надписи не копятся
     this.eye.x = 1e9;
   }
+  drop(o) { const k = this.K.get(this.key(o)), i = k ? k.items.indexOf(o) : -1; if (i >= 0) { k.items.splice(i, 1); this.eye.x = 1e9; } return i >= 0; }
+  put(o) { const k = this.get(o); if (k && !k.items.includes(o)) { k.items.push(o); this.eye.x = 1e9; } }
+  setUp(o, up) { const on = this.drop(o); o.up = up; if (on) this.put(o); }
   mesh(L, g, m, cap, shadow = true) { const im = new THREE.InstancedMesh(g, m, cap); im.castShadow = shadow && !m.transparent; im.receiveShadow = true; im.count = 0; if (m.userData.depth) im.customDepthMaterial = m.userData.depth; this.group.add(im); L.push(im); }
   // кого рисовать: по расстоянию до глаза и только в кадре (w — клин обзора); дальше D1 — лёгкая копия, в тень — только ближние
   refresh(ex, ey, ez, w = null) {
@@ -251,7 +267,7 @@ export class PropLayer {
     for (const k of this.K.values()) {
       const n = k.items.length, all = k.im ? [...k.im, ...k.lo, ...k.shM] : []; if (!n) { for (const im of all) im.count = 0, im.visible = false; continue; }
       if (n > k.cap) { for (const im of all) { this.group.remove(im); im.dispose(); } k.im = []; k.lo = []; k.shM = []; k.cap = Math.max(4, 2 ** Math.ceil(Math.log2(n)));
-        if (!k.lite) { const T = k.parts.reduce((s, [g]) => s + tris(g), 0); k.lite = T > 700 ? k.parts.map(([g, m]) => { let q = lighter(g, T > 12000 ? 0.12 : 0.25, T > 12000 ? 0.04 : 0.025); if (q === g && !m.map && !m.vertexColors && tris(g) > 600) q = welded(g, 0.1, 0.03); return [q, m]; }) : k.parts; k.same = k.lite.every((p, i) => p[0] === k.parts[i][0]); }
+        if (!k.lite) { const T = k.parts.reduce((s, [g]) => s + tris(g), 0); k.lite = T > 700 && !PROP[k.key.split('#')[0]].full ? k.parts.map(([g, m]) => { let q = lighter(g, T > 12000 ? 0.12 : 0.25, T > 12000 ? 0.04 : 0.025); if (q === g && !m.map && !m.vertexColors && tris(g) > 600) q = welded(g, 0.1, 0.03); return [q, m]; }) : k.parts; k.same = k.lite.every((p, i) => p[0] === k.parts[i][0]); }
         for (const [g, m] of k.parts) this.mesh(k.im, g, m, k.cap, k.same); if (k.same) k.im.forEach(shadowFirst); else for (const [g, m] of k.lite) { this.mesh(k.lo, g, m, k.cap, false); if (!m.transparent) { const im = shadowOnly(g, m, k.cap); if (m.userData.depth) im.customDepthMaterial = m.userData.depth; this.group.add(im); k.shM.push(im); } } }
       const R = k.size / 2, D1 = Math.min(95, 22 + k.size * 1.2), DS = 80 + R, L = []; for (const o of k.items) { const s = PROP[o.k].sc ? o.sc || 1 : 1, d = Math.hypot(o.x - ex, o.y - ey, o.z - ez); if (d < k.far * s) L.push([d, o]); } L.sort((a, b) => a[0] - b[0]);
       let c = 0, l = 0, sh = 0; for (const [d, o] of L) { const near = d < DS; this.m4(o); if (near && !k.same) { for (const im of k.shM) im.setMatrixAt(sh, M4); sh++; } if (!(near && k.same) && d > 25 + R && !seen(w, o.x, o.z, R + 3)) continue; if (k.same || d < D1) { for (const im of k.im) im.setMatrixAt(c, M4); c++; if (near && k.same) sh = c; } else { for (const im of k.lo) im.setMatrixAt(l, M4); l++; } }
