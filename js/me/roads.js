@@ -235,6 +235,29 @@ export class EdRoads {
     const out = []; for (let i = 0; i + 1 < ids.length; i++) out.push(...this.link(ids[i], ids[i + 1], t, tun));
     this.prune(); return out;
   }
+  // кисть «удалить»: вырезать из дорог всё, что внутри круга; вернуть true, если что-то удалено. before() — перед первым удалением
+  // Туннель и мост — цельные: туннель убирается, если задет вход, мост до 500 м — если задета любая часть
+  eraseCircle(x, z, r, before) {
+    let hit = false; const N = this.nodes, go = () => { if (!hit) { hit = true; before(); } }, near = (p, q) => (p.x - x) ** 2 + (p.z - z) ** 2 < q * q, whole = new Set(), kept = new Set();
+    for (const c of this.CH) { const q = r + RT[c.t].hwC; let runs = null;
+      if (c.cov && c.edges.some(e => e.tun)) { const T = c.edges.filter(e => e.tun); if (c.p.some(p => p.tn && p.tu !== 2 && near(p, q))) T.forEach(e => whole.add(e)); else T.forEach(e => kept.add(e)); }
+      if (c.edges.some(e => e.bs) && c.p.some(p => p.bs && near(p, q))) { runs = []; for (const e of c.edges) { if (!e.bs) { runs.push([]); continue; } if (!runs.length) runs.push([]); runs[runs.length - 1].push(e); }
+        for (const L of runs) if (L.length && L.every(e => this.edges.has(e.id)) && L.reduce((s, e) => s + e.len, 0) <= 500 && L.some(e => this.segD(e, x, z) < q)) L.forEach(e => whole.add(e)); } }
+    for (const e of whole) if (this.edges.has(e.id)) { go(); this.edges.delete(e.id); }
+    // скругление поворота: видимая дуга лежит в стороне от узла
+    for (const n of N.values()) { if (n.kind !== 'bend' || !n.L.every(l => this.edges.has(l.e.id) && !kept.has(l.e))) continue; const q = r + n.L[0].R.hwC; if (Math.hypot(n.x - x, n.z - z) > q + n.Lt || !this.arc(n, n.L[0].e).some(p => near(p, q))) continue;
+      go(); for (const l of n.L) this.cut(l.e, l.end === 'a' ? -1 : l.e.len - n.Lt, l.end === 'a' ? n.Lt : l.e.len + 1); n.kind = 'none'; }
+    for (const e of [...this.edges.values()]) { if (kept.has(e)) continue; const A = N.get(e.a), B = N.get(e.b), len = Math.hypot(B.x - A.x, B.z - A.z) || 0.01, dx = (B.x - A.x) / len, dz = (B.z - A.z) / len;
+      const s0 = A.kind === 'bend' ? Math.min(A.Lt, len / 2) : 0, s1 = len - (B.kind === 'bend' ? Math.min(B.Lt, len / 2) : 0), m = (x - A.x) * dx + (z - A.z) * dz, s = clamp(m, s0, s1), d = Math.hypot(A.x + dx * s - x, A.z + dz * s - z); if (d >= r + RT[e.t].hwC) continue;
+      const w = Math.max(Math.sqrt(Math.max(0, r * r - d * d)), r * 0.6); go(); this.cut(e, s - w, s + w); }
+    if (hit) this.prune(); return hit;
+  }
+  segD(e, x, z) { const A = this.nodes.get(e.a), B = this.nodes.get(e.b), dx = B.x - A.x, dz = B.z - A.z, t = clamp(((x - A.x) * dx + (z - A.z) * dz) / (dx * dx + dz * dz || 1), 0, 1); return Math.hypot(A.x + dx * t - x, A.z + dz * t - z); }
+  // убрать из прямого участка кусок [s0, s1] (м от начала); огрызки короче 8 м тоже убираются
+  cut(e, s0, s1) {
+    if (!this.edges.delete(e.id)) return; const A = this.nodes.get(e.a), B = this.nodes.get(e.b), len = Math.hypot(B.x - A.x, B.z - A.z) || 0.01, at = s => this.addNode(A.x + (B.x - A.x) * s / len, A.z + (B.z - A.z) * s / len); this.dirty = true;
+    if (s0 > 8) this.addEdge(e.a, at(s0).id, e.t, e.lamps, undefined, e); if (len - s1 > 8) this.addEdge(at(s1).id, e.b, e.t, e.lamps, undefined, e);
+  }
   removeEdge(id) { if (this.edges.delete(id)) { this.prune(); this.dirty = true; } }
   removeNode(id) { for (const e of [...this.edges.values()]) if (e.a === id || e.b === id) this.edges.delete(e.id); this.nodes.delete(id); this.prune(); this.dirty = true; }
   prune() { const used = new Set(); for (const e of this.edges.values()) { used.add(e.a); used.add(e.b); } for (const id of [...this.nodes.keys()]) if (!used.has(id)) this.nodes.delete(id); this.dirty = true; }

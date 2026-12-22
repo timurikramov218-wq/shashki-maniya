@@ -34,7 +34,9 @@ const HINT = {
   build: 'Выбери модель и нажми на карту. Рядом с дорогой дом сам встанет фасадом к ней.',
   nature: 'Выбери дерево или камень и нажми на карту. Лес — веди пальцем.',
   terrain: 'Веди пальцем по земле: горы, впадины, вода, раскраска. Двигать карту — двумя пальцами.',
-  erase: 'Нажми на здание, дерево или дорогу — удалить. Веди пальцем — стираешь деревья.',
+  erase: 'Веди пальцем — кисть удаляет всё под собой: дома, дороги, мосты, предметы, деревья. Ошибся — нажми ↶.',
+  erase_nat: 'Веди пальцем — кисть удаляет только деревья, кусты и камни.',
+  erase_one: 'Нажми на здание, предмет, дерево или дорогу — удалится только это.',
 };
 const V = new THREE.Vector3(), V2 = new THREE.Vector3();
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -68,7 +70,7 @@ export class MapEditor {
     // камера: точка, вокруг которой смотрим, расстояние, поворот, наклон
     this.cam = { x: 0, y: 3, z: 0, dist: 1500, yaw: 0, pitch: 0.95, top: false, k: 0, p3: 0.78 }; this.eye = { position: new THREE.Vector3() }; this.vel = { x: 0, z: 0, yaw: 0, t: 0 }; this.zoomHold = 0;
     this.rc = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
-    this.tool = 'select'; this.roadT = 'street'; this.roadMode = 'road'; this.item = 'apt'; this.natItem = 'cypress'; this.propItem = 's_stop'; this.propCat = 'sign'; this.lastV = {}; this.tunOn = false; this.brgOn = false; this.bs = 1; this.bh = 7; this.thQ = []; this.kitW = {}; this.terOp = 'up'; this.bsz = 'M'; this.chain = null;
+    this.tool = 'select'; this.roadT = 'street'; this.roadMode = 'road'; this.item = 'apt'; this.natItem = 'cypress'; this.propItem = 's_stop'; this.propCat = 'sign'; this.lastV = {}; this.tunOn = false; this.brgOn = false; this.erM = 'all'; this.bs = 1; this.bh = 7; this.thQ = []; this.kitW = {}; this.terOp = 'up'; this.bsz = 'M'; this.chain = null;
     this.sel = null; this.oid = 1; this.undoS = []; this.redoS = []; this.name = 'Мой город'; this.dirtyT = 0; this.saved = true;
     this.pts = new Map(); this.g = null;
     this.ui();
@@ -107,9 +109,9 @@ export class MapEditor {
     this.ter.U.uGridC.value.setScalar(lerp(1, 0.13, L.night));   // ночью сетка не светится
     for (const f of this.objs.W.anim) f();
     // кисть: круг под пальцем
-    const B = this.ter.U.uBrush.value; B.w = (this.tool === 'terrain' || this.tool === 'nature' && FOREST[this.natItem] || this.tool === 'erase') && this.brushAt ? 1 : 0;
+    const B = this.ter.U.uBrush.value; B.w = (this.tool === 'terrain' || this.tool === 'nature' && FOREST[this.natItem]) && this.brushAt ? 1 : 0; this.erRing();
     if (this.brushAt) { B.x = this.brushAt.x; B.y = this.brushAt.z; B.z = this.brushR(); }
-    this.ter.U.uBrushC.value.setHex(this.tool === 'erase' ? 0xff6a5a : this.tool === 'nature' ? 0x9cf08a : 0xffffff);
+    this.ter.U.uBrushC.value.setHex(this.tool === 'nature' ? 0x9cf08a : 0xffffff);
     if (this.dirtyT && performance.now() - this.dirtyT > 2500) { this.dirtyT = 0; this.saveLocal(); }   // автосохранение через 2.5 с после правки
     return L;
   }
@@ -217,9 +219,9 @@ export class MapEditor {
     if (this.chain != null && k !== 'road') this.endChain();
     this.tool = k; for (const b of this.root.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === k);
     if (k !== 'select' && k !== 'build' && k !== 'nature' && k !== 'props' && k !== 'cam') this.select(null);
-    this.panel(); this.hint(); this.marksUpd();
+    this.erShow(); this.panel(); this.hint(); this.marksUpd();
   }
-  hint() { this.$('.me-hint').textContent = HINT[this.tool === 'road' ? (this.roadMode === 'lights' ? 'lights' : this.tunOn ? 'tun' : this.brgOn ? 'brg' : this.roadMode) : this.tool] || ''; }
+  hint() { this.$('.me-hint').textContent = HINT[this.tool === 'road' ? (this.roadMode === 'lights' ? 'lights' : this.tunOn ? 'tun' : this.brgOn ? 'brg' : this.roadMode) : this.tool === 'erase' && this.erM !== 'all' ? 'erase_' + this.erM : this.tool] || ''; }
   panel() {
     const P = this.$('.me-panel'), k = this.tool; let h = '';
     const item = (v, n, on, a) => `<button class="me-item${on ? ' on' : ''}" data-a="${a}:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${n}</span></button>`, more = (c, cur, a) => inCat(c).map(([v, p]) => item(v, p.n, v === cur, a)).join('');
@@ -233,7 +235,7 @@ export class MapEditor {
         ${Object.entries(FOREST).map(([v, b]) => `<button class="me-item me-forest${v === this.natItem ? ' on' : ''}" data-a="nat:${v}"><canvas data-th="${b.mix[0][0]}" width="112" height="84"></canvas><span>${b.name}</span><em>кисть</em></button>`).join('')}</div>
       ${FOREST[this.natItem] ? `<div class="me-row">${chips(Object.keys(BSIZE).map(s => [s, s]), this.bsz, 'bs')}</div>` : ''}`;
     else if (k === 'terrain') h = `<div class="me-row">${chips(TER, this.terOp, 'op')}</div><div class="me-row"><span class="me-lab">Кисть</span>${chips(Object.keys(BSIZE).map(s => [s, s]), this.bsz, 'bs')}</div>`;
-    else if (k === 'erase') h = `<div class="me-row"><span class="me-lab">Кисть для деревьев</span>${chips(Object.keys(BSIZE).map(s => [s, s]), this.bsz, 'bs')}</div>`;
+    else if (k === 'erase') h = `<div class="me-row">${chips([['all', 'Удалять всё'], ['nat', 'Только природу'], ['one', 'По одному']], this.erM, 'erm')}</div>${this.erM === 'one' ? '' : `<div class="me-row"><span class="me-lab">Кисть</span>${chips(Object.keys(BSIZE).map(s => [s, s]), this.bsz, 'bs')}</div>`}`;
     const pal = P.querySelector('.me-pal'), key = k + this.propCat, sx = pal && this.palK === key ? pal.scrollLeft : 0; this.palK = key;   // прокрутка палитры не сбивается
     P.innerHTML = h; P.hidden = !h; if (sx) P.querySelector('.me-pal').scrollLeft = sx;
     this.paintThumbs();
@@ -258,6 +260,7 @@ export class MapEditor {
     else if (k === 'nat') { this.natItem = v; this.panel(); }
     else if (k === 'op') { this.terOp = v; this.panel(); }
     else if (k === 'bs') { this.bsz = v; this.panel(); }
+    else if (k === 'erm') { this.erM = v; this.erShow(); this.panel(); this.hint(); }
     else if (k === 'sel') this.selAct(v);
     else if (k === 'm') this.modalAct(v, btn);
   }
@@ -392,7 +395,7 @@ export class MapEditor {
     this.start1(e.clientX, e.clientY);
   }
   move(e) {
-    const p = this.pts.get(e.pointerId); if (!p) { if (this.tool === 'terrain' || this.tool === 'erase' || (this.tool === 'nature' && FOREST[this.natItem])) this.brushAt = e.pointerType === 'mouse' ? this.ground(e.clientX, e.clientY) : null; return; }
+    const p = this.pts.get(e.pointerId); if (!p) { if (this.tool === 'terrain' || this.erB() || (this.tool === 'nature' && FOREST[this.natItem])) this.brushAt = e.pointerType === 'mouse' ? (this.erB() ? this.under(e.clientX, e.clientY) : this.ground(e.clientX, e.clientY)) : this.erB() ? this.brushAt : null; return; }
     p.x = e.clientX; p.y = e.clientY;
     if (this.pts.size >= 2) { this.move2(); return; }
     const g = this.g; if (!g) return;
@@ -418,10 +421,11 @@ export class MapEditor {
       const hit = this.pick(x, y); if (hit?.obj === this.sel.obj) { const o = this.objs.list.get(hit.obj); this.g.m = 'mobj'; this.g.off = [o.x - gp.x, o.z - gp.z]; this.g.hit = hit; this.g.own = true; }
     } else if (tool === 'road' && this.roadMode === 'draw') { this.g.m = 'draw'; this.g.line = [[gp.x, gp.z]]; }
     else if (tool === 'terrain' || (tool === 'nature' && FOREST[this.natItem])) { this.g.m = 'brush'; this.brushStart(gp); }
+    else if (this.erB()) { this.g.m = 'brush'; this.brushStart(this.under(x, y) || gp); }
   }
   move1(x, y) {
     const g = this.g, far = Math.hypot(x - g.x0, y - g.y0) > 9; if (far) g.moved = true;
-    if (g.m === 'wait') { if (!far) return; if (this.tool === 'erase') { g.m = 'brush'; this.brushStart(this.ground(x, y) || g.p0); g.moved = true; } else g.m = 'pan'; }
+    if (g.m === 'wait') { if (!far) return; g.m = 'pan'; }
     if (g.m === 'pan') { this.drag(g, x, y, g.lx, g.ly); g.lx = x; g.ly = y; return; }
     if (g.m === 'mobj' && far) { const o = this.objs.list.get(g.hit.obj), p = this.onPlane(x, y, g.p0.y); if (!o || !p) return; if (!g.pushed) { this.push(); g.pushed = true; this.dragging = true; }
       o.x = clamp(p.x + g.off[0], -HM + 4, HM - 4); o.z = clamp(p.z + g.off[1], -HM + 4, HM - 4); this.objs.place(o);
@@ -430,12 +434,12 @@ export class MapEditor {
     if (g.m === 'mnode' && far) { const n = this.roads.nodes.get(g.hit.node), p = this.ground(x, y); if (!n || !p) return; if (!g.pushed) { this.push(); g.pushed = true; this.dragging = true; }
       n.x = clamp(p.x, -HM + 10, HM - 10); n.z = clamp(p.z, -HM + 10, HM - 10); this.roads.dirty = true; this.marksUpd(); return; }
     if (g.m === 'draw') { const p = this.ground(x, y); if (!p) return; g.last = [p.x, p.z]; const L = g.line, l = L[L.length - 1]; if (Math.hypot(p.x - l[0], p.z - l[1]) > clamp(this.cam.dist * 0.008, 4, 20)) { L.push([p.x, p.z]); this.lineShow(L); } return; }
-    if (g.m === 'brush') { const p = this.ground(x, y); if (p) { this.brushAt = p; g.bp = p; } }
+    if (g.m === 'brush') { const p = this.erB() ? this.under(x, y) : this.ground(x, y); if (p) { this.brushAt = p; g.bp = p; } }
   }
   end1(cancel) {
     const g = this.g; this.g = null; if (!g) return;
     if (g.m === 'pan' || g.m === 'orbit') { if (cancel) this.vel.x = this.vel.z = this.vel.yaw = 0; else this.velEnd(); return; }
-    if (g.m === 'brush') { this.brushEnd(g); if (this.pts.size === 0) this.brushAt = null; return; }
+    if (g.m === 'brush') { if (this.erB() && !cancel && g.bp) this.eraseAll(g); this.brushEnd(g); if (this.pts.size === 0 && !this.erB()) this.brushAt = null; return; }
     if (g.m === 'draw') { this.lineShow(null); if (g.last && Math.hypot(g.last[0] - g.line[g.line.length - 1][0], g.last[1] - g.line[g.line.length - 1][1]) > 2) g.line.push(g.last); if (!cancel && g.line.length >= 2) { this.push(); const ids = this.roads.addRoad(g.line, this.roadT, this.snapR(), this.roadX()), last = ids && ids[ids.length - 1]; if ((this.tunOn || this.brgOn) && last) this.tunChk = last.id ?? last; this.changed(); } return; }
     if (g.m === 'mobj' || g.m === 'mnode') { this.dragging = false;
       if (g.m === 'mnode' && g.pushed) { const n = this.roads.nodes.get(g.hit.node), m = n && this.roads.nearestNode(n.x, n.z, this.snapR(), n.id); if (m) { this.roads.merge(n.id, m.id); this.select({ node: m.id }); } this.roads.dirty = true; }
@@ -541,10 +545,10 @@ export class MapEditor {
       const op = this.terOp, k = { up: 9, down: 9, flat: 6, smooth: 5, water: 25 }[op] ?? 2.2, rect = this.ter.brush(op, p.x, p.z, R, k * dt * (op === 'up' || op === 'down' ? clamp(R / 30, 0.6, 3) : 1), g.ref);
       if (rect) { const b = g.box; b[0] = Math.min(b[0], rect[0]); b[1] = Math.min(b[1], rect[1]); b[2] = Math.max(b[2], rect[2]); b[3] = Math.max(b[3], rect[3]); this.ter.derive(...rect); this.ter.refresh(...rect); }
     } else if (this.tool === 'nature') this.paintForest(p, R, dt);
-    else if (this.tool === 'erase') this.eraseNature(p, R);
+    else if (this.tool === 'erase') this.eraseAll(g);
   }
   brushEnd(g) {
-    this.brushTick = null;
+    this.brushTick = null; if (this.erB()) this.dragging = false;
     if (!g) return;
     if (this.tool === 'terrain' && g.box && g.box[2] >= 0) {
       const [i0, j0, i1, j1] = g.box, w = i1 - i0 + 1, Hb = new Float32Array(w * (j1 - j0 + 1)), Pb = new Uint8Array(w * (j1 - j0 + 1) * 4);
@@ -584,7 +588,35 @@ export class MapEditor {
       this.objs.add(o); const key = Math.floor(x / 8) + ':' + Math.floor(z / 8); let L = g.grid.get(key); if (!L) g.grid.set(key, L = []); L.push(o); g.added++;
     }
   }
-  eraseNature(p, R) { const g = this.g; for (const o of [...this.objs.list.values()]) if (isN(o.k) && Math.hypot(o.x - p.x, o.z - p.z) < R) { if (!g.pushed) { this.push(); g.pushed = true; } this.objs.remove(o.i); } }
+// ---------- кисть «удалить» ----------
+  erB() { return this.tool === 'erase' && this.erM !== 'one'; }
+  // точка под пальцем: полотно моста или земля
+  under(x, y) {
+    const g = this.ground(x, y), k = this.erM === 'nat' ? null : this.deckHit(x, y), ray = this.rayAt(x, y), h = this.objs.pick(ray, this.erM === 'nat' ? o => isN(o.k) : null), tg = g ? ray.origin.distanceTo(g) : 1e9;
+    if (h && h.t < tg && (!k || h.t < k.t)) { const q = ray.direction, c = h.o, d = dims(c), r = isN(c.k) ? 0 : Math.min(...d); let X = ray.origin.x + q.x * h.t, Z = ray.origin.z + q.z * h.t; if (r < this.brushR()) { X = c.x; Z = c.z; } return { x: X, y: c.y, z: Z }; }   // дом или дерево под пальцем
+    return k && (!g || k.y > g.y + 1) ? { x: k.x, y: k.y, z: k.z, deck: true } : g;
+  }
+  // кисть видна сразу, как выбрали «Удалить»: в середине экрана
+  erShow() { if (this.tool === 'erase') this.brushAt = this.erB() ? this.under(innerWidth / 2, innerHeight / 2) : null; else if (!this.g) this.brushAt = null; }
+  // стереть всё от прошлого места кисти до нынешнего (быстрое движение не оставляет пропусков)
+  eraseAll(g) {
+    const p = g.bp, q = g.ep || p, R = this.brushR(), n = Math.min(40, Math.max(1, Math.ceil(Math.hypot(p.x - q.x, p.z - q.z) / (R * 0.7)))); if (g.ep && g.ep.x === p.x && g.ep.z === p.z) return; g.ep = p; this.dragging = true;
+    const all = this.erM === 'all', before = () => { if (!g.pushed) { this.push(); g.pushed = true; } };
+    for (let i = 1; i <= n; i++) { const x = lerp(q.x, p.x, i / n), z = lerp(q.z, p.z, i / n);
+      for (const o of [...this.objs.list.values()]) { const nat = isN(o.k); if (!all && !nat) continue; let d = Math.hypot(o.x - x, o.z - z); if (d > R + 200) continue;
+        if (!nat && d >= R) { const [hw, hd] = dims(o), c = Math.cos(o.r), s = Math.sin(o.r), dx = x - o.x, dz = z - o.z; d = Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - hw), Math.max(0, Math.abs(dx * s + dz * c) - hd)); }
+        if (d < R) { before(); this.objs.remove(o.i); } }
+      if (all) this.roads.eraseCircle(x, z, R, before); }
+  }
+  // красный круг кисти: лежит на земле, виден поверх дорог и домов
+  erRing() {
+    const p = this.erB() && this.brushAt, N = 72; let M = this.erMesh; if (!p) { if (M) M.visible = false; return; }
+    if (!M) { const mk = (op) => new THREE.MeshBasicMaterial({ color: 0xff4a38, transparent: true, opacity: op, depthTest: false, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false }), I = [], J = []; for (let i = 0; i < N; i++) { const j = (i + 1) % N; I.push(i, j, N + i, j, N + j, N + i); J.push(i, j, 2 * N); }
+      const at = new THREE.BufferAttribute(new Float32Array((2 * N + 1) * 3), 3), a = new THREE.BufferGeometry(), b = new THREE.BufferGeometry(); a.setAttribute('position', at); a.setIndex(I); b.setAttribute('position', at); b.setIndex(J);
+      M = this.erMesh = new THREE.Group(); M.add(new THREE.Mesh(b, mk(0.2)), new THREE.Mesh(a, mk(0.95))); for (const m of M.children) { m.frustumCulled = false; m.renderOrder = 50; } this.marks.parent.add(M); }
+    M.visible = true; const R = this.brushR(), w = clamp(this.cam.dist * 0.005, 0.15, R * 0.3), A = M.children[0].geometry.attributes.position, y = (x, z) => p.deck ? p.y + 0.3 : Math.max(0, this.ter.h(x, z)) + 0.3;
+    for (let i = 0; i < N; i++) { const c = Math.cos(i / N * 2 * Math.PI), s = Math.sin(i / N * 2 * Math.PI), h = y(p.x + c * R, p.z + s * R); A.setXYZ(i, p.x + c * (R - w), h, p.z + s * (R - w)); A.setXYZ(N + i, p.x + c * R, h, p.z + s * R); } A.setXYZ(2 * N, p.x, y(p.x, p.z), p.z); A.needsUpdate = true;
+  }
 
   // ---------- отмена и повтор ----------
   // снимок для отмены: объекты — плотным массивом чисел (лес из тысяч деревьев не съедает память)
