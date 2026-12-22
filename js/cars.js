@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rrInterior } from './rrint.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEX } from './textures.js';
 
@@ -646,20 +647,18 @@ export function buildVantage(id = 'vantage', len = 4.47) {
 }
 
 // Range Rover (2027): исходная модель как есть — сетка и атлас без переделок (tools/prep_rr_int.mjs выносит колёса
-// в WHEEL_xx, стёкла в RR_GLASS и добавляет салон RR_INT из Bentley Bentayga). Всё остальное — в шейдере при рисовании, файл модели не меняется:
+// в WHEEL_xx, стёкла в RR_GLASS; салон свой — js/rrint.js). Всё остальное — в шейдере при рисовании, файл модели не меняется:
 //  · краска: зелёные пиксели атласа (по оттенку) перекрашиваются в выбранный цвет с сохранением светотени;
 //    при заводском цвете картинка совпадает с исходной один в один; лак и блеск — только на краске
 //  · стоп-сигналы и фары: красные/светлые пиксели в зоне фонарей и фар светятся вместе с тормозом и фарами игры
 export function buildRR(id = 'rr', len = 5.05) {
-  const ORIG = 0x34443f;
-  return buildGroupedCar(id, len, ORIG, (o, n, K) => {
+  const ORIG = 0x34443f; let rrGlass = null;
+  const car = buildGroupedCar(id, len, ORIG, (o, n, K) => {
     if (o.userData.rrBox) return;
-    let part = ''; for (let q = o; q; q = q.parent) { const nm = q.name || ''; if (/^WHEEL_|^RR_GLASS|^RR_INT/.test(nm)) { part = nm; break; } }
+    let part = ''; for (let q = o; q; q = q.parent) { const nm = q.name || ''; if (/^WHEEL_|^RR_GLASS/.test(nm)) { part = nm; break; } }
     if (/^RR_GLASS/.test(part)) {   // стёкла: та же текстура, но полупрозрачные — виден салон
-      const g = o.material = o.material.clone(); g.transparent = true; g.opacity = 0.55; g.depthWrite = false; g.roughness = 0.05; g.metalness = 0; g.envMapIntensity = 1.6; g.side = THREE.DoubleSide; o.renderOrder = 1; return;
+      const g = o.material = o.material.clone(); g.transparent = true; g.opacity = 0.55; g.depthWrite = false; g.roughness = 0.05; g.metalness = 0; g.envMapIntensity = 1.6; g.side = THREE.DoubleSide; o.renderOrder = 1; rrGlass = g; return;
     }
-    if (/^RR_INT/.test(part)) { if (o.geometry.attributes.tangent) o.geometry.deleteAttribute('tangent');   // касательные после подгонки размера портились (NaN → чёрный кадр)
-      const g = o.material = o.material.clone(); g.envMapIntensity = 0.8; o.castShadow = false; return; }   // салон (из Bentley Bentayga)
     if (part || !o.material.map) { o.material = o.material.clone(); return; }   // колёса — исходный материал
     const map = o.material.map, m = K.paint;
     m.map = map; m.side = THREE.DoubleSide; m.metalness = 0; m.roughness = 0.55;   // двусторонний: изнутри салона видны стойки и крыша m.clearcoat = 1; m.clearcoatRoughness = 0.05; m.envMapIntensity = 1.2;
@@ -696,6 +695,8 @@ export function buildRR(id = 'rr', len = 5.05) {
     K.tails.push(mk(-1.0, 1.0, 0.95, 1.12, -2.53, -2.3));
     K.heads.push(mk(-0.95, 0.95, 0.78, 1.0, 2.35, 2.58));
   });
+  if (car) { const C = rrInterior(); car.userData.body.add(C.group); car.userData.steerWheel = C.wheel; car.userData.fine = C.fine; car.userData.seatGlass = rrGlass; }   // салон — js/rrint.js
+  return car;
 }
 export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
 

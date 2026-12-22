@@ -721,28 +721,42 @@ $('pick-back').onclick = closePicker; $('pick-go').onclick = () => pickOk();
 { let sx = null; $('pick').addEventListener('pointerdown', e => { if (e.target.closest('button')) return; sx = e.clientX; });
   $('pick').addEventListener('pointerup', e => { if (sx === null) return; const d = e.clientX - sx; sx = null; if (Math.abs(d) > 50) pickStep(d < 0 ? 1 : -1); }); }   // свайп — следующая локация
 function setRoadVis(v) { for (const g of road.chunks.values()) g.visible = v; traffic.group.visible = v; }
-function leaveWorld() { pickPropsClear(); dragClear(); closeWorldMap(); zone = null; setC('zn', 'on', false); $('score').parentElement.hidden = false; $('hud').classList.remove('track'); $('lap-hud').hidden = true; lap = null; if (!WM) return; if (WM.isCity) WM.leave(); WM = null; world.show(false); track?.show(false); setRoadVis(true); lastBiome = ''; }
+function leaveWorld() { pickPropsClear(); dragClear(); closeWorldMap(); zone = null; setC('zn', 'on', false); $('score').parentElement.hidden = false; $('hud').classList.remove('track'); $('lap-hud').hidden = true; lap = null; if (!WM) return; if (WM.isCity) WM.leave(); $('btn-edit').hidden = true; WM = null; world.show(false); track?.show(false); setRoadVis(true); lastBiome = ''; }
 // конструктор карты: своя сцена (пустой макет), меню прячется; открытый мир пока не открывается из меню
 let med = null, medNow = false;
 function getMed() { return med || (med = new MapEditor({ renderer, road, traffic, root: $('med'), onExit: closeMapEditor, onDrive: () => startCity(), toast: note })); }
 // поездка по городу из конструктора: светофоры, поток машин, свой старт
 let city = null, cityBusy = false;
+// правка города прямо во время поездки: конструктор открывается над машиной, «Ехать дальше» возвращает на то же место — всё новое уже стоит
+let resume = null;
+const goText = () => { const b = $('med').querySelector('[data-a="drive"]'); if (b) b.textContent = resume ? 'Ехать дальше' : 'Поездить'; };
+function editHere() {
+  if (!playing || !WM?.isCity || cityBusy || P.crashed) return;
+  const x = -P.u, z = P.s, sn = Math.sin(P.psi), cs = Math.cos(P.psi); resume = { x, z, y: P._y, tx: sn, tz: cs, run, at: runAt, t: performance.now() };
+  leaveWorld(); playing = false; paused = false; for (const k of ['pause', 'over', 'hud', 'touch']) $(k).hidden = true;
+  const m = getMed(); Object.assign(m.cam, { x: x + sn * 12, z: z + cs * 12, y: resume.y, dist: 95, yaw: P.psi + Math.PI, pitch: 0.72, p3: 0.72, top: false, k: 0 }); m.anim = null; Object.assign(m.vel, { x: 0, z: 0, yaw: 0 }); m.viewBtn();
+  openMapEditor(); m.scene.add(car); car.userData.body.rotation.set(0, 0, 0); goText(); note('Меняй что хочешь и жми «Ехать дальше»');
+}
 // тень машины считается по кузову и колёсам: салон, фары и мелочи внутри кузова на неё не влияют, а весят половину
 function slimShadow() { car.traverse(o => { if (o.isMesh && o.castShadow && /interior|light|badge|engine|seat|steer|dash|cabin|grill|caliper|brake|disc/i.test(o.name + ' ' + (o.material?.name || ''))) o.castShadow = false; }); }
+// на то же место; если там теперь вода или дом — на ближайшую дорогу
+function backTo(r) { const m = med, h = city.surf(r.x, r.z, r.y, {}), bad = !h.tu && (h.y < 0.2 || !h.road && m.blocked(r.x, r.z, 1.2)); city.put(P, bad ? city.nearestSample(r.x, r.z) : { ...r, y: h.y }); }
 async function startCity() {
   if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; }
   cityBusy = true; tuneSnap(); audio.init(); dragClear(); const fromEd = !!med?.on; $('fade').classList.add('on'); note(med ? 'Готовлю поездку…' : 'Строю твой город…');
   try {
     await new Promise(r => setTimeout(r, 90)); const m = getMed(); await m.ready; if (fromEd) { m.close(); scene.add(sky); } if (WM) leaveWorld();
     if (!m.traffic.lanes.length || m.graphDirty) { if (m.roads.dirty) m.update(0, t); m.graphDirty = false; m.traffic.graph(); }
-    if (!m.traffic.lanes.length) { $('menu').hidden = false; $('fade').classList.remove('on'); note('В городе пока нет дорог — нарисуй хотя бы одну'); return; }
+    if (!m.traffic.lanes.length) { resume = null; goText(); garage.scene.add(car); $('menu').hidden = false; $('fade').classList.remove('on'); note('В городе пока нет дорог — нарисуй хотя бы одну'); return; }
     for (let i = 0; i < 24 && m.kitsLeft(); i++) await new Promise(r => setTimeout(r, 250));   // докачиваются модели предметов
     if (!city) { city = new City(m, scene); city.camera = camera; } if (!m.traffic.on) m.traffic.set(true); city.enter(); traffic.reset(); WM = city; track?.show(false); zone = null; $('score').parentElement.hidden = true; setRoadVis(false);
     wreck = 0; slowT = 0; timeScale = 1; picking = false; $('pick').hidden = true;
-    Object.assign(P, newState(), { vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, sink: 0 }); WM.spawn(P);
+    Object.assign(P, newState(), { vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, sink: 0 }); WM.spawn(P); if (resume) backTo(resume);
     skids.reset(); smoke.reset(); resetOrbit(); placePlayer.g = placePlayer.r = undefined;
     run = { s0: P.s, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0, odo: 0 };
-    runAt = performance.now(); playing = true; paused = false; lastBiome = ''; scene.add(car);
+    runAt = performance.now(); if (resume) { run = resume.run; run.s0 += P.s - resume.z; runAt = resume.at + performance.now() - resume.t; }
+    const back = !!resume; resume = null; goText(); $('btn-edit').hidden = false;
+    playing = true; paused = false; if (!back) lastBiome = ''; scene.add(car);
     $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
     slimShadow(); camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); setTimeout(() => $('fade').classList.remove('on'), 250);
   } catch (e) { console.error('city', e); $('menu').hidden = false; $('fade').classList.remove('on'); note('Не получилось открыть город: ' + e.message); } finally { cityBusy = false; }
@@ -754,7 +768,7 @@ function openMapEditor() {
   med.scene.add(sky); if (envRT) med.scene.environment = envRT.texture;
   med.open();
 }
-function closeMapEditor() { if (!med) return; med.close(); scene.add(sky); $('menu').hidden = false; showroom.idle = 0; }
+function closeMapEditor() { if (!med) return; med.close(); resume = null; goText(); garage.scene.add(car); scene.add(sky); $('menu').hidden = false; showroom.idle = 0; }
 // открытый мир: строится один раз (несколько секунд), старт на пристани у озера
 function startWorld() {
   tuneSnap();
@@ -1972,7 +1986,7 @@ const SEAT = {
   e63: { side: 0.38, y: 1.1, z: -0.15 },
   m6: { side: 0.38, y: 1.07, z: -0.25 }, m5: { side: 0.38, y: 1.17, z: -0.25 }, x7: { side: 0.4, y: 1.4, z: -0.15 },
   vantage: { side: 0.36, y: 1.0, z: -0.45 }, cayenne: { side: 0.4, y: 1.3, z: -0.2 },
-  rr: { side: 0.4, y: 1.42, z: 0.0 }, dbx: { side: 0.4, y: 1.3, z: -0.2 }, urus: { side: 0.4, y: 1.25, z: -0.2 }, sterrato: { side: 0.36, y: 1.0, z: -0.3 }, m4csl: { side: 0.36, y: 1.08, z: -0.45 }, puro: { side: 0.4, y: 1.2, z: -0.3 },
+  rr: { side: 0.4, y: 1.41, z: -0.05 }, dbx: { side: 0.4, y: 1.3, z: -0.2 }, urus: { side: 0.4, y: 1.25, z: -0.2 }, sterrato: { side: 0.36, y: 1.0, z: -0.3 }, m4csl: { side: 0.36, y: 1.08, z: -0.45 }, puro: { side: 0.4, y: 1.2, z: -0.3 },
   // у S-Class Maybach, M5 CS и GLE салон в моделях не проработан — вида из салона нет
 };
 const camOK = i => !CAMS[i].seat || !!SEAT[save.car];
@@ -2000,6 +2014,7 @@ function flashLights() {
 }
 $('btn-flash').onclick = e => { e.stopPropagation(); flashLights(); };
 $('cam-t').textContent = CAMS[save.cam % CAMS.length].name; $('lights-t').textContent = LIGHTS[save.lights % LIGHTS.length];
+$('btn-edit').onclick = e => { e.stopPropagation(); editHere(); };
 $('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
 $('btn-bounce').onclick = toggleBounce; $('btn-bounce2').onclick = e => { e.stopPropagation(); toggleBounce(); };
 {
@@ -2337,6 +2352,7 @@ function placePlayer(dt) {
     w.spin.rotation.x += Math.sign(dA) * Math.min(Math.abs(dA), 0.32);
     if (w.front) w.m.rotation.y = P.steer;
   }
+  if (car.userData.steerWheel) { car.userData.steerWheel.rotation.z = -P.steer * 5; const on = !!CAMS[save.cam].inside; for (const o of car.userData.fine) o.visible = on; const g = car.userData.seatGlass; if (g) { g.opacity = on ? 0.1 : 0.55; g.envMapIntensity = on ? 0.35 : 1.6; } }   // руль крутится вместе с колёсами
   if (car.userData.blurMat) car.userData.blurMat.opacity = P.lock > 0.5 ? 0 : Math.min(0.92, Math.max(0, (Math.abs(P.vx) * (1 + P.spin * 0.8) - 7) / 14));
   // фонари: габариты всегда, стоп-сигнал ярко; ночью и в тоннеле фары светят
   const lit = Math.max(curL.night, lighting.tun || 0), braking = (P.brk > 0.1 && P.vx > 0.5) || input.hand;
@@ -2599,7 +2615,7 @@ function freeCar(id) {
 // по продольной линии, находим капот и основание лобового стекла (там профиль резко идёт вверх).
 function carCams(c) {
   c.updateMatrixWorld(true);
-  const meshes = []; c.traverseVisible(o => { if (o.isMesh && !o.isSprite && o.material && o.material.blending !== THREE.AdditiveBlending && !o.material.isShaderMaterial) meshes.push(o); });
+  const meshes = []; c.traverseVisible(o => { if (o.isMesh && !o.isSprite && !o.userData.cabin && o.material && o.material.blending !== THREE.AdditiveBlending && !o.material.isShaderMaterial) meshes.push(o); });
   const bb = new THREE.Box3(), box = new THREE.Box3(); for (const m of meshes) box.expandByObject(m, true);
   const zF = box.max.z, prof = [];
   for (let z = zF - 0.05; z > box.min.z * 0.2; z -= 0.05) prof.push({ z, y: -1 });   // в стороне от эмблемы и «гребня» капота (x = ±0.32)
@@ -2748,5 +2764,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { startCity, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })();
