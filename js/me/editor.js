@@ -8,7 +8,7 @@ import { Clock } from '../w/clock.js';
 import { EdTerrain, TEMPLATES } from './terrain.js';
 import { EdObjects, BLD, NAT, FOREST, dims, natKind } from './models.js';
 import { EdRoads, RT } from './roads.js';
-import { PROP, CATS, kitOf, kitReady, loadKit } from './props.js';
+import { PROP, CATS, kitOf, kitReady, loadKit, prefetchKits } from './props.js';
 import { signIcon } from './signs.js';
 import { BST, stepH } from './bridge.js';
 import { HM, NV, N2, clamp, lerp } from './common.js';
@@ -80,6 +80,7 @@ export class MapEditor {
   open() {
     this.on = true; this.root.hidden = false; this.resize(); this.applyCam();
     if (!this.thumbsDone) { this.thumbsDone = true; this.busy('Готовлю модели…'); requestAnimationFrame(() => requestAnimationFrame(() => { try { this.thumbs(); } finally { this.busy(null); } })); }
+    if (!this.preK) { this.preK = true; setTimeout(prefetchKits, 2500); }
     this.onResize = () => this.resize(); addEventListener('resize', this.onResize);
     this.onKey = e => this.key(e); addEventListener('keydown', this.onKey); this.keys = new Set(); this.onKeyU = e => this.keys.delete(e.key.toLowerCase()); addEventListener('keyup', this.onKeyU);
   }
@@ -472,14 +473,14 @@ export class MapEditor {
     const D = PROP[k]; if (!D.water && this.ter.h(p.x, p.z) < 0.1 && !(D.side && this.roads.near(p.x, p.z, 14))) { this.toast('Здесь вода'); return; }
     if (Math.abs(p.x) > HM - 4 || Math.abs(p.z) > HM - 4) return;
     this.push(); const sc = D.sc ? D.sc[2] * (D.rnd ? 0.8 + Math.random() * 0.4 : 1) : 1, o = { i: this.oid++, k, x: p.x, z: p.z, r: D.rnd ? Math.random() * 6.283 : this.cam.yaw, s: 0, w: D.w ? D.w[2] : 0, d: 0, f: 0, sc, v: D.rnd && D.v ? Math.random() * D.v | 0 : this.lastV[k] ?? D.d ?? 0 };
-    if (!kitReady(D)) this.needKit(kitOf(D));
+    if (!kitReady(D)) { o.wait = true; this.needKit(kitOf(D)); }
     if (D.bld) this.faceRoad(o); else this.standAt(o);
     this.objs.add(o); this.select({ obj: o.i }); this.changed();
   }
   // большие наборы моделей: качаются один раз, когда открыли палитру с ними или загрузили карту, где они стоят
   needKit(k) {
-    if (!k || this.kitW[k]) return; this.kitW[k] = true; this.toast('Гружу модели…');
-    loadKit(k).then(() => { for (const o of this.objs.list.values()) if (PROP[o.k] && kitOf(PROP[o.k]) === k) this.objs.place(o); this.objs.propsDirty = true; this.selDraw(); this.paintThumbs(); }, () => { this.kitW[k] = false; this.toast('Модели не загрузились — проверь интернет'); });
+    if (!k || this.kitW[k]) return; this.kitW[k] = true; delete (this.kitX ||= {})[k];
+    loadKit(k).then(() => { for (const o of this.objs.list.values()) if (PROP[o.k] && kitOf(PROP[o.k]) === k) { if (o.wait) { delete o.wait; if (PROP[o.k].bld) this.faceRoad(o); else this.standAt(o); } this.objs.place(o); } this.objs.propsDirty = true; this.selDraw(); this.paintThumbs(); }, () => { this.kitW[k] = false; this.kitX[k] = true; this.paintThumbs(true); this.toast('Модель не загрузилась. Проверь интернет и нажми на неё ещё раз'); });
   }
   // точка на полотне моста под пальцем (мост выше земли — луч до неё не доходит)
   deckHit(x, y) {
@@ -655,17 +656,18 @@ export class MapEditor {
       for (const m of objs) sc.add(m);
       const c = box.getCenter(V), s = box.getSize(V2), R = Math.max(s.x, s.y * 1.25, s.z) * 0.5;
       const d = R / Math.sin(THREE.MathUtils.degToRad(15)) * 1.05; cam.position.set(c.x + d * 0.62, c.y + d * 0.42, c.z + d * 0.66); cam.lookAt(c.x, c.y - s.y * 0.04, c.z); cam.near = d * 0.05; cam.far = d * 4; cam.updateProjectionMatrix();
-      rd.setRenderTarget(null); rd.setViewport(0, 0, W, H); rd.setScissor(0, 0, W, H); rd.setScissorTest(true); rd.setClearColor(0x232a33, 1); rd.clear(); rd.render(sc, cam);
+      rd.setRenderTarget(null); rd.setViewport(0, 0, W, H); rd.setScissor(0, 0, W, H); rd.setScissorTest(true); rd.setClearColor(0x232a33, 1); const at = new Map(); for (const o of objs) if (o.material.alphaTest > 0) { at.set(o.material, o.material.alphaTest); o.material.alphaTest = 0.12; }   // в мелкой картинке хвоя и листья не пропадают
+      rd.clear(); rd.render(sc, cam); for (const [m, v] of at) m.alphaTest = v;
       const c2 = document.createElement('canvas'); c2.width = W; c2.height = H; c2.getContext('2d').drawImage(cv, 0, cv.height - H * pr, W * pr, H * pr, 0, 0, W, H); out[key] = c2;
       for (const m of objs) sc.remove(m);
     };
     try {
-      if (only) for (const k of only) { const D = PROP[k], K = this.objs.props.get({ k, v: D.d ?? 0, w: D.w ? D.w[2] : 0 }); if (K) shoot(k, K.parts.map(([g, m]) => { const q = new THREE.Mesh(g, m); q.frustumCulled = false; return q; }), K.box.clone()); }
+      if (only) for (const k of only) try { const D = PROP[k], K = this.objs.props.get({ k, v: D.d ?? 0, w: D.w ? D.w[2] : 0 }); if (K) shoot(k, K.parts.map(([g, m]) => { const q = new THREE.Mesh(g, m); q.frustumCulled = false; return q; }), K.box.clone()); } catch (e) { console.warn('thumbs', k, e); }
       if (!only) for (const k of Object.keys(BLD)) { const B = BLD[k], o = { k, x: 0, z: 0, y: 0, r: 0, s: 7, w: B.w ? B.w[2] : 0, d: B.d ? B.d[2] : 0, f: B.f ? Math.min(B.f[2], 8) : 0, fd: 0.5 }; const saveFlat = this.ter;
         if (B.terrain) { this.ter = { h: () => 0 }; }
         const G = this.objs.geom(o); this.ter = saveFlat; shoot(k, G.parts.map(p => new THREE.Mesh(p.geo, p.mat)), G.box.clone()); if (B.terrain) { this.objs.cache.delete(G.key); for (const p of G.parts) p.geo.dispose(); } }
       const TK = this.objs.trees.K;
-      if (!only) for (const [k, N] of Object.entries(NAT)) { const kind = TK[N.kinds[0]]; if (!kind) continue; const s = kind.rk ? N.sc[2] / kind.rk.size.y : N.sc[2], ms = [];
+      if (!only) for (const [k, N] of Object.entries(NAT)) { const kind = TK[N.kinds[k === 'pine' ? 1 : 0]]; if (!kind) continue; const s = kind.rk ? N.sc[2] / kind.rk.size.y : N.sc[2], ms = [];
         for (const [g, m] of kind.tiers[0][0]) { const me = new THREE.Mesh(g, m); me.scale.set(kind.cyp ? s * 0.9 : s, s, kind.cyp ? s * 0.9 : s); ms.push(me); }
         const box = kind.box.clone(); box.min.multiplyScalar(s); box.max.multiplyScalar(s); shoot(k, ms, box); }
     } catch (e) { console.warn('thumbs', e); }
@@ -673,11 +675,11 @@ export class MapEditor {
     this.paintThumbs();
   }
   // картинки предметов рисуются по мере надобности: знаки — сразу с холста, модели — по две за кадр
-  paintThumbs() {
+  paintThumbs(fail) {
     if (!this.th) return; this.thQ.length = 0;
     for (const c of this.root.querySelectorAll('canvas[data-th]')) { const k = c.dataset.th, D = PROP[k]; let t = this.th[k];
       if (!t && D?.sign) { t = this.th[k] = document.createElement('canvas'); t.width = 112; t.height = 84; signIcon(k, t.getContext('2d'), 112, 84); }
-      if (t) c.getContext('2d').drawImage(t, 0, 0); else if (D && !this.thBad?.has(k)) { if (kitReady(D)) this.thQ.push(k); else this.needKit(kitOf(D)); } }
+      if (t) c.getContext('2d').drawImage(t, 0, 0); else if (D && !this.thBad?.has(k)) { if (kitReady(D)) this.thQ.push(k); else { const q = kitOf(D); if (!fail) this.needKit(q); const g = c.getContext('2d'); g.clearRect(0, 0, 112, 84); g.textAlign = 'center'; g.fillStyle = '#9fb0bf'; g.font = '600 13px sans-serif'; g.fillText(this.kitX?.[q] ? '↻ ещё раз' : 'загрузка…', 56, 46); } } }
   }
   thumbStep() { const L = this.thQ.splice(0, 2), rest = this.thQ.slice(); this.thumbs(L); for (const k of L) if (!this.th[k]) (this.thBad || (this.thBad = new Set())).add(k); this.thQ = rest; }
 

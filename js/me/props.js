@@ -3,7 +3,7 @@
 // рисуется. Наборы моделей wkit и trackkit крупные — качаются, когда понадобились.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MODELS, loadModels, buildNPC } from '../cars.js';
+import { MODELS, loadModels, prefetchModel, buildNPC } from '../cars.js';
 import { TEX, PHOTO } from '../textures.js';
 import { SIGNS, signParts } from './signs.js';
 import { clamp } from './common.js';
@@ -83,12 +83,19 @@ export const PROP = {
 };
 { const s = {}; for (const [k, d] of Object.entries(SIGNS)) s[k] = { n: d.name, c: 'sign', sign: true, side: 'sign', v: d.v, d: d.d, vals: d.vals }; Object.assign(PROP, s); }
 for (const P of Object.values(PROP)) if (Array.isArray(P.src)) P.v = P.src.length;
-const LATE = { wkit: 'models/wkit.glb', trackkit: 'models/trackkit.glb' };
+const LATE = { trackkit: 'models/trackkit.glb' };
+// модели 'wkit:имя' лежат маленькими файлами — по одному на предмет (models/w_<первое имя>.glb): грузится только то, что нужно
+for (const P of Object.values(PROP)) if (P.src) { const L = [].concat(P.src); if (!L[0].startsWith('wkit:')) continue; const k = 'w_' + L[0].slice(5), S = L.map(q => q.replace('wkit', k)); LATE[k] = 'models/' + k + '.glb'; P.src = Array.isArray(P.src) ? S : S[0]; }
 export const srcOf = (P, v = 0) => Array.isArray(P.src) ? P.src[v % P.src.length] : P.src;
 export const kitOf = P => { const s = P.src && srcOf(P).split(':')[0]; return LATE[s] ? s : null; };
 export const kitReady = P => { const k = kitOf(P); return !k || MODELS.has(k); };
 const busy = {};
-export function loadKit(k) { return busy[k] || (busy[k] = MODELS.has(k) ? Promise.resolve() : loadModels([[k, LATE[k]]]).then(() => { if (!MODELS.has(k)) { busy[k] = null; throw new Error('не загрузилось'); } })); }
+// сорвалось — ещё две попытки с паузой
+export function loadKit(k) {
+  return busy[k] || (busy[k] = (async () => { for (let i = 0; !MODELS.has(k); i++) { if (i) await new Promise(r => setTimeout(r, i * 1500)); await loadModels([[k, LATE[k]]]); if (!MODELS.has(k) && i >= 2) { busy[k] = null; throw new Error('не загрузилось'); } } })());
+}
+// заранее, по одному, скачать всё, что ещё не открывали
+export async function prefetchKits() { for (const k in LATE) if (!MODELS.has(k) && !busy[k]) try { await prefetchModel(k, LATE[k]); } catch {} }
 
 // ---------- готовые модели → [[геометрия, материал], …] в метрах, основание в нуле, середина в начале координат ----------
 const GF = ['getX', 'getY', 'getZ', 'getW'];
@@ -109,7 +116,7 @@ function model(road, src, rot) {
   else if (kit === 'prop') parts = road.propKit()?.[name]?.parts.map(([g, m]) => [g.clone(), m]);
   else if (kit === 'bld') { const K = road.bldKit()?.[name]; parts = K && (K.lo || K.hi).map(([g, m]) => [g.clone(), m]); }
   else { const n = MODELS.get(kit)?.getObjectByName(name); if (!n) return null; parts = flatten(n);
-    for (const [, m] of parts) if (!m.userData.wk) { m.userData.wk = 1; m.envMapIntensity = 0.55; if (!m.map && m.color.r > 0.75 && m.color.g > 0.75 && m.color.b > 0.75) m.color.multiplyScalar(0.68);   // белые крыши не слепят
+    for (const [, m] of parts) if (!m.userData.wk) { m.userData.wk = 1; m.envMapIntensity = 0.55; if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = 0.35; } if (!m.map && m.color.r > 0.75 && m.color.g > 0.75 && m.color.b > 0.75) m.color.multiplyScalar(0.68);   // белые крыши не слепят
       if (m.map) m.map.anisotropy = 8; if (m.alphaTest > 0 || (m.transparent && !/glass/i.test(m.name))) { m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide; } } }
   if (!parts || !parts.length) return null;
   if (rot) for (const [g] of parts) g.rotateY(rot);
