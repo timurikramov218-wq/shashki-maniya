@@ -723,7 +723,7 @@ export class MapEditor {
     return { v: 1, app: 'shashki-mania-map', name: this.name, saved: new Date().toISOString(), map: { size: 2048, grid: 4, n: NV, water: 0, heightUnit: 0.1, h: 'deflate-raw int16, row deltas', p: 'deflate-raw uint8 x4: rock, grassrock, dry, sand' },
       legend: { objs: '[id, kind, x, z, rotY, seed, w, d, floors, scale, variant, text?]; fields (kinds a_*): w, d — full size in units of 4 m', nodes: '[id, x, z, trafficLight]', edges: '[id, nodeA, nodeB, type, lamps, tunnel?, bridgeStyle? (1 beam, 2 arch, 3 suspension, 4 cable-stayed, 5 truss, 6 stone viaduct), bridgeHeight?]', kinds: Object.fromEntries([...Object.entries(BLD).map(([k, b]) => [k, b.name]), ...Object.entries(NAT).map(([k, b]) => [k, b.name]), ...Object.entries(PROP).map(([k, b]) => [k, b.n]), ...Object.entries(RT).map(([k, b]) => [k, b.name])]) },
       stats: this.stats(), cam: [Math.round(this.cam.x), Math.round(this.cam.z), Math.round(this.cam.dist), +this.cam.yaw.toFixed(2), +this.cam.pitch.toFixed(2), this.cam.top ? 1 : 0, +this.cam.p3.toFixed(2)],
-      lights: 1, ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
+      lights: 1, oaks: 1, ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
   }
   async apply(d) {
     if (!d || d.app !== 'shashki-mania-map') throw new Error('не тот файл');
@@ -740,6 +740,19 @@ export class MapEditor {
     for (const o of this.objs.list.values()) this.objs.place(o); this.objs.touchAll();
     this.name = d.name || this.name; if (d.cam) { const c = this.cam; [c.x, c.z, c.dist, c.yaw, c.pitch] = d.cam; c.top = !!d.cam[5]; c.k = c.top ? 1 : 0; c.p3 = d.cam[6] ?? 0.78; if (c.top) c.pitch = TOP; c.y = Math.max(0, T.h(c.x, c.z)); this.anim = null; this.viewBtn(); }
     this.undoS.length = 0; this.redoS.length = 0; this.select(null); this.marksUpd(); this.changed(); this.saved = true; this.dirtyT = 0;
+    this.oakN = d.oaks ? 0 : this.medianOaks();
+  }
+  // дубы на газоне посреди проспектов — один раз для карты; где уже растут деревья или кусты, места остаются как есть (можно отменить кнопкой «назад»)
+  medianOaks() {
+    const near = new Map(), key = (x, z) => Math.round(x / 8) + ':' + Math.round(z / 8), put = (x, z, r) => { const k = key(x, z); let L = near.get(k); if (!L) near.set(k, L = []); L.push([x, z, r]); }, busy = (x, z) => { for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const [p, q, r] of near.get(key(x + a * 8, z + b * 8)) || []) if ((p - x) ** 2 + (q - z) ** 2 < r * r) return true; return false; };
+    for (const o of this.objs.list.values()) if (NAT[o.k]) put(o.x, o.z, 7); else if (PROP[o.k] && !PROP[o.k].field) put(o.x, o.z, 3);
+    const add = [], CH = this.roads.CH, N = NAT.oak; let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    for (const c of CH) { const R = RT[c.t], p = c.p; if (!R.city || !(R.med > 0) || p.length < 2) continue; const len = p[p.length - 1].s, a = this.roads.isJ(c.na) ? 13 : 5, b = len - (this.roads.isJ(c.nb) ? 13 : 5); if (b < a) continue; const n = Math.max(1, Math.round((b - a) / 12)); let i = 0;
+      for (let k = 0; k <= n; k++) { const s = a + (b - a) * k / n; while (i + 2 < p.length && p[i + 1].s < s) i++; const A = p[i], B = p[i + 1]; if (A.tu || B.tu || A.br || B.br) continue; const f = clamp((s - A.s) / (B.s - A.s || 1), 0, 1), x = lerp(A.x, B.x, f), z = lerp(A.z, B.z, f), y = lerp(A.y, B.y, f);
+        if (busy(x, z) || CH.some(q => q !== c && q.p.some(t => Math.abs(t.y - y) > 2.5 && (t.x - x) ** 2 + (t.z - z) ** 2 < 260))) continue;   // под мостом и на мосту не сажаем
+        add.push([x, z]); put(x, z, 7); } }
+    if (!add.length) return 0; this.push(); for (const [x, z] of add) this.objs.add({ i: this.oid++, k: 'oak', x, z, r: rnd() * 6.283, s: 0, w: 0, d: 0, f: 0, sc: 0.92 + rnd() * 0.14, v: rnd() < 0.5 ? 0 : 1 });
+    this.changed(); return add.length;
   }
   // автосохранение: в хранилище браузера (последняя карта и прошлые версии) и, если влезает, ещё и в localStorage
   async saveLocal(keep) {
@@ -758,7 +771,8 @@ export class MapEditor {
     for (const get of [() => this.vault.fromCloud(), bundled]) try { const q = await get(); if (q) { await this.apply(JSON.parse(q)); this.lit(); return; } } catch (e) { console.warn('load', e); }
     this.changed(); this.saved = true; this.dirtyT = 0;
   }
-  lit() { if (this.litN) { this.toast('Светофоры добавлены на перекрёстки: ' + this.litN); this.litN = 0; this.saveLocal(); } }
+  lit() { if (this.oakN) { this.toast('Дубы между дорог посажены: ' + this.oakN); this.oakN = 0; this.saveLocal(); }
+    if (this.litN) { this.toast('Светофоры добавлены на перекрёстки: ' + this.litN); this.litN = 0; this.saveLocal(); } }
   async newMap(kind, quiet) {
     if (!quiet) { this.push(); await this.saveLocal(true); }   // старая карта остаётся в «Сохранённых версиях»
     this.objs.clear(); this.roads.clear(); this.roads.corr = new Map(); this.ter.corr = []; this.ter.template(kind); this.ter.rebuildAll(); this.roads.dirty = true;
