@@ -10,6 +10,7 @@ import { fogHook } from '../sky.js';
 import { LAMP } from '../road.js';
 import { bufGeo } from './models.js';
 import { TUN, Tunnels, dive, classify } from './tunnel.js';
+import { buildBridge, rise, BGAP } from './bridge.js';
 import { clamp, lerp, sst } from './common.js';
 
 export const RT = {
@@ -49,7 +50,7 @@ class GB {
   }
 }
 // лента вдоль пути: рельсы (u0, y0) и (u1, y1) — смещение вбок и вверх; нормаль — (рельс1 − рельс0) × направление
-function rib(B, path, u0, y0, u1, y1, o = {}) {
+export function rib(B, path, u0, y0, u1, y1, o = {}) {
   const us = o.us || 4, c = o.c || WHITE, k0 = o.k0 || 0, k1 = o.k1 ?? path.length - 1;
   let flip = null;
   for (let k = k0; k <= k1; k++) {
@@ -69,10 +70,10 @@ function rib(B, path, u0, y0, u1, y1, o = {}) {
   }
 }
 // точка пути на расстоянии s от начала
-function at(path, s) {
+export function at(path, s) {
   let k = 0; while (k < path.length - 2 && path[k + 1].s < s) k++;
   const a = path[k], b = path[k + 1] || a, f = b.s > a.s ? clamp((s - a.s) / (b.s - a.s), 0, 1) : 0;
-  return { x: lerp(a.x, b.x, f), z: lerp(a.z, b.z, f), y: lerp(a.y, b.y, f), dx: a.dx + (b.dx - a.dx) * f, dz: a.dz + (b.dz - a.dz) * f, dy: a.dy || 0, s, lm: a.lm };
+  return { x: lerp(a.x, b.x, f), z: lerp(a.z, b.z, f), y: lerp(a.y, b.y, f), dx: a.dx + (b.dx - a.dx) * f, dz: a.dz + (b.dz - a.dz) * f, dy: a.dy || 0, s, lm: a.lm, br: a.br };
 }
 // отрезок пути [s0, s1] со всеми точками внутри (штрихи и полосы повторяют изгибы и перегибы дороги)
 const piece = (path, s0, s1) => { const out = [at(path, s0)]; for (const p of path) if (p.s > s0 + 0.05 && p.s < s1 - 0.05) out.push(p); out.push(at(path, s1));
@@ -84,7 +85,7 @@ function segX(A, B, P, Q) {
   return { s, u, x: A.x + rx * s, z: A.z + rz * s };
 }
 // ящик: центр, ось a (горизонтальная, единичная), полуразмеры вдоль a, вверх, вдоль b = a × вверх
-function box(B, cx, cy, cz, ax, az, ha, hh, hb, c) {
+export function box(B, cx, cy, cz, ax, az, ha, hh, hb, c) {
   const bx = -az, bz = ax, P = (sa, sy, sb) => [cx + ax * ha * sa + bx * hb * sb, cy + hh * sy, cz + az * ha * sa + bz * hb * sb];
   const uv = [0, 0, 1, 0, 1, 1, 0, 1];
   B.q(P(-1, 1, -1), P(1, 1, -1), P(1, 1, 1), P(-1, 1, 1), [0, 1, 0], uv, c);
@@ -105,6 +106,15 @@ function asphaltTex(an) {
     gr.addColorStop(0, a + (0.05 + rnd() * 0.07) + ')'); gr.addColorStop(1, a + '0)'); g.fillStyle = gr; for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) g.fillRect(x - r + ox, y - r + oy, r * 2, r * 2); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = an;
   return t;
+}
+// кладка из тёсаных блоков (каменный мост): 5 м на плитку, 10 рядов
+function stoneTex(an) {
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'); let sd = 4211; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  g.fillStyle = '#8d8271'; g.fillRect(0, 0, S, S); const H = S / 10;
+  for (let r = 0; r < 10; r++) { const n = 5, w = S / n, o = r & 1 ? w / 2 : 0; for (let i = 0; i <= n; i++) { const v = 0.86 + ((i % n) * 7 + r * 13) % 11 / 11 * 0.2, x = i * w - o + 2, y = r * H + 2; g.fillStyle = `rgb(${190 * v | 0},${177 * v | 0},${152 * v | 0})`; g.fillRect(x, y, w - 4, H - 4);
+    g.fillStyle = 'rgba(255,248,230,0.22)'; g.fillRect(x, y, w - 4, 3); g.fillStyle = 'rgba(50,40,28,0.22)'; g.fillRect(x, y + H - 8, w - 4, 4); } }
+  for (let k = 0; k < 5000; k++) { g.fillStyle = rnd() < 0.5 ? 'rgba(60,50,38,0.12)' : 'rgba(255,250,236,0.12)'; g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 4, 1 + rnd() * 3); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = an; return t;
 }
 function roadMat(map, key) {
   const m = new THREE.MeshStandardMaterial({ map, roughness: 0.9, normalMap: TEX.noiseN, normalScale: new THREE.Vector2(0.3, 0.3) });
@@ -131,6 +141,9 @@ function roadMat(map, key) {
   return m;
 }
 
+// флаги участка: { tun } — туннель, { bs, bh } — мост: вид и высота (true — просто туннель)
+const XF = v => v && typeof v === 'object' ? v : { tun: !!v };
+
 export class EdRoads {
   constructor(ed) {
     this.ed = ed; this.nodes = new Map(); this.edges = new Map(); this.nid = 1; this.eid = 1;
@@ -145,9 +158,11 @@ export class EdRoads {
       gravel: new THREE.MeshStandardMaterial({ map: ph('rocks') || ph('dryground'), normalMap: pn('rocks') || pn('dryground'), color: 0xc9c0b0, roughness: 0.96 }),
       conc: new THREE.MeshStandardMaterial({ map: ph('concrete'), normalMap: pn('concrete'), color: 0xe8e4dc, roughness: 0.9 }),
       pole: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.6 }),
+      steel: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 }),
+      stone: new THREE.MeshStandardMaterial({ map: stoneTex(an), normalMap: pn('concrete'), color: 0xffffff, roughness: 0.94 }),
       lens: this.lensMat(),
     };
-    for (const m of [this.M.grass, this.M.gravel, this.M.conc, this.M.dirt]) for (const t of [m.map, m.normalMap]) if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
+    for (const m of [this.M.grass, this.M.gravel, this.M.conc, this.M.dirt, this.M.stone]) for (const t of [m.map, m.normalMap]) if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
     this.bm = ed.objs.M; this.W = ed.objs.W; this.CH = []; this.tun = new Tunnels(ed, this.M.conc); this.group.add(this.tun.group);
   }
   lensMat() {
@@ -166,7 +181,7 @@ export class EdRoads {
   addEdge(a, b, t, lamps, id, tun) {
     if (a === b) return null;
     for (const e of this.edges.values()) if ((e.a === a && e.b === b) || (e.a === b && e.b === a)) return null;
-    const e = { id: id ?? this.eid++, a, b, t, lamps: lamps ?? RT[t].lamps, tun: !!tun }; this.eid = Math.max(this.eid, e.id + 1); this.edges.set(e.id, e); this.dirty = true; return e;
+    const e = { id: id ?? this.eid++, a, b, t, lamps: lamps ?? RT[t].lamps, tun: !!XF(tun).tun, bs: XF(tun).bs || 0, bh: XF(tun).bh || 7 }; this.eid = Math.max(this.eid, e.id + 1); this.edges.set(e.id, e); this.dirty = true; return e;
   }
   deg(id) { let k = 0; for (const e of this.edges.values()) if (e.a === id || e.b === id) k++; return k; }
   nearestNode(x, z, r, skip) { let best = null, bd = r; for (const n of this.nodes.values()) { if (n.id === skip) continue; const d = Math.hypot(n.x - x, n.z - z); if (d < bd) { bd = d; best = n; } } return best; }
@@ -176,7 +191,7 @@ export class EdRoads {
       if (d < bd) { bd = d; best = { e, t, x: px, z: pz, d, len: Math.sqrt(l2) }; } }
     return best;
   }
-  splitEdge(e, x, z) { const n = this.addNode(x, z); this.edges.delete(e.id); this.addEdge(e.a, n.id, e.t, e.lamps, undefined, e.tun); this.addEdge(n.id, e.b, e.t, e.lamps, undefined, e.tun); return n; }
+  splitEdge(e, x, z) { const n = this.addNode(x, z); this.edges.delete(e.id); this.addEdge(e.a, n.id, e.t, e.lamps, undefined, e); this.addEdge(n.id, e.b, e.t, e.lamps, undefined, e); return n; }
   // точка привязки: узел рядом, точка на дороге (дорога разрезается), иначе новый узел
   snap(x, z, r, make = true) {
     const n = this.nearestNode(x, z, r); if (n) return n;
@@ -185,11 +200,12 @@ export class EdRoads {
     return make ? this.addNode(x, z) : null;
   }
   // соединить узлы a и b; пересечённые дороги разрезаются — на пересечениях перекрёстки
-  // (туннель проходит под другими дорогами без перекрёстка)
+  // (туннель проходит под другими дорогами, мост — над ними, без перекрёстка)
   link(a, b, t, tun) {
+    const over = XF(tun).tun || XF(tun).bs;
     const A = this.nodes.get(a), B = this.nodes.get(b), len = Math.hypot(B.x - A.x, B.z - A.z), hits = [], out = [];
     if (len < 2) return out;
-    for (const e of this.edges.values()) { if (tun || e.tun || e.a === a || e.b === a || e.a === b || e.b === b) continue; const h = segX(A, B, this.nodes.get(e.a), this.nodes.get(e.b)); if (h) hits.push({ e, ...h }); }
+    for (const e of this.edges.values()) { if (over || e.tun || e.bs || e.a === a || e.b === a || e.a === b || e.b === b) continue; const h = segX(A, B, this.nodes.get(e.a), this.nodes.get(e.b)); if (h) hits.push({ e, ...h }); }
     hits.sort((p, q) => p.s - q.s);
     const chain = [a];
     for (const h of hits) {
@@ -205,13 +221,13 @@ export class EdRoads {
   // линия пальцем → дорога: сглаживаем дрожание, оставляем только нужные точки; к старым дорогам прилипают концы
   // (и середина, если линия идёт прямо по дороге), друг к другу точки линии не прилипают
   addRoad(pts, t, r, tun) {
-    const R = RT[t], old = new Set(this.nodes.keys()); let len = 0;
+    const R = RT[t], over = XF(tun).tun || XF(tun).bs, old = new Set(this.nodes.keys()); let len = 0;
     for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-    const L = tidy(pts, clamp(R.hwO * 0.3, 1.5, 4), clamp(R.bend * 0.9, 16, 70)), ids = [], near = tun ? 0 : Math.min(r, R.hwC + 3);
+    const L = tidy(pts, clamp(R.hwO * 0.3, 1.5, 4), clamp(R.bend * 0.9, 16, 70)), ids = [], near = over ? 0 : Math.min(r, R.hwC + 3);
     L.forEach(([x, z], i) => {
       const end = i === 0 || i === L.length - 1, d = end ? r : near; let n = null, bd = d;
       for (const m of this.nodes.values()) { if (!old.has(m.id) && !(i === L.length - 1 && L.length > 3 && m.id === ids[0] && len > r * 3)) continue; const q = Math.hypot(m.x - x, m.z - z); if (q < bd) { bd = q; n = m; } }
-      if (!n && (end || !tun)) { const q = this.nearestEdge(x, z, end ? r * 0.5 : 0);
+      if (!n && (end || !over)) { const q = this.nearestEdge(x, z, end ? r * 0.5 : 0);
         if (q) { const A = this.nodes.get(q.e.a), B = this.nodes.get(q.e.b); n = q.t * q.len < 5 ? A : (1 - q.t) * q.len < 5 ? B : this.splitEdge(q.e, q.x, q.z); old.add(n.id); } }
       if (!n) n = this.addNode(x, z);
       if (ids[ids.length - 1] !== n.id) ids.push(n.id);
@@ -229,8 +245,8 @@ export class EdRoads {
     this.nodes.delete(id); this.prune();
   }
   clear() { this.nodes.clear(); this.edges.clear(); this.dirty = true; }
-  pack() { return { nodes: [...this.nodes.values()].map(n => [n.id, Math.round(n.x * 10) / 10, Math.round(n.z * 10) / 10, n.tl ? 1 : 0]), edges: [...this.edges.values()].map(e => [e.id, e.a, e.b, e.t, e.lamps ? 1 : 0, ...(e.tun ? [1] : [])]) }; }
-  unpack(d) { this.clear(); for (const [id, x, z, tl] of d.nodes || []) this.addNode(x, z, id).tl = !!tl; for (const [id, a, b, t, l, tn] of d.edges || []) if (this.nodes.has(a) && this.nodes.has(b) && RT[t]) this.addEdge(a, b, t, !!l, id, !!tn); this.prune(); }
+  pack() { return { nodes: [...this.nodes.values()].map(n => [n.id, Math.round(n.x * 10) / 10, Math.round(n.z * 10) / 10, n.tl ? 1 : 0]), edges: [...this.edges.values()].map(e => [e.id, e.a, e.b, e.t, e.lamps ? 1 : 0, ...(e.bs ? [0, e.bs, e.bh] : e.tun ? [1] : [])]) }; }
+  unpack(d) { this.clear(); for (const [id, x, z, tl] of d.nodes || []) this.addNode(x, z, id).tl = !!tl; for (const [id, a, b, t, l, tn, bs, bh] of d.edges || []) if (this.nodes.has(a) && this.nodes.has(b) && RT[t]) this.addEdge(a, b, t, !!l, id, { tun: !!tn, bs: bs || 0, bh }); this.prune(); }
 
   // ---------- пересборка ----------
   // возвращает прямоугольник рельефа, который поменялся (или null)
@@ -254,9 +270,9 @@ export class EdRoads {
       }
       if (n.kind === 'junc' || n.kind === 'end') this.junction(n);
     }
-    const chains = this.CH = this.chains(); for (const c of chains) this.profile(c);
+    const chains = this.CH = this.chains(); chains.forEach(c => { c.done = false; }); for (const c of [...chains].sort((p, q) => p.edges.some(e => e.bs) - q.edges.some(e => e.bs))) { this.profile(c); c.done = true; }   // мосты — последними: они знают высоту дорог под собой
     // геометрия
-    const G = { asph: new GB(4), dirt: new GB(), mark: new GB(), pave: new GB(), trim: new GB(), grass: new GB(), gravel: new GB(), conc: new GB(), pole: new GB(), lens: new GB(2) };
+    const G = { asph: new GB(4), dirt: new GB(), mark: new GB(), pave: new GB(), trim: new GB(), grass: new GB(), gravel: new GB(), conc: new GB(), pole: new GB(), steel: new GB(), stone: new GB(), lens: new GB(2) };
     const corr = new Map(), lamps = [];
     for (const c of chains) { const cr = []; this.strip(G, c.p, RT[c.t], { lamps, ja: this.isJ(c.na), jb: this.isJ(c.nb), corr: cr });
       for (let i = 0; i < cr.length; i += 16) corr.set('c' + c.id + ':' + i, cr.slice(i, i + 16)); }
@@ -271,7 +287,7 @@ export class EdRoads {
     this.meshes = [];
     const add = (g, mat, shadow = true) => { if (!g) return; const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = shadow; this.group.add(m); this.meshes.push(m); };
     add(G.asph.geo('aLamp'), this.M.asph, false); add(G.dirt.geo(), this.M.dirt, false); add(G.mark.geo(), this.M.mark, false); add(G.pave.geo(), this.bm.pave); add(G.trim.geo(), this.bm.trim);
-    add(G.grass.geo(), this.M.grass); add(G.gravel.geo(), this.M.gravel, false); add(G.conc.geo(), this.M.conc); add(G.pole.geo(), this.M.pole); add(G.lens.geo('aSig'), this.M.lens, false);
+    add(G.grass.geo(), this.M.grass); add(G.gravel.geo(), this.M.gravel, false); add(G.conc.geo(), this.M.conc); add(G.pole.geo(), this.M.pole); add(G.steel.geo(), this.M.steel); add(G.stone.geo(), this.M.stone); add(G.lens.geo('aSig'), this.M.lens, false);
     for (const [g, m, sh] of parts) add(g, m, sh);
     // рельеф: что поменялось в полосах
     return this.corridors(corr);
@@ -308,13 +324,13 @@ export class EdRoads {
       if (seen.has(e0.id)) continue;
       let e = e0, na = e0.a; while (thru(na)) { const q = next(e, na); if (q === e0) break; e = q; na = other(e, na); }   // начало цепочки (или кольцо)
       const c = { id: e.id, t: e.t, na, edges: [], p: [] }, P = c.p; let id = na;
-      const put = (x, z, dx, dz, lm, tn) => { const l = P[P.length - 1]; if (l && Math.hypot(l.x - x, l.z - z) < 0.05) { const m = Math.hypot(l.dx + dx, l.dz + dz) || 1; l.dx = (l.dx + dx) / m; l.dz = (l.dz + dz) / m; return; } P.push({ x, z, dx, dz, lm, tn, tu: 0, y: 0, br: 0, s: l ? l.s + Math.hypot(l.x - x, l.z - z) : 0 }); };
+      const put = (x, z, dx, dz, lm, e) => { const l = P[P.length - 1]; if (l && Math.hypot(l.x - x, l.z - z) < 0.05) { const m = Math.hypot(l.dx + dx, l.dz + dz) || 1; l.dx = (l.dx + dx) / m; l.dz = (l.dz + dz) / m; return; } P.push({ x, z, dx, dz, lm, tn: e.tun, bs: e.tun ? 0 : e.bs, bh: e.bh, tu: 0, y: 0, br: 0, s: l ? l.s + Math.hypot(l.x - x, l.z - z) : 0 }); };
       for (;;) {
         seen.add(e.id); c.edges.push(e);
         const f = e.a === id, A = this.nodes.get(id), sg = f ? 1 : -1, s0 = f ? e.ta : e.tb, s1 = e.len - (f ? e.tb : e.ta), m = Math.max(1, Math.ceil((s1 - s0) / 3));
-        for (let i = 0; i <= m; i++) { const s = s0 + (s1 - s0) * i / m; put(A.x + e.dx * sg * s, A.z + e.dz * sg * s, e.dx * sg, e.dz * sg, e.lamps, e.tun); }
+        for (let i = 0; i <= m; i++) { const s = s0 + (s1 - s0) * i / m; put(A.x + e.dx * sg * s, A.z + e.dz * sg * s, e.dx * sg, e.dz * sg, e.lamps, e); }
         id = other(e, id); if (!thru(id)) break;
-        const q = next(e, id), n = this.nodes.get(id); if (n.kind === 'bend') for (const a of this.arc(n, e)) put(a.x, a.z, a.dx, a.dz, e.lamps, e.tun); n.at = P.length - 1; n.ch = c;
+        const q = next(e, id), n = this.nodes.get(id); if (n.kind === 'bend') for (const a of this.arc(n, e)) put(a.x, a.z, a.dx, a.dz, e.lamps, e); n.at = P.length - 1; n.ch = c;
         if (seen.has(q.id)) { c.loop = q === c.edges[0]; break; } e = q;
       }
       c.nb = id; out.push(c);
@@ -330,22 +346,29 @@ export class EdRoads {
     // туннель: самая низкая и самая высокая земля поперёк дороги
     const U = TUN(RT[c.t]), tn = P.map(p => p.tn), hasT = tn.some(v => v), gm = g.slice(), gx = g.slice();
     if (hasT) P.forEach((p, i) => { if (tn[i]) for (const u of [-1, -0.5, 0.5, 1]) { const v = T.hr(p.x - p.dz * u * (U.hi + 0.6), p.z + p.dx * u * (U.hi + 0.6)); gm[i] = Math.min(gm[i], v); gx[i] = Math.max(gx[i], v); } });
-    const dW = new Array(n); let lw = -1e6; for (let i = 0; i < n; i++) { if (g[i] < 0.4 && !tn[i]) lw = P[i].s; dW[i] = P[i].s - lw; }
-    lw = 1e6; for (let i = n - 1; i >= 0; i--) { if (g[i] < 0.4 && !tn[i]) lw = P[i].s; dW[i] = Math.min(dW[i], lw - P[i].s); }
+    // мост: какие дороги проходят внизу и на какой высоте
+    const hasB = P.some(p => p.bs), need = new Float32Array(n).fill(-1e9);
+    if (hasB) for (const d of this.CH) { if (!d.done || d === c) continue; const Rd = RT[d.t].hwO, sh = [d.na, d.nb];
+      P.forEach((p, i) => { if (!p.bs || (sh.includes(c.na) && p.s < 24) || (sh.includes(c.nb) && len - p.s < 24)) return; let q = null, bd = 7.3; for (const v of d.p) { if (v.tu === 2) continue; const k = (v.x - p.x) ** 2 + (v.z - p.z) ** 2; if (k < bd) { bd = k; q = v; } } if (!q) return;
+        for (let j = i; j >= 0 && p.s - P[j].s < Rd + 4; j--) need[j] = Math.max(need[j], q.y + BGAP); for (let j = i; j < n && P[j].s - p.s < Rd + 4; j++) need[j] = Math.max(need[j], q.y + BGAP); }); }
+    const dW = new Array(n); let lw = -1e6; for (let i = 0; i < n; i++) { if (g[i] < 0.4 && !tn[i] && !P[i].bs) lw = P[i].s; dW[i] = P[i].s - lw; }
+    lw = 1e6; for (let i = n - 1; i >= 0; i--) { if (g[i] < 0.4 && !tn[i] && !P[i].bs) lw = P[i].s; dW[i] = Math.min(dW[i], lw - P[i].s); }
     y = y.map((v, i) => Math.max(v, 6.5 - 0.085 * dW[i]));
     if (hasT) dive(P, y, gm, tn, U, A.kind === 'junc' ? A.y : null, B.kind === 'junc' ? B.y : null);
+    if (hasB) rise(P, y, need, A.kind === 'junc' ? A.y : null, B.kind === 'junc' ? B.y : null);
     const Dv = Math.max(A.kind === 'junc' ? Math.abs(A.y - y[0]) : 0, B.kind === 'junc' ? Math.abs(B.y - y[n - 1]) : 0), Le = Math.min(len, Math.max(36, Dv * 10)) || 1; let ya = A.kind === 'junc' ? A.y : null, yb = B.kind === 'junc' ? B.y : null; if (c.loop) ya = yb = (y[0] + y[n - 1]) / 2;
     for (let i = 0; i < n; i++) { const v = y[i], s = P[i].s, wa = ya === null ? 0 : 1 - sst(0, Le, s), wb = yb === null ? 0 : 1 - sst(0, Le, len - s); P[i].y = v + ((ya ?? 0) - y[0]) * wa + ((yb ?? 0) - y[n - 1]) * wb; }
     // выравнивание с закреплёнными концами: без резких перегибов у перекрёстков (над водой ниже моста не опускаемся)
     for (let k = 0; k < 30; k++) for (let j = 1; j < n - 1; j++) { const i = k & 1 ? n - 1 - j : j, a = P[i - 1], b = P[i], q = P[i + 1], u = (b.s - a.s) / Math.max(0.01, q.s - a.s); b.y = Math.max(b.y * 0.4 + lerp(a.y, q.y, u) * 0.6, dW[i] < 12 ? Math.min(b.y, 6.4) : -99); }
     const tu = hasT ? classify(P, gm, gx, tn, U) : null; if (tu) P.forEach((p, i) => { p.tu = tu[i]; if (tu[i]) p.lm = false; });
     // мосты: вода или провал глубже 16 м; короткие куски на суше — насыпь, мосты рядом сливаются
-    const wet = g.map((v, i) => v < 0.4 && !P[i].tu), br = P.map((p, i) => wet[i] || (!p.tu && p.y - g[i] > 16));
+    const wet = g.map((v, i) => v < 0.4 && !P[i].tu), br = P.map((p, i) => wet[i] || (!p.tu && (p.y - g[i] > (p.bs ? 2.6 : 16) || need[i] > 0)));
     const runs = f => { const o = []; for (let i = 0; i < n; i++) if (f(i)) { const l = o[o.length - 1]; if (l && l[1] === i - 1) l[1] = i; else o.push([i, i]); } return o; };
     for (const [a, b] of runs(i => !br[i])) if (a > 0 && b < n - 1 && P[b].s - P[a].s < 20) { let t = false; for (let i = a; i <= b; i++) t = t || P[i].tu; if (!t) for (let i = a; i <= b; i++) br[i] = true; }
-    for (const [a, b] of runs(i => br[i])) { let w = false; for (let i = a; i <= b; i++) w = w || wet[i]; if (!w && P[b].s - P[a].s < 40) for (let i = a; i <= b; i++) br[i] = false; }
+    for (const [a, b] of runs(i => br[i])) { let w = false; for (let i = a; i <= b; i++) w = w || wet[i] || P[i].bs; if (!w && P[b].s - P[a].s < 40) for (let i = a; i <= b; i++) br[i] = false; }
     P.forEach((p, i) => { p.br = br[i] ? 1 : 0; }); slopes(P);
     c.cov = !!tu && tu.includes(2); for (const e of c.edges) { e.br = br.some(v => v); e.cov = c.cov; }
+    if (hasB) { let up = 0, miss = 0; P.forEach((p, i) => { if (p.bs) { up = Math.max(up, p.y - Math.max(g[i], 0)); if (need[i] > 0) miss = Math.max(miss, need[i] - p.y); } }); for (const e of c.edges) if (e.bs) { e.up = up; e.low = miss > 1.2 || up < Math.min(e.bh, 6) * 0.75; } }
     if (A.kind === 'end') A.y = P[0].y; if (B.kind === 'end') B.y = P[n - 1].y;
     for (const e of c.edges) for (const id of [e.a, e.b]) { const q = this.nodes.get(id); if (q.ch === c && (q.kind === 'bend' || q.kind === 'straight')) q.y = P[Math.min(q.at, n - 1)].y; }
   }
@@ -372,13 +395,10 @@ export class EdRoads {
       const k0 = r.k0, k1 = Math.min(p.length - 1, r.k1 + 1); if (k1 <= k0) continue;
       for (const sd of [-1, 1]) {
         const u = sd * ho;
-        if (r.b) { rib(G.conc, p, u, top + 1.0, u, -1.4, { k0, k1, vy: true, f: sd });   // борт моста с парапетом
-          rib(G.conc, p, sd * (ho - 0.3), top + 1.0, u, top + 1.0, { k0, k1, f: 'u' }); rib(G.conc, p, sd * (ho - 0.3), top, sd * (ho - 0.3), top + 1.0, { k0, k1, vy: true, f: -sd }); }
-        else if (!R.dirt) rib(R.sw > 0 ? G.trim : G.gravel, p, u, top, u, -1.2, { k0, k1, vy: true, c: CURB, f: sd });
+        if (!r.b && !R.dirt) rib(R.sw > 0 ? G.trim : G.gravel, p, u, top, u, -1.2, { k0, k1, vy: true, c: CURB, f: sd });
       }
-      if (r.b) { rib(G.conc, p, -ho, -1.4, ho, -1.4, { k0, k1, f: 'd' });
-        for (let s = p[k0].s + 12; s < p[k1].s - 6; s += 24) { const q = at(p, s), gy = this.ed.ter.h(q.x, q.z) - 1; if (q.y - 1.4 - gy < 0.5) continue; const hh = (q.y - 1.4 - gy) / 2;
-          box(G.conc, q.x, gy + hh, q.z, -q.dz, q.dx, Math.min(ho - 1, 6), hh, 0.8); } }
+      if (r.b) { let st = 1; for (let k = k0; k <= k1; k++) if (p[k].bs) { st = p[k].bs; break; }
+        buildBridge(G, p, k0, k1, R, st, { top, ground: (x, z) => this.ed.ter.hr(x, z), hit: (x, z, y, q) => this.under(x, z, y, q) }); }
     }
     // тротуары: бордюр (лицом к дороге), плитка; или обочины
     for (const sd of [-1, 1]) {
@@ -409,16 +429,18 @@ export class EdRoads {
     }
     // фонари: с обеих сторон напротив друг друга (так же считается свет на асфальте)
     if (o.lamps && R.lamp) for (let s = R.lamp / 2; s < len - 2; s += R.lamp) { const q = at(p, s); if (!q.lm) continue; const l = Math.hypot(q.dx, q.dz) || 1, dx = q.dx / l, dz = q.dz / l;
-      for (const sd of [-1, 1]) { const u = R.sw > 0 ? sd * (hw + 0.55) : sd * (ho + 0.4); o.lamps.push([q.x - dz * u, q.z + dx * u, q.y + (R.sw > 0 ? top : -0.03), dz * sd, -dx * sd]); } }
+      for (const sd of [-1, 1]) { const u = R.sw > 0 ? sd * (hw + 0.55) : sd * (q.br ? ho - 0.15 : ho + 0.4); o.lamps.push([q.x - dz * u, q.z + dx * u, q.y + (R.sw > 0 ? top : q.br ? 0.3 : -0.03), dz * sd, -dx * sd]); } }
     // полосы для рельефа
     if (o.corr) for (let k = 0; k + 1 < p.length;) {
       const t = p[k].tu || p[k + 1].tu ? (p[k].tu === 2 && p[k + 1].tu === 2 ? 2 : 1) : 0;
       if (t === 1) { k++; continue; }   // выемка туннеля: рельеф не трогаем, клетки вырезаны
       const e = t === 2 ? (p[k + 2]?.tu === 2 ? k + 2 : k + 1) : p[k + 2] && !p[k + 2].tu ? k + 2 : k + 1, a = p[k], b = p[e]; k = e;
       if (t === 2) { const U = TUN(R); o.corr.push({ x0: a.x, z0: a.z, y0: a.y, x1: b.x, z1: b.z, y1: b.y, w: U.hi + 0.5, br: 0, lift: 0, tc: U.H + 0.4 }); continue; }
-      o.corr.push({ x0: a.x, z0: a.z, y0: a.y, x1: b.x, z1: b.z, y1: b.y, w: ho, br: a.br && b.br ? 1 : 0, lift: R.lift, cut: Math.min(0.5, Math.abs(b.y - a.y) / Math.max(1, b.s - a.s) * 0.8), hc: hw, top });
+      o.corr.push({ x0: a.x, z0: a.z, y0: a.y, x1: b.x, z1: b.z, y1: b.y, w: ho, br: a.br && b.br ? 1 : 0, bg: a.br && b.br && a.bs && b.bs ? 1 : 0, lift: R.lift, cut: Math.min(0.5, Math.abs(b.y - a.y) / Math.max(1, b.s - a.s) * 0.8), hc: hw, top });
     }
   }
+  // внизу под точкой (x, z) проходит дорога (опору моста ставить нельзя)
+  under(x, z, y, r) { for (const c of this.CH) { const w = RT[c.t].hwO + r, w2 = w * w; for (const p of c.p) if (p.y < y - 3.5 && p.tu !== 2 && (p.x - x) ** 2 + (p.z - z) ** 2 < w2) return true; } return false; }
   // асфальт перекрёстка (веер от центра), углы тротуаров, светофоры
   junctionGeo(G, n, cl) {
     const L = n.L, k = L.length, y = n.y, P = [], N = [n.x, n.z];
@@ -485,7 +507,7 @@ export class EdRoads {
   // полосы рельефа: сравниваем с прошлой сборкой, перестраиваем рельеф только там, где что-то поменялось
   corridors(corr) {
     const T = this.ed.ter, PAD = 50, box = [1e9, 1e9, -1e9, -1e9], grow = c => { if (c.c) { box[0] = Math.min(box[0], c.x - c.r); box[1] = Math.min(box[1], c.z - c.r); box[2] = Math.max(box[2], c.x + c.r); box[3] = Math.max(box[3], c.z + c.r); } else { box[0] = Math.min(box[0], c.x0 - c.w, c.x1 - c.w); box[1] = Math.min(box[1], c.z0 - c.w, c.z1 - c.w); box[2] = Math.max(box[2], c.x0 + c.w, c.x1 + c.w); box[3] = Math.max(box[3], c.z0 + c.w, c.z1 + c.w); } };
-    const sig = L => L.map(c => c.c ? [c.x, c.z, c.y, c.r, c.lift].map(v => v.toFixed(2)).join() : [c.x0, c.z0, c.y0, c.x1, c.z1, c.y1, c.w, c.br, c.lift, c.cut || 0, c.tc || 0].map(v => v.toFixed(2)).join()).join('|');
+    const sig = L => L.map(c => c.c ? [c.x, c.z, c.y, c.r, c.lift].map(v => v.toFixed(2)).join() : [c.x0, c.z0, c.y0, c.x1, c.z1, c.y1, c.w, c.br, c.lift, c.cut || 0, c.tc || 0, c.bg || 0].map(v => v.toFixed(2)).join()).join('|');
     let any = false; const next = new Map();
     for (const [k, L] of corr) { const s = sig(L), old = this.corr.get(k); next.set(k, { L, s }); if (!old || old.s !== s) { any = true; L.forEach(grow); if (old) old.L.forEach(grow); } }
     for (const [k, old] of this.corr) if (!next.has(k)) { any = true; old.L.forEach(grow); }

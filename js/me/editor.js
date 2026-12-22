@@ -10,6 +10,7 @@ import { EdObjects, BLD, NAT, FOREST, dims, natKind } from './models.js';
 import { EdRoads, RT } from './roads.js';
 import { PROP, CATS, kitOf, kitReady, loadKit } from './props.js';
 import { signIcon } from './signs.js';
+import { BST, stepH } from './bridge.js';
 import { HM, NV, N2, clamp, lerp } from './common.js';
 
 const KEY = 'sm-map-v1';
@@ -25,6 +26,7 @@ const HINT = {
   select: 'Нажми на объект или дорогу — выбрать. Тяни выбранное — двигать. Два пальца — карта, три — вращать камеру.',
   cam: 'Веди пальцем — крутишь и наклоняешь камеру. Два пальца — сдвиг, приближение, поворот. 2D — вид сверху.',
   tun: 'Туннель: веди дорогу через гору или под рекой, другой дорогой, домами. На ровном месте длина от 200 м — на спуски.',
+  brg: 'Мост: нажми один берег, потом другой. Над водой, оврагом или дорогой — внизу перекрёстка не будет. На ровном месте длина от 100 м.',
   props: 'Выбери предмет и нажми на карту. Рядом с дорогой он сам встанет как надо: знак — справа, машина — по полосе.',
   road: 'Нажимай точки — дорога идёт от точки к точке, на пересечениях сами появятся перекрёстки. «Готово» — закончить.',
   draw: 'Веди пальцем — рисуешь дорогу, повороты скругляются сами.',
@@ -66,7 +68,7 @@ export class MapEditor {
     // камера: точка, вокруг которой смотрим, расстояние, поворот, наклон
     this.cam = { x: 0, y: 3, z: 0, dist: 1500, yaw: 0, pitch: 0.95, top: false, k: 0, p3: 0.78 }; this.eye = { position: new THREE.Vector3() }; this.vel = { x: 0, z: 0, yaw: 0, t: 0 }; this.zoomHold = 0;
     this.rc = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
-    this.tool = 'select'; this.roadT = 'street'; this.roadMode = 'road'; this.item = 'apt'; this.natItem = 'cypress'; this.propItem = 's_stop'; this.propCat = 'sign'; this.lastV = {}; this.tunOn = false; this.thQ = []; this.kitW = {}; this.terOp = 'up'; this.bsz = 'M'; this.chain = null;
+    this.tool = 'select'; this.roadT = 'street'; this.roadMode = 'road'; this.item = 'apt'; this.natItem = 'cypress'; this.propItem = 's_stop'; this.propCat = 'sign'; this.lastV = {}; this.tunOn = false; this.brgOn = false; this.bs = 1; this.bh = 7; this.thQ = []; this.kitW = {}; this.terOp = 'up'; this.bsz = 'M'; this.chain = null;
     this.sel = null; this.oid = 1; this.undoS = []; this.redoS = []; this.name = 'Мой город'; this.dirtyT = 0; this.saved = true;
     this.pts = new Map(); this.g = null;
     this.ui();
@@ -217,13 +219,14 @@ export class MapEditor {
     if (k !== 'select' && k !== 'build' && k !== 'nature' && k !== 'props' && k !== 'cam') this.select(null);
     this.panel(); this.hint(); this.marksUpd();
   }
-  hint() { this.$('.me-hint').textContent = HINT[this.tool === 'road' ? (this.tunOn && this.roadMode !== 'lights' ? 'tun' : this.roadMode) : this.tool] || ''; }
+  hint() { this.$('.me-hint').textContent = HINT[this.tool === 'road' ? (this.roadMode === 'lights' ? 'lights' : this.tunOn ? 'tun' : this.brgOn ? 'brg' : this.roadMode) : this.tool] || ''; }
   panel() {
     const P = this.$('.me-panel'), k = this.tool; let h = '';
     const item = (v, n, on, a) => `<button class="me-item${on ? ' on' : ''}" data-a="${a}:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${n}</span></button>`, more = (c, cur, a) => inCat(c).map(([v, p]) => item(v, p.n, v === cur, a)).join('');
     const chips = (list, cur, a) => list.map(([v, n]) => `<button class="me-chip${v === cur ? ' on' : ''}" data-a="${a}:${v}">${n}</button>`).join('');
     if (k === 'road') h = `<div class="me-row">${chips(Object.entries(RT).map(([v, t]) => [v, t.name]), this.roadT, 'rt')}</div>
-      <div class="me-row">${chips([['road', 'По точкам'], ['draw', 'Рисовать'], ['lights', 'Светофоры']], this.roadMode, 'rm')}<button class="me-chip me-tun${this.tunOn ? ' on' : ''}" data-a="tun"${this.roadMode === 'lights' ? ' disabled' : ''}>Туннель</button><button class="me-chip me-go" data-a="done"${this.chain == null ? ' disabled' : ''}>Готово</button></div>`;
+      <div class="me-row">${chips([['road', 'По точкам'], ['draw', 'Рисовать'], ['lights', 'Светофоры']], this.roadMode, 'rm')}<button class="me-chip me-tun${this.tunOn ? ' on' : ''}" data-a="tun"${this.roadMode === 'lights' ? ' disabled' : ''}>Туннель</button><button class="me-chip me-tun${this.brgOn ? ' on' : ''}" data-a="brg"${this.roadMode === 'lights' ? ' disabled' : ''}>Мост</button><button class="me-chip me-go" data-a="done"${this.chain == null ? ' disabled' : ''}>Готово</button></div>
+      ${this.brgOn && this.roadMode !== 'lights' ? `<div class="me-row">${chips(Object.entries(BST), String(this.bs), 'bst')}<span class="me-lab">Высота ${this.bh} м</span><button class="me-chip" data-a="bht:-">−</button><button class="me-chip" data-a="bht:+">+</button></div>` : ''}`;
     else if (k === 'build') h = `<div class="me-pal">${Object.entries(BLD).map(([v, b]) => `<button class="me-item${v === this.item ? ' on' : ''}" data-a="item:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${b.name}</span></button>`).join('')}${more('bld', this.item, 'item')}</div>`;
     else if (k === 'props') h = `<div class="me-row">${chips(CATS, this.propCat, 'cat')}</div><div class="me-pal">${more(this.propCat, this.propItem, 'prop')}</div>`;
     else if (k === 'nature') h = `<div class="me-pal">${Object.entries(NAT).map(([v, b]) => `<button class="me-item${v === this.natItem ? ' on' : ''}" data-a="nat:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${b.name}</span></button>`).join('')}${more('nat', this.natItem, 'nat')}
@@ -242,7 +245,10 @@ export class MapEditor {
     else if (k === 'v') this.setTop(v === '2');
     else if (k === 'cat') { this.propCat = v; this.propItem = inCat(v)[0][0]; this.panel(); }
     else if (k === 'prop') { this.propItem = v; this.panel(); }
-    else if (k === 'tun') { this.tunOn = !this.tunOn; this.panel(); this.hint(); }
+    else if (k === 'tun') { this.tunOn = !this.tunOn; this.brgOn = false; this.panel(); this.hint(); }
+    else if (k === 'brg') { this.brgOn = !this.brgOn; this.tunOn = false; this.panel(); this.hint(); }
+    else if (k === 'bst') { this.bs = +v; this.panel(); }
+    else if (k === 'bht') { this.bh = stepH(this.bh, v === '+' ? 1 : -1); this.panel(); }
     else if (k === 'time') { this.timeI = (this.timeI + 1) % TIMES.length; this.clock.set(TIMES[this.timeI][1]); btn.textContent = TIMES[this.timeI][0]; }
     else if (k === 'file') this.fileUI();
     else if (k === 'rt') { this.roadT = v; if (this.sel?.edge) { this.push(); const e = this.roads.edges.get(this.sel.edge); if (e) { e.t = v; e.lamps = RT[v].lamps; this.roads.dirty = true; this.changed(); } } this.panel(); this.selPanel(); }
@@ -304,8 +310,11 @@ export class MapEditor {
         <div class="me-row">${btn('rl', '⟲')}${btn('rr', '⟳')}${N.kinds.length > 1 ? btn('var', 'Другой вид') : ''}</div>
         <div class="me-row">${btn('copy', 'Копия')}${btn('del', 'Удалить', 'me-red')}</div>`; }
     else if (this.sel?.edge != null) { const e = this.roads.edges.get(this.sel.edge); if (e) { const A = this.roads.nodes.get(e.a), B = this.roads.nodes.get(e.b);
-      h = `<b>${RT[e.t].name}</b><small>${Math.round(Math.hypot(B.x - A.x, B.z - A.z))} м${e.br ? ' · есть мост' : ''}${e.tun ? e.cov ? ' · туннель' : ' · туннель короткий: мало места под землёй' : ''}</small>
+      h = `<b>${RT[e.t].name}</b><small>${Math.round(Math.hypot(B.x - A.x, B.z - A.z))} м${e.bs ? ' · мост ' + BST[e.bs].toLowerCase() + (e.up ? ', высота ' + Math.round(e.up) + ' м' : '') : e.br ? ' · есть мост' : ''}${e.tun ? e.cov ? ' · туннель' : ' · туннель короткий: мало места под землёй' : ''}</small>
         <div class="me-row">${Object.entries(RT).map(([v, t]) => btn('t:' + v, t.name, v === e.t ? 'on' : '')).join('')}</div>
+        <div class="me-row">${btn('brg', e.bs ? 'Мост: да' : 'Мост: нет', e.bs ? 'on' : '')}${btn('brgall', e.bs ? 'Вся дорога — на землю' : 'Вся дорога — мост')}</div>
+        ${e.bs || e.br ? `<div class="me-row">${Object.entries(BST).map(([v, n]) => btn('bs' + v, n, +v === (e.bs || 1) ? 'on' : '')).join('')}</div>` : ''}
+        ${e.bs ? `<div class="me-row"><span class="me-lab">Высота ${e.bh}</span>${btn('bh-', '−')}${btn('bh+', '+')}</div>` : ''}
         <div class="me-row">${btn('tun', e.tun ? 'Туннель: да' : 'Туннель: нет', e.tun ? 'on' : '')}${btn('tunall', e.tun ? 'Вся дорога — наверх' : 'Вся дорога — туннель')}</div>
         <div class="me-row">${btn('lamps', e.lamps ? 'Фонари: есть' : 'Фонари: нет', e.lamps ? 'on' : '')}${btn('del', 'Удалить', 'me-red')}</div>`; } }
     else if (this.sel?.node != null) { const n = this.roads.nodes.get(this.sel.node); if (n) { const k = this.roads.deg(n.id);
@@ -335,15 +344,23 @@ export class MapEditor {
     if (this.sel?.edge != null) { const e = this.roads.edges.get(this.sel.edge); if (!e) return; this.push();
       if (v === 'del') { this.roads.removeEdge(e.id); this.select(null); }
       else if (v === 'lamps') e.lamps = !e.lamps;
-      else if (v === 'tun') { e.tun = !e.tun; if (e.tun) this.tunChk = e.id; }
-      else if (v === 'tunall') { const on = !e.tun, c = this.roads.CH.find(c => c.edges.includes(e)); for (const q of c ? c.edges : [e]) q.tun = on; if (on) this.tunChk = e.id; }
+      else if (v === 'brg') { e.bs = e.bs ? 0 : this.bs; e.tun = false; if (e.bs) { const n = this.brgRun(e).find(q => q !== e); if (n) { e.bs = n.bs; e.bh = n.bh; } this.tunChk = e.id; } }
+      else if (v === 'brgall') { const on = !e.bs, c = this.roads.CH.find(c => c.edges.includes(e)); for (const q of c ? c.edges : [e]) { q.bs = on ? this.bs : 0; if (on) q.tun = false; } if (on) this.tunChk = e.id; }
+      else if (/^bs\d$/.test(v)) { const n = +v[2]; this.bs = n; if (!e.bs) { e.bs = n; e.tun = false; } for (const q of this.brgRun(e)) q.bs = n; }
+      else if (v === 'bh-' || v === 'bh+') { const h = stepH(e.bh, v === 'bh+' ? 1 : -1); for (const q of this.brgRun(e)) q.bh = h; this.tunChk = e.id; }
+      else if (v === 'tun') { e.tun = !e.tun; e.bs = 0; if (e.tun) this.tunChk = e.id; }
+      else if (v === 'tunall') { const on = !e.tun, c = this.roads.CH.find(c => c.edges.includes(e)); for (const q of c ? c.edges : [e]) { q.tun = on; if (on) q.bs = 0; } if (on) this.tunChk = e.id; }
       else if (v.startsWith('t:')) { e.t = v.slice(2); e.lamps = RT[e.t].lamps; }
       this.roads.dirty = true; this.selPanel(); this.selDraw(); this.changed(); return; }
     if (this.sel?.node != null) { const n = this.roads.nodes.get(this.sel.node); if (!n) return; this.push();
       if (v === 'del') { this.roads.removeNode(n.id); this.select(null); } else if (v === 'tl') { n.tl = !n.tl; this.roads.dirty = true; }
       this.selPanel(); this.marksUpd(); this.changed(); }
   }
-  tunCheck() { const e = this.roads.edges.get(this.tunChk); this.tunChk = null; if (e?.tun && !e.cov) this.toast('Туннелю мало места: сделай участок длиннее (от 200 м на ровном) или веди через гору'); if (this.sel?.edge != null) this.selPanel(); }
+  roadX() { return this.tunOn ? { tun: true } : this.brgOn ? { bs: this.bs, bh: this.bh } : undefined; }
+  // соседние участки того же моста (вид и высота у них общие)
+  brgRun(e) { const L = this.roads.CH.find(c => c.edges.includes(e))?.edges || [e], i = L.indexOf(e); let a = i, b = i; while (a > 0 && L[a - 1].bs) a--; while (b < L.length - 1 && L[b + 1].bs) b++; return L.slice(a, b + 1); }
+  tunCheck() { { const e = this.roads.edges.get(this.tunChk); if (e?.bs) { this.tunChk = null; if (e.low) this.toast('Мосту мало места для подъёма: сделай его длиннее или ниже'); if (this.sel?.edge != null) this.selPanel(); return; } }
+    const e = this.roads.edges.get(this.tunChk); this.tunChk = null; if (e?.tun && !e.cov) this.toast('Туннелю мало места: сделай участок длиннее (от 200 м на ровном) или веди через гору'); if (this.sel?.edge != null) this.selPanel(); }
   // предмет — как положено у дороги: знак справа лицом к водителям, машина по ходу полосы, отбойник вдоль, рамка поперёк
   standAt(o, force) {
     const D = PROP[o.k]; if (!D.side) return; const q = this.roads.near(o.x, o.z, force ? 120 : 60); if (!q) return;
@@ -419,7 +436,7 @@ export class MapEditor {
     const g = this.g; this.g = null; if (!g) return;
     if (g.m === 'pan' || g.m === 'orbit') { if (cancel) this.vel.x = this.vel.z = this.vel.yaw = 0; else this.velEnd(); return; }
     if (g.m === 'brush') { this.brushEnd(g); if (this.pts.size === 0) this.brushAt = null; return; }
-    if (g.m === 'draw') { this.lineShow(null); if (g.last && Math.hypot(g.last[0] - g.line[g.line.length - 1][0], g.last[1] - g.line[g.line.length - 1][1]) > 2) g.line.push(g.last); if (!cancel && g.line.length >= 2) { this.push(); const ids = this.roads.addRoad(g.line, this.roadT, this.snapR(), this.tunOn), last = ids && ids[ids.length - 1]; if (this.tunOn && last) this.tunChk = last.id ?? last; this.changed(); } return; }
+    if (g.m === 'draw') { this.lineShow(null); if (g.last && Math.hypot(g.last[0] - g.line[g.line.length - 1][0], g.last[1] - g.line[g.line.length - 1][1]) > 2) g.line.push(g.last); if (!cancel && g.line.length >= 2) { this.push(); const ids = this.roads.addRoad(g.line, this.roadT, this.snapR(), this.roadX()), last = ids && ids[ids.length - 1]; if ((this.tunOn || this.brgOn) && last) this.tunChk = last.id ?? last; this.changed(); } return; }
     if (g.m === 'mobj' || g.m === 'mnode') { this.dragging = false;
       if (g.m === 'mnode' && g.pushed) { const n = this.roads.nodes.get(g.hit.node), m = n && this.roads.nearestNode(n.x, n.z, this.snapR(), n.id); if (m) { this.roads.merge(n.id, m.id); this.select({ node: m.id }); } this.roads.dirty = true; }
       if (g.m === 'mobj' && g.pushed) { const o = this.objs.list.get(g.hit.obj); if (o) { this.objs.place(o); this.objs.touch(o); this.selDraw(); } }
@@ -433,10 +450,10 @@ export class MapEditor {
     if (!p) return;
     if (tool === 'road' && this.roadMode === 'road') { this.push();
       const n = this.roads.snap(p.x, p.z, this.snapR());
-      if (this.chain != null && this.roads.nodes.has(this.chain) && this.chain !== n.id) { const L = this.roads.link(this.chain, n.id, this.roadT, this.tunOn), l = L && L[L.length - 1]; if (this.tunOn && l) this.tunLast = l.id ?? l; }
+      if (this.chain != null && this.roads.nodes.has(this.chain) && this.chain !== n.id) { const L = this.roads.link(this.chain, n.id, this.roadT, this.roadX()), l = L && L[L.length - 1]; if ((this.tunOn || this.brgOn) && l) this.tunLast = l.id ?? l; }
       this.chain = n.id; this.roads.dirty = true; this.marksUpd(); this.panel(); this.changed(); return; }
     if (tool === 'road' && this.roadMode === 'lights') { const n = this.roads.nearestNode(p.x, p.z, this.snapR() * 2); if (n && this.roads.deg(n.id) >= 3) { this.push(); n.tl = !n.tl; this.roads.dirty = true; this.marksUpd(); this.changed(); this.toast(n.tl ? 'Светофоры поставлены' : 'Светофоры убраны'); } else this.toast('Светофор ставится на перекрёсток (3 и больше дорог)'); return; }
-    if (tool === 'props' || (tool === 'build' && PROP[this.item]) || (tool === 'nature' && PROP[this.natItem])) { this.putProp(tool === 'props' ? this.propItem : tool === 'build' ? this.item : this.natItem, p); return; }
+    if (tool === 'props' || (tool === 'build' && PROP[this.item]) || (tool === 'nature' && PROP[this.natItem])) { const dk = tool === 'props' && this.deckHit(x, y); if (dk && dk.y > p.y + 1) p = dk; this.putProp(tool === 'props' ? this.propItem : tool === 'build' ? this.item : this.natItem, p); return; }
     if (tool === 'build') { if (p.y < 0.25 && this.ter.h(p.x, p.z) < 0.2) { this.toast('Здесь вода — строй на суше'); return; }
       this.push(); const B = BLD[this.item], o = { i: this.oid++, k: this.item, x: p.x, z: p.z, r: this.cam.yaw, s: (Math.random() * 1e6 | 0) + 1, w: B.w ? B.w[2] : 0, d: B.d ? B.d[2] : 0, f: B.f ? B.f[2] : 0, sc: 1, v: 0 };
       if (this.item !== 'castle' && this.item !== 'plaza') this.faceRoad(o);
@@ -460,9 +477,16 @@ export class MapEditor {
     if (!k || this.kitW[k]) return; this.kitW[k] = true; this.toast('Гружу модели…');
     loadKit(k).then(() => { for (const o of this.objs.list.values()) if (PROP[o.k] && kitOf(PROP[o.k]) === k) this.objs.place(o); this.objs.propsDirty = true; this.selDraw(); this.paintThumbs(); }, () => { this.kitW[k] = false; this.toast('Модели не загрузились — проверь интернет'); });
   }
+  // точка на полотне моста под пальцем (мост выше земли — луч до неё не доходит)
+  deckHit(x, y) {
+    const r = this.rayAt(x, y), o = r.origin, d = r.direction; let bt = 1e9, best = null; if (Math.abs(d.y) < 1e-3) return null;
+    for (const c of this.roads.CH) { const w2 = (RT[c.t].hwO + 1) ** 2; for (const p of c.p) { if (!p.br) continue; const t = (p.y - o.y) / d.y; if (t <= 0 || t >= bt) continue; const x = o.x + d.x * t, z = o.z + d.z * t; if ((x - p.x) ** 2 + (z - p.z) ** 2 < w2) { bt = t; best = { x, y: p.y, z, t, c }; } } }
+    return best;
+  }
   pick(x, y) {
     const ray = this.rayAt(x, y), h = this.objs.pick(ray, null, this.cam.dist * 0.012), gp = this.ground(x, y);
     if (gp) { const n = this.roads.nearestNode(gp.x, gp.z, this.marksS * 1.6 + 0.6); if (n && (!h || h.t > ray.origin.distanceTo(gp) - 1)) return { node: n.id }; }
+    const dk = this.deckHit(x, y); if (dk && (!h || dk.t < h.t - 1) && (!gp || dk.t < ray.origin.distanceTo(gp))) { let b = null, bd = 1e9; for (const e of dk.c.edges) { const A = this.roads.nodes.get(e.a), B = this.roads.nodes.get(e.b), ex = B.x - A.x, ez = B.z - A.z, t = clamp(((dk.x - A.x) * ex + (dk.z - A.z) * ez) / (ex * ex + ez * ez || 1), 0, 1), q = Math.hypot(A.x + ex * t - dk.x, A.z + ez * t - dk.z); if (q < bd) { bd = q; b = e; } } if (b) return { edge: b.id }; }
     if (h) return { obj: h.o.i };
     if (gp) { const q = this.roads.nearestEdge(gp.x, gp.z, 1.5); if (q) return { edge: q.e.id }; }
     return null;
@@ -638,7 +662,7 @@ export class MapEditor {
     for (let j = 0; j < NV; j++) { let prev = 0; for (let i = 0; i < NV; i++) { const k = j * NV + i; D[k] = H[k] - prev; prev = H[k]; } }   // разности по строкам — сжимаются лучше
     const objs = [...this.objs.list.values()].map(o => [o.i, o.k, Math.round(o.x * 10) / 10, Math.round(o.z * 10) / 10, Math.round(o.r * 1000) / 1000, o.s, o.w, o.d, o.f, Math.round(o.sc * 100) / 100, o.v || 0, ...(o.t != null ? [o.t] : [])]);
     return { v: 1, app: 'shashki-mania-map', name: this.name, saved: new Date().toISOString(), map: { size: 2048, grid: 4, n: NV, water: 0, heightUnit: 0.1, h: 'deflate-raw int16, row deltas', p: 'deflate-raw uint8 x4: rock, grassrock, dry, sand' },
-      legend: { objs: '[id, kind, x, z, rotY, seed, w, d, floors, scale, variant, text?]', nodes: '[id, x, z, trafficLight]', edges: '[id, nodeA, nodeB, type, lamps, tunnel?]', kinds: Object.fromEntries([...Object.entries(BLD).map(([k, b]) => [k, b.name]), ...Object.entries(NAT).map(([k, b]) => [k, b.name]), ...Object.entries(PROP).map(([k, b]) => [k, b.n]), ...Object.entries(RT).map(([k, b]) => [k, b.name])]) },
+      legend: { objs: '[id, kind, x, z, rotY, seed, w, d, floors, scale, variant, text?]', nodes: '[id, x, z, trafficLight]', edges: '[id, nodeA, nodeB, type, lamps, tunnel?, bridgeStyle? (1 beam, 2 arch, 3 suspension, 4 cable-stayed, 5 truss, 6 stone viaduct), bridgeHeight?]', kinds: Object.fromEntries([...Object.entries(BLD).map(([k, b]) => [k, b.name]), ...Object.entries(NAT).map(([k, b]) => [k, b.name]), ...Object.entries(PROP).map(([k, b]) => [k, b.n]), ...Object.entries(RT).map(([k, b]) => [k, b.name])]) },
       stats: this.stats(), cam: [Math.round(this.cam.x), Math.round(this.cam.z), Math.round(this.cam.dist), +this.cam.yaw.toFixed(2), +this.cam.pitch.toFixed(2), this.cam.top ? 1 : 0, +this.cam.p3.toFixed(2)],
       ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
   }

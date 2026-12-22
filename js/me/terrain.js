@@ -126,6 +126,7 @@ export class EdTerrain {
         else { const t0 = ((x - c.x0) * dx + (z - c.z0) * dz) / l2, t = clamp(t0, 0, 1); side = t0 > -0.05 && t0 < 1.05; d = Math.hypot(c.x0 + dx * t - x, c.z0 + dz * t - z) - c.w; y = c.y0 + (c.y1 - c.y0) * t; }
         if (c.tc) { if (d < 3) Bt[k] = Math.max(Bt[k], y + c.tc); continue; }   // над туннелем земля не опускается ниже свода
         if (side && d < 3) Bc[k] = Math.min(Bc[k], y - (c.br ? 1.7 : d < 0 ? 0.32 : 0.06) - (c.cut || 0));   // две дороги рядом на разной высоте: земля не выше нижней
+        if (c.bg) continue;   // под мостом земля остаётся своей (там может идти другая дорога)
         // внутри полотна полоса дороги важнее круга перекрёстка (Bb: 1 — мост, 2 — круг)
         const pd = Bd[k], own = pd < 0 && d < 0 && !c.c !== !(Bb[k] & 2) && pd < 1e8;
         if (own ? !c.c : d < pd) { Bd[k] = d; By[k] = y; Bb[k] = (c.br ? 1 : 0) | (c.c ? 2 : 0); Bl[k] = (c.lift || 0) - (c.cut || 0); }
