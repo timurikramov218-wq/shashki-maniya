@@ -723,7 +723,7 @@ export class MapEditor {
     return { v: 1, app: 'shashki-mania-map', name: this.name, saved: new Date().toISOString(), map: { size: 2048, grid: 4, n: NV, water: 0, heightUnit: 0.1, h: 'deflate-raw int16, row deltas', p: 'deflate-raw uint8 x4: rock, grassrock, dry, sand' },
       legend: { objs: '[id, kind, x, z, rotY, seed, w, d, floors, scale, variant, text?]; fields (kinds a_*): w, d — full size in units of 4 m', nodes: '[id, x, z, trafficLight]', edges: '[id, nodeA, nodeB, type, lamps, tunnel?, bridgeStyle? (1 beam, 2 arch, 3 suspension, 4 cable-stayed, 5 truss, 6 stone viaduct), bridgeHeight?]', kinds: Object.fromEntries([...Object.entries(BLD).map(([k, b]) => [k, b.name]), ...Object.entries(NAT).map(([k, b]) => [k, b.name]), ...Object.entries(PROP).map(([k, b]) => [k, b.n]), ...Object.entries(RT).map(([k, b]) => [k, b.name])]) },
       stats: this.stats(), cam: [Math.round(this.cam.x), Math.round(this.cam.z), Math.round(this.cam.dist), +this.cam.yaw.toFixed(2), +this.cam.pitch.toFixed(2), this.cam.top ? 1 : 0, +this.cam.p3.toFixed(2)],
-      lights: 1, oaks: 1, ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
+      lights: 1, oaks: 2, ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
   }
   async apply(d) {
     if (!d || d.app !== 'shashki-mania-map') throw new Error('не тот файл');
@@ -740,18 +740,27 @@ export class MapEditor {
     for (const o of this.objs.list.values()) this.objs.place(o); this.objs.touchAll();
     this.name = d.name || this.name; if (d.cam) { const c = this.cam; [c.x, c.z, c.dist, c.yaw, c.pitch] = d.cam; c.top = !!d.cam[5]; c.k = c.top ? 1 : 0; c.p3 = d.cam[6] ?? 0.78; if (c.top) c.pitch = TOP; c.y = Math.max(0, T.h(c.x, c.z)); this.anim = null; this.viewBtn(); }
     this.undoS.length = 0; this.redoS.length = 0; this.select(null); this.marksUpd(); this.changed(); this.saved = true; this.dirtyT = 0;
-    this.oakN = d.oaks ? 0 : this.medianOaks();
+    this.oakN = d.oaks > 1 ? 0 : d.oaks ? this.medianSwap() : this.medianOaks();
   }
-  // дубы на газоне посреди проспектов — один раз для карты; где уже растут деревья или кусты, места остаются как есть (можно отменить кнопкой «назад»)
+  // какое дерево посадить на газоне между полосами: среди песка — высокая пальма, в зелёных кварталах — липа (крона выше машин)
+  alley(x, z, dx, dz, w) { const T = this.ter; let n = 0, s = 0; for (const a of [-14, 0, 14]) for (const b of [-w - 9, -w - 4, w + 4, w + 9]) { const i = Math.round((x + dx * a - dz * b + HM) / 4), j = Math.round((z + dz * a + dx * b + HM) / 4); if (i < 0 || j < 0 || i >= NV || j >= NV) continue; n++; if (T.P[(j * NV + i) * 4 + 3] > 120) s++; } return n && s / n > 0.34 ? 'palmhi' : 'linden'; }
+  // карта, где игра уже посадила дубы: они заменяются на месте, посаженное руками остаётся
+  medianSwap() {
+    const S = []; for (const c of this.roads.CH) { const R = RT[c.t]; if (R.city && R.med > 0) for (let i = 0; i + 1 < c.p.length; i++) S.push([c.p[i], c.p[i + 1], R]); } const L = [];
+    for (const o of this.objs.list.values()) { if (o.k !== 'oak' || o.sc < 0.9 || (o.v | 0) > 1) continue; for (const [a, b, R] of S) { const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, t = ((o.x - a.x) * dx + (o.z - a.z) * dz) / l; if (t < -1 || t > l + 1 || Math.abs((o.x - a.x) * -dz + (o.z - a.z) * dx) / l > 0.4) continue; L.push([o, this.alley(o.x, o.z, dx / l, dz / l, R.hwO)]); break; } }
+    if (!L.length) return 0; this.push(); for (const [o, k] of L) { this.objs.remove(o.i); this.objs.add({ ...o, k, sc: 0.95 + (o.sc - 0.92) }); if (!kitReady(NAT[k])) this.needKit(kitOf(NAT[k])); } this.changed(); return L.length;
+  }
+  // деревья на газоне посреди проспектов — один раз для карты; где уже растут деревья или кусты, места остаются как есть (можно отменить кнопкой «назад»)
   medianOaks() {
     const near = new Map(), key = (x, z) => Math.round(x / 8) + ':' + Math.round(z / 8), put = (x, z, r) => { const k = key(x, z); let L = near.get(k); if (!L) near.set(k, L = []); L.push([x, z, r]); }, busy = (x, z) => { for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const [p, q, r] of near.get(key(x + a * 8, z + b * 8)) || []) if ((p - x) ** 2 + (q - z) ** 2 < r * r) return true; return false; };
     for (const o of this.objs.list.values()) if (NAT[o.k]) put(o.x, o.z, 7); else if (PROP[o.k] && !PROP[o.k].field) put(o.x, o.z, 3);
-    const add = [], CH = this.roads.CH, N = NAT.oak; let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    const add = [], CH = this.roads.CH; let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
     for (const c of CH) { const R = RT[c.t], p = c.p; if (!R.city || !(R.med > 0) || p.length < 2) continue; const len = p[p.length - 1].s, a = this.roads.isJ(c.na) ? 13 : 5, b = len - (this.roads.isJ(c.nb) ? 13 : 5); if (b < a) continue; const n = Math.max(1, Math.round((b - a) / 12)); let i = 0;
       for (let k = 0; k <= n; k++) { const s = a + (b - a) * k / n; while (i + 2 < p.length && p[i + 1].s < s) i++; const A = p[i], B = p[i + 1]; if (A.tu || B.tu || A.br || B.br) continue; const f = clamp((s - A.s) / (B.s - A.s || 1), 0, 1), x = lerp(A.x, B.x, f), z = lerp(A.z, B.z, f), y = lerp(A.y, B.y, f);
         if (busy(x, z) || CH.some(q => q !== c && q.p.some(t => Math.abs(t.y - y) > 2.5 && (t.x - x) ** 2 + (t.z - z) ** 2 < 260))) continue;   // под мостом и на мосту не сажаем
-        add.push([x, z]); put(x, z, 7); } }
-    if (!add.length) return 0; this.push(); for (const [x, z] of add) this.objs.add({ i: this.oid++, k: 'oak', x, z, r: rnd() * 6.283, s: 0, w: 0, d: 0, f: 0, sc: 0.92 + rnd() * 0.14, v: rnd() < 0.5 ? 0 : 1 });
+        { const l = Math.hypot(B.x - A.x, B.z - A.z) || 1; add.push([x, z, this.alley(x, z, (B.x - A.x) / l, (B.z - A.z) / l, R.hwO)]); } put(x, z, 7); } }
+    if (!add.length) return 0; this.push(); for (const k of new Set(add.map(a => a[2]))) if (!kitReady(NAT[k])) this.needKit(kitOf(NAT[k]));
+    for (const [x, z, k] of add) this.objs.add({ i: this.oid++, k, x, z, r: rnd() * 6.283, s: 0, w: 0, d: 0, f: 0, sc: 0.92 + rnd() * 0.14, v: rnd() < 0.5 ? 0 : 1 });
     this.changed(); return add.length;
   }
   // автосохранение: в хранилище браузера (последняя карта и прошлые версии) и, если влезает, ещё и в localStorage
@@ -771,7 +780,7 @@ export class MapEditor {
     for (const get of [() => this.vault.fromCloud(), bundled]) try { const q = await get(); if (q) { await this.apply(JSON.parse(q)); this.lit(); return; } } catch (e) { console.warn('load', e); }
     this.changed(); this.saved = true; this.dirtyT = 0;
   }
-  lit() { if (this.oakN) { this.toast('Дубы между дорог посажены: ' + this.oakN); this.oakN = 0; this.saveLocal(); }
+  lit() { if (this.oakN) { this.toast('Липы и пальмы между дорог посажены: ' + this.oakN); this.oakN = 0; this.saveLocal(); }
     if (this.litN) { this.toast('Светофоры добавлены на перекрёстки: ' + this.litN); this.litN = 0; this.saveLocal(); } }
   async newMap(kind, quiet) {
     if (!quiet) { this.push(); await this.saveLocal(true); }   // старая карта остаётся в «Сохранённых версиях»

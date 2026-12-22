@@ -18,7 +18,7 @@ export function welded(g, ratio, err) {
   const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); o.setIndex(I); const r = lighter(o, ratio, err); if (r === o) return g; const q = r.toNonIndexed(); q.computeVertexNormals(); q.computeBoundingSphere(); return q;
 }
 // куски, связанные треугольниками (ветки, пучки листьев)
-function pieces(g) {
+export function pieces(g) {
   const I = g.index.array, p = Int32Array.from({ length: g.attributes.position.count }, (_, i) => i), f = i => { while (p[i] !== i) i = p[i] = p[p[i]]; return i; };
   for (let i = 0; i < I.length; i += 3) { const a = f(I[i]); p[f(I[i + 1])] = a; p[f(I[i + 2])] = a; } const M = new Map(); for (let i = 0; i < I.length; i += 3) { const k = f(I[i]); let L = M.get(k); if (!L) M.set(k, L = []); L.push(I[i], I[i + 1], I[i + 2]); } return [...M.values()];
 }

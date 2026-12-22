@@ -4,7 +4,7 @@
 // по материалам. Природа (кипарис, олива, пальма, сосна, дуб, куст, камень, скала) — экземплярами: вблизи полные
 // модели, вдали — картинки, как в игре.
 import * as THREE from 'three';
-import { lightTree, seen, turned, shadowOnly } from './lod.js';
+import { pieces, lightTree, seen, turned, shadowOnly } from './lod.js';
 import { KIT, capture } from '../w/build.js';
 import { cypressGeo, cypressMat, tinted, OLIVE } from '../w/flora.js';
 import { fogHook } from '../sky.js';
@@ -51,6 +51,8 @@ export const NAT = {
   palm: { name: 'Пальма', sc: [0.7, 1.3, 1], kinds: ['palm'], kit: 'palm' },
   pine: { name: 'Сосна', sc: [0.6, 1.3, 0.95], kinds: ['pineA', 'pineB', 'pineC'], kit: 'trees' },
   oak: { name: 'Дуб', sc: [0.55, 1.1, 0.8], kinds: ['oakA', 'oakB', 'ash'], kit: 'trees' },
+  linden: { name: 'Липа', sc: [0.7, 1.3, 1], kinds: ['linden', 'lindenB'], kit: 'trees' },
+  palmhi: { name: 'Высокая пальма', sc: [0.8, 1.25, 1], kinds: ['palmhi'], kit: 'palm' },
   birch: { name: 'Берёза', sc: [0.5, 1.15, 0.85], kinds: ['birch'], kit: 'trees' },
   sakura: { name: 'Цветущая вишня', sc: [0.3, 0.75, 0.5], kinds: ['sakura', 'sakuraB'], kit: 'trees' },
   autumn: { name: 'Осеннее дерево', sc: [0.55, 1.1, 0.8], kinds: ['oakA_a', 'birch_a', 'ash_a', 'oakB_a'], kit: 'trees' },
@@ -256,6 +258,18 @@ function bakeTop(parts, rd) {
 }
 const pink = (a, b) => `{ float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); if (diffuseColor.g > diffuseColor.r * 0.95) diffuseColor.rgb = mix(${a}, ${b}, smoothstep(0.03, 0.22, l)) * (0.55 + 2.0 * min(l, 0.24)); }`;
 const PINK = pink('vec3(0.78, 0.3, 0.46)', 'vec3(1.0, 0.72, 0.82)'), PINK2 = pink('vec3(0.8, 0.52, 0.62)', 'vec3(1.0, 0.9, 0.94)');
+// липа для аллей: ровный ствол, первые ветки выше машин, плотная круглая крона. Листва — те же ветки с листьями, что у дуба,
+// но собранные в компактный шар (сами листья не сжимаются), нормали — от центра кроны, поэтому свет ложится мягко, пушисто
+function linden([[bg, bm], [lg, lm]]) {
+  lg.computeBoundingBox(); const B = lg.boundingBox, C = B.getCenter(new THREE.Vector3()), S = B.getSize(new THREE.Vector3()).multiplyScalar(0.5), y0 = B.min.y, Y = 6.5, RX = 2.35, RY = 3.1, bot = 3.9;
+  const f = r => Math.min(1.02, r ** 0.72), D = new THREE.Vector3(), g = lg.clone(), P = g.attributes.position, N = g.attributes.normal, done = new Uint8Array(P.count);
+  for (const T of pieces(lg)) { const V = [...new Set(T)]; let x = 0, y = 0, z = 0; for (const i of V) { x += P.getX(i); y += P.getY(i); z += P.getZ(i); } x /= V.length; y /= V.length; z /= V.length; D.set((x - C.x) / S.x, (y - C.y) / S.y, (z - C.z) / S.z); const r = D.length() || 1e-3, k = f(r) / r; const nx = D.x * k * RX, ny = Y + D.y * k * RY, nz = D.z * k * RX;
+    for (const i of V) { if (done[i]) continue; done[i] = 1; const px = nx + (P.getX(i) - x) * 0.92, py = ny + (P.getY(i) - y) * 0.92, pz = nz + (P.getZ(i) - z) * 0.92; P.setXYZ(i, px, Math.max(py, 3.05), pz); D.set(px / RX, (py - Y + 0.8) / RY, pz / RX).normalize(); N.setXYZ(i, D.x * 0.8 + N.getX(i) * 0.2, D.y * 0.8 + N.getY(i) * 0.2, D.z * 0.8 + N.getZ(i) * 0.2); } }
+  g.normalizeNormals(); g.boundingBox = null; g.computeBoundingSphere();
+  // ствол и ветки: до кроны — вытянуты вверх, внутри кроны — поджаты под её размер
+  const b = bg.clone(), Q = b.attributes.position; for (let i = 0; i < Q.count; i++) { const x = Q.getX(i), y = Q.getY(i), z = Q.getZ(i), t = Math.min(1, y / y0), u = Math.max(0, (y - y0) / (B.max.y - y0)), w = 0.62 - 0.27 * Math.min(1, u * 3), rr = Math.hypot(x, z) * w, lim = 0.35 + 1.75 * Math.sin(Math.PI * Math.min(1, u * 0.9 + 0.1)), q = rr > lim ? w * lim / rr : w; Q.setXYZ(i, x * q, t * bot + u * (Y + RY * 0.86 - bot), z * q); }
+  b.computeVertexNormals(); b.boundingBox = null; b.computeBoundingSphere(); return [[b, bm], [g, lm]];
+}
 class TreeLayer {
   constructor(ed) {
     this.ed = ed; this.group = new THREE.Group(); this.K = {}; this.cx = 1e9; this.cy = 0; this.cz = 0; this.build();
@@ -276,6 +290,8 @@ class TreeLayer {
       const T = !H.olive && TK.oakA; if (T) { const top = H.oakA.far[1];
         kind('olive', [[[T.bark, [T.leaf[0], tinted(T.leaf[1], OLIVE, 'olive')]], 150, 48]], [[T.imp[0], tinted(T.imp[1], OLIVE, 'olive-imp')], top && [top[0], tinted(top[1], OLIVE, 'olive-top')]]); }
     }
+    for (const [n, q] of [['linden', 'oakA'], ['lindenB', 'ash']]) if (!H[n] && TK?.[q]) { const T = TK[q], P = linden([T.bark, T.leaf]), I = R.bakePalm(P); kind(n, [[P, 150, 48]], [I, bakeTop(P, rd)]); }
+    if (PK) { const P = PK.map(([g, m]) => { const o = g.clone(), a = o.attributes.position; for (let i = 0; i < a.count; i++) a.setY(i, a.getY(i) + 2.6 * Math.min(1, a.getY(i) / 3)); o.boundingBox = null; o.computeBoundingSphere(); return [o, m]; }); kind('palmhi', [[P, 170, 48]], [R.bakePalm(P), bakeTop(P, rd)]); }
     if (PK) kind('palm', [[PK, 170, 48]], [R.palmImp, bakeTop(PK, rd)]);
     if (!H.cypress) { const m = cypressMat(); kind('cypress', [[[[cypressGeo(10, 12, 7), m]], 320, 400]], [[cypressGeo(5, 4, 9), m]], { cyp: true }); }
     if (RK) for (const n of ['namaqualand_boulder_05', 'namaqualand_boulder_02', 'coast_rocks_05', 'rock_moss_set_01', 'rock_face_01', 'mountainside', 'namaqualand_cliff_01', 'rock_face_02']) if (RK[n]) kind(n, [[RK[n].hi, 160, 40], [RK[n].lo, 2600, 400]], [], { rk: RK[n] });
