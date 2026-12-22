@@ -286,7 +286,7 @@ export async function loadPhoto(aniso = 8) {
   await Promise.all(jobs.flatMap(([n, kinds]) => kinds.map(async k => {
     const id = n + '_' + k, b64 = window.__TEX?.[id];
     try {
-      const t = await L.loadAsync(b64 ? 'data:image/webp;base64,' + b64 : 'textures/' + id + '.webp');
+      const t = await L.loadAsync(b64 ? 'data:image/webp;base64,' + b64 : 'textures/' + id + '.webp' + (window.__H?.['textures/' + id + '.webp'] ? '?h=' + window.__H['textures/' + id + '.webp'] : ''));
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, aniso);
       t.colorSpace = k === 'd' || k === 'e' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       PHOTO[id] = t;

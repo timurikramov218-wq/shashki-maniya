@@ -11,12 +11,21 @@ const js = res.outputFiles[0].text;
 // для сайта: тот же бандл в js/app.js с версией в адресе — Safari не берёт старый код из кэша после обновления
 { const v = (await import('crypto')).createHash('md5').update(js).digest('hex').slice(0, 8);
   fs.writeFileSync('js/app.js', js);
-  const ih = fs.readFileSync('index.html', 'utf8').replace(/<script type="module" src="js\/(main|app)\.js[^"]*"><\/script>/, `<script type="module" src="js/app.js?v=${v}"></script>`);
+  const crypto = await import('crypto'), md = f => crypto.createHash('md5').update(fs.readFileSync(f)).digest('hex').slice(0, 8);
+  // отпечатки моделей и текстур: адрес меняется только вместе с файлом, поэтому sw.js хранит их на устройстве
+  const H = {}; for (const [d, x] of [['models', '.glb'], ['textures', '.webp']]) for (const f of fs.readdirSync(d).sort()) if (f.endsWith(x)) H[d + '/' + f] = md(d + '/' + f);
+  const PRE = ['three.module.js', ...['postprocessing/EffectComposer', 'postprocessing/MaskPass', 'postprocessing/Pass', 'postprocessing/RenderPass', 'postprocessing/ShaderPass', 'postprocessing/OutputPass', 'postprocessing/UnrealBloomPass', 'shaders/CopyShader', 'shaders/LuminosityHighPassShader', 'shaders/OutputShader', 'objects/Reflector', 'environments/RoomEnvironment', 'utils/BufferGeometryUtils', 'loaders/GLTFLoader', 'libs/meshopt_decoder.module'].map(f => 'addons/' + f + '.js')];
+  const vend = crypto.createHash('md5').update(PRE.map(f => md('vendor/' + f)).join()).digest('hex').slice(0, 8);
+  fs.writeFileSync('sw.js', fs.readFileSync('tools/sw.src.js', 'utf8').replace('__VENDOR__', vend));
+  const ih = fs.readFileSync('index.html', 'utf8').replace(/<script type="module" src="js\/(main|app)\.js[^"]*"><\/script>/, `<script type="module" src="js/app.js?v=${v}"></script>`)
+    .replace(/<link rel="stylesheet" href="style\.css[^"]*">/, `<link rel="stylesheet" href="style.css?v=${md('style.css')}">`)
+    .replace(/src="splash\.jpg[^"]*"/, `src="splash.jpg?v=${md('splash.jpg')}"`)
+    .replace(/<!--pre-->[\s\S]*?<!--\/pre-->/, `<!--pre-->\n${PRE.map(f => `<link rel="modulepreload" href="./vendor/${f}">`).join('\n')}\n<link rel="modulepreload" href="js/app.js?v=${v}">\n<script>window.__H=${JSON.stringify(H)}</script>\n<!--/pre-->`);
   fs.writeFileSync('index.html', ih); }
-let html = fs.readFileSync('index.html', 'utf8');
+let html = fs.readFileSync('index.html', 'utf8').replace(/<!--pre-->[\s\S]*?<!--\/pre-->\n?/, '');
 const css = fs.readFileSync('style.css', 'utf8');
-if (fs.existsSync('splash.jpg')) html = html.replace('src="splash.jpg"', 'src="data:image/jpeg;base64,' + fs.readFileSync('splash.jpg').toString('base64') + '"');
-html = html.replace('<link rel="stylesheet" href="style.css">', () => `<style>${css}</style>`);
+if (fs.existsSync('splash.jpg')) html = html.replace(/src="splash\.jpg[^"]*"/, 'src="data:image/jpeg;base64,' + fs.readFileSync('splash.jpg').toString('base64') + '"');
+html = html.replace(/<link rel="stylesheet" href="style\.css[^"]*">/, () => `<style>${css}</style>`);
 html = html.replace('{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }',
   '{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }');
 const models = fs.existsSync('models') ? fs.readdirSync('models').filter(f => f.endsWith('.glb') && !EXTERNAL.includes(f)) : [];

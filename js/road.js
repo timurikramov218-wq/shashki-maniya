@@ -1499,8 +1499,8 @@ export class Road {
     for (let ci = Math.max(0, c0); ci <= c1 && built < (this.burst || 1); ci++) if (!this.chunks.has(ci)) {
       const g = this.buildChunk(ci); this.chunks.set(ci, g); built++;
       // шейдеры новых материалов компилируются в фоне (KHR_parallel_shader_compile) — кусок появляется, когда готов, без рывка
-      if (this.burst > 1 || !this.renderer?.compileAsync) this.scene.add(g);
-      else this.renderer.compileAsync(g, this.camera, this.scene).catch(() => {}).then(() => { if (this.chunks.get(ci) === g) this.scene.add(g); });
+      if (this.burst > 1 || !this.compile) this.scene.add(g);
+      else this.compile(g, this.scene).catch(() => {}).then(() => { if (this.chunks.get(ci) === g) this.scene.add(g); });
     }
     return built;
   }

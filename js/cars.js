@@ -288,13 +288,24 @@ function buildTruck(T, add, P, brake) {
 
 // ----- загрузка GLB-моделей -----
 export const MODELS = new Map();
+// адрес файла с отпечатком содержимого (?h=…): пока файл не поменялся, он берётся из памяти устройства (sw.js), а не из сети
+export const assetUrl = url => { const h = window.__H?.[url]; return h ? url + '?h=' + h : url; };
+// файл модели; prefetchModel можно вызвать заранее — скачивание идёт, пока игра занята другим
+const BYTES = new Map();
+export function prefetchModel(id, url) {
+  let p = BYTES.get(id); if (p) return p;
+  const un = t => Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, in64 = window.__MODELS?.[id], ext = window.__EXT?.[id], get = async (u, k) => { const r = await fetch(u); if (!r.ok) throw Error(u + ' ' + r.status); return r[k](); };
+  p = in64 ? Promise.resolve().then(() => un(in64)) : ext ? get(ext, 'text').then(t => un(t.trim())) : get(assetUrl(url), 'arrayBuffer');
+  p.catch(() => BYTES.delete(id)); BYTES.set(id, p); return p;
+}
 export async function loadModels(list) {
   if (!list.length) return;
+  for (const [id, url] of list) prefetchModel(id, url);
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
   await MeshoptDecoder.ready;
   const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
-  await Promise.all(list.map(async ([id, url]) => { try { let b64 = window.__MODELS?.[id]; if (!b64 && window.__EXT?.[id]) b64 = (await (await fetch(window.__EXT[id])).text()).trim(); MODELS.set(id, (b64 ? await L.parseAsync(Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer, '') : await L.loadAsync(url)).scene); } catch (e) { console.warn('model', id, e); } }));
+  await Promise.all(list.map(async ([id, url]) => { try { const buf = await prefetchModel(id, url); MODELS.set(id, (await L.parseAsync(buf, '')).scene); } catch (e) { console.warn('model', id, e); } finally { BYTES.delete(id); } }));
 }
 
 // ----- главная машина из GLB: масштаб под реальную длину, колёса на отдельных осях, кузов отдельно (крен) -----

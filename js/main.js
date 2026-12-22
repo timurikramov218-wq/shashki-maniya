@@ -10,7 +10,7 @@ import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
-import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRR, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L } from './cars.js';
+import { prefetchModel, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRR, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L } from './cars.js';
 import { Traffic } from './traffic.js';
 import { EngineDSP, engineCfg, workletSrc } from './engine.js';
 import { mp, MAX_PLAYERS } from './mp.js';
@@ -41,7 +41,10 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: false, 
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.debug.checkShaderErrors = false;   // не ждать видеокарту после каждого шейдера
 const scene = new THREE.Scene();
+// собрать шейдеры заранее и в фоне — под тот же буфер, в который рисует игра (иначе они собираются второй раз при первом кадре)
+const compileFor = (obj, target) => { const old = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); try { return renderer.compileAsync(obj, camera, target || null); } catch (e) { return Promise.reject(e); } finally { renderer.setRenderTarget(old); } };
 const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 9000); camera.layers.enable(1);   // слой 1 — трава и цветы: видны в кадре, не в отражении озера
 scene.fog = new THREE.Fog(0x000000, 200, 2000);
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
@@ -2538,16 +2541,33 @@ function freeCar(id) {
   for (const t of own) t.dispose(); for (const m of mats) m.dispose();
   MODELS.delete(id);
 }
-// Где ставить камеры «Капот» и «Бампер» у конкретной машины: лучами сверху меряем профиль кузова
+// Где ставить камеры «Капот» и «Бампер» у конкретной машины: меряем профиль кузова
 // по продольной линии, находим капот и основание лобового стекла (там профиль резко идёт вверх).
 function carCams(c) {
   c.updateMatrixWorld(true);
   const meshes = []; c.traverseVisible(o => { if (o.isMesh && !o.isSprite && o.material && o.material.blending !== THREE.AdditiveBlending && !o.material.isShaderMaterial) meshes.push(o); });
-  const rc = new THREE.Raycaster(), dn = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3();
-  const box = new THREE.Box3(); for (const m of meshes) box.expandByObject(m, true);
-  const top = (x, z) => { o.set(x, box.max.y + 1, z); rc.set(o, dn); const h = rc.intersectObjects(meshes, false)[0]; return h ? h.point.y : -1; };
+  const bb = new THREE.Box3(), box = new THREE.Box3(); for (const m of meshes) box.expandByObject(m, true);
   const zF = box.max.z, prof = [];
-  for (let z = zF - 0.05; z > box.min.z * 0.2; z -= 0.05) prof.push({ z, y: Math.max(top(0.32, z), top(-0.32, z)) });   // в стороне от эмблемы и «гребня» капота
+  for (let z = zF - 0.05; z > box.min.z * 0.2; z -= 0.05) prof.push({ z, y: -1 });   // в стороне от эмблемы и «гребня» капота (x = ±0.32)
+  // самая высокая точка кузова над каждой z: сечения всех треугольников плоскостями x = ±0.32 за один проход (лучами было в сотни раз дольше)
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), V = [A, B, C];
+  for (const m of meshes) {
+    const g = m.geometry, pos = g.attributes.position, ix = g.index, all = ix ? ix.count : pos.count, flip = m.matrixWorld.determinant() < 0 ? -1 : 1, multi = Array.isArray(m.material);
+    if (!g.boundingBox) g.computeBoundingBox(); bb.copy(g.boundingBox).applyMatrix4(m.matrixWorld); if (bb.min.x > 0.32 || bb.max.x < -0.32 || (bb.min.x > -0.32 && bb.max.x < 0.32)) continue;
+    for (const { start, count, materialIndex } of multi ? g.groups : [{ start: 0, count: all, materialIndex: 0 }]) {
+      const side = (multi ? m.material[materialIndex] : m.material)?.side; if (side === undefined) continue;
+      for (let i = start, e = Math.min(all, start + count); i + 2 < e; i += 3) {
+        for (let k = 0; k < 3; k++) V[k].fromBufferAttribute(pos, ix ? ix.getX(i + k) : i + k).applyMatrix4(m.matrixWorld);
+        const ny = ((B.z - A.z) * (C.x - A.x) - (B.x - A.x) * (C.z - A.z)) * flip; if (Math.abs(ny) < 1e-12 || (side === THREE.FrontSide && ny < 0) || (side === THREE.BackSide && ny > 0)) continue;
+        for (const X of [0.32, -0.32]) {
+          let n = 0, z0 = 0, y0 = 0, z1 = 0, y1 = 0;
+          for (let k = 0; k < 3; k++) { const p = V[k], q = V[(k + 1) % 3], a = p.x - X, b = q.x - X; if ((a < 0) === (b < 0)) continue; const f = a / (a - b), z = p.z + (q.z - p.z) * f, y = p.y + (q.y - p.y) * f; if (n++) { z1 = z; y1 = y; } else { z0 = z; y0 = y; } }
+          if (n < 2) continue; if (z0 > z1) { let t = z0; z0 = z1; z1 = t; t = y0; y0 = y1; y1 = t; }
+          for (let j = Math.max(0, Math.ceil((zF - 0.05 - z1) / 0.05 - 1e-6)); j < prof.length && prof[j].z >= z0; j++) { if (prof[j].z > z1) continue; const y = z1 - z0 < 1e-9 ? Math.max(y0, y1) : y0 + (y1 - y0) * (prof[j].z - z0) / (z1 - z0); if (y > prof[j].y) prof[j].y = y; }
+        }
+      }
+    }
+  }
   // крыша — максимум профиля; от её начала идём вперёд по лобовому стеклу, пока профиль круто падает: там основание стекла
   let k = -1, best = 0;   // середина лобового стекла — самый крутой подъём в передней половине (нос не считаем)
   for (let j = 4; j < prof.length; j++) { if (prof[j].z > zF * 0.6 || prof[j].z < 0 || prof[j - 4].y < 0) continue; const d = prof[j].y - prof[j - 4].y; if (d > best) { best = d; k = j; } }
@@ -2630,13 +2650,20 @@ const bootUI = (() => {
   };
 })();
 
+// файлы игры остаются на устройстве: в следующий раз они не качаются, даже после обновления игры (меняются только новые)
+function saveForNext() {
+  if (window.__EXT || !window.__H || !('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => r.active.postMessage({ keep: performance.getEntriesByType('resource').map(e => e.name) })).catch(() => {});
+}
 (async function boot() {
-  makeTextures(renderer.capabilities.getMaxAnisotropy());
-  road = new Road(scene, ORDER); road.renderer = renderer; road.camera = camera;
-  traffic = new Traffic(scene, road);
-  // для гаража нужна только выбранная машина — её и ждём; весь мир качается параллельно и не держит заставку
+  // сначала качается машина, сразу за ней — всё остальное, пока игра собирает гараж
   const sel = CARS[save.car] ? save.car : DEF_CAR;
   const WORLD = [['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb'], ['palm', 'models/palm.glb'], ['savanna', 'models/savanna.glb']];
+  const net = window.__EXT ? null : prefetchModel(sel, CARS[sel].url).catch(() => {}).then(() => { for (const [id, url] of WORLD) prefetchModel(id, url).catch(() => {}); });
+  makeTextures(renderer.capabilities.getMaxAnisotropy());
+  road = new Road(scene, ORDER); road.renderer = renderer; road.camera = camera; road.compile = compileFor;
+  traffic = new Traffic(scene, road);
+  // для гаража нужна только выбранная машина — её и ждём; весь мир качается параллельно и не держит заставку
   bootUI.step(0.05, 'Загрузка машины');
   const heroP = loadModels([[sel, CARS[sel].url]]);
   let wDone = 0; const wN = WORLD.length + 1, runBtn = $('btn-run'), runLbl = runBtn.textContent;
@@ -2657,12 +2684,12 @@ const bootUI = (() => {
   showBest();
   bootUI.step(0.85, 'Подготовка гаража');
   await new Promise(r => setTimeout(r, 30));
-  try { renderer.compile(garage.scene, camera); } catch {}
+  await Promise.race([compileFor(garage.scene).catch(() => {}), new Promise(r => setTimeout(r, 6000))]);
   frame();
   // ждём пару кадров, чтобы гараж уже был нарисован под заставкой
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   bootUI.finish();
-  worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; });
+  worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
   window.__sm = { openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
