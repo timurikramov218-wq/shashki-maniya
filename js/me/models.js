@@ -55,6 +55,7 @@ export const NAT = {
 };
 // кисти «лес»: какие деревья и как часто
 export const FOREST = {
+  f_palm: { name: 'Пальмы', mix: [['palm', 1]], gap: 7.5 },
   f_pine: { name: 'Сосновый лес', mix: [['pine', 0.85], ['bush', 0.15]], gap: 6.5 },
   f_oak: { name: 'Лиственный лес', mix: [['oak', 0.7], ['bush', 0.2], ['olive', 0.1]], gap: 7 },
   f_med: { name: 'Маквис', mix: [['olive', 0.32], ['cypress', 0.18], ['oak', 0.1], ['bush', 0.4]], gap: 5.5 },
