@@ -28,6 +28,7 @@ import { PHOTO } from './textures.js';
 import { makeTuner, prepTune, applyLook, stageBay, RIMS, CALS, FINISH } from './tuning.js';
 import { MapEditor } from './me/editor.js';
 import { City } from './me/city.js';
+import { moonlight } from './w/clock.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('ru-RU');
@@ -1986,8 +1987,8 @@ const SEAT = {
   e63: { side: 0.38, y: 1.1, z: -0.15 },
   m6: { side: 0.38, y: 1.07, z: -0.25 }, m5: { side: 0.38, y: 1.17, z: -0.25 }, x7: { side: 0.4, y: 1.4, z: -0.15 },
   vantage: { side: 0.36, y: 1.0, z: -0.45 }, cayenne: { side: 0.4, y: 1.3, z: -0.2 },
-  rr: { side: 0.4, y: 1.41, z: -0.05 }, dbx: { side: 0.4, y: 1.3, z: -0.2 }, urus: { side: 0.4, y: 1.25, z: -0.2 }, sterrato: { side: 0.36, y: 1.0, z: -0.3 }, m4csl: { side: 0.36, y: 1.08, z: -0.45 }, puro: { side: 0.4, y: 1.2, z: -0.3 },
-  // у S-Class Maybach, M5 CS и GLE салон в моделях не проработан — вида из салона нет
+  dbx: { side: 0.4, y: 1.3, z: -0.2 }, urus: { side: 0.4, y: 1.25, z: -0.2 }, sterrato: { side: 0.36, y: 1.0, z: -0.3 }, m4csl: { side: 0.36, y: 1.08, z: -0.45 }, puro: { side: 0.4, y: 1.2, z: -0.3 },
+  // у S-Class Maybach, M5 CS, GLE и Range Rover салон в моделях не проработан — вида из салона нет
 };
 const camOK = i => !CAMS[i].seat || !!SEAT[save.car];
 save.cam = (save.cam | 0) % CAMS.length;
@@ -2189,6 +2190,7 @@ function makeSeaMat() {
   return m;
 }
 const SEA_TMP = new THREE.Color(), TUN_FOG = new THREE.Color(0x8a8072), TUN_SKY = new THREE.Color(0xfff1dc), TUN_GND = new THREE.Color(0x6a6258);
+const litDir = new THREE.Vector3();
 function lighting(dt, t) {
   const L = LAT(), f = PF(fr);
   const el = THREE.MathUtils.degToRad(L.sunEl), az = THREE.MathUtils.degToRad(L.sunAz);
@@ -2197,14 +2199,14 @@ function lighting(dt, t) {
   const tun = f.tun ? 1 : 0; lighting.tun = (lighting.tun || 0) + (tun - (lighting.tun || 0)) * (1 - Math.exp(-dt * 3));
   const dark = 1 - lighting.tun * 0.85;
   const lit = Math.max(0.05, Math.min(1, (L.sunEl + 4) / 10));
-  sun.color.setHex(L.sunColor); sun.intensity = L.sunI * lit * dark;
+  sun.color.setHex(L.sunColor); const mI = moonlight(L, sunDir, litDir, sun.color); sun.intensity = Math.max(L.sunI * lit, mI) * dark;
   const px = f.x + f.rx * P.u, pz = f.z + f.rz * P.u;
-  sun.position.set(px + sunDir.x * 200, f.y + Math.max(30, sunDir.y * 200), pz + sunDir.z * 200); sun.target.position.set(px, f.y, pz);
+  sun.position.set(px + litDir.x * 200, f.y + Math.max(30, litDir.y * 200), pz + litDir.z * 200); sun.target.position.set(px, f.y, pz);
   hemi.color.setHex(L.hemiSky).lerp(TUN_SKY, lighting.tun); hemi.groundColor.setHex(L.hemiGround).lerp(TUN_GND, lighting.tun); hemi.intensity = THREE.MathUtils.lerp(L.hemiI, 1.6, lighting.tun);   // в тоннеле светят лампы
   scene.fog.color.setHex(L.fogColor).lerp(TUN_FOG, lighting.tun * 0.8); scene.fog.near = L.fogNear; scene.fog.far = L.fogFar;
   renderer.toneMappingExposure = L.exposure; bloom.strength = Math.max(L.bloom, 0.35 * lighting.tun);
   // ночь: окна, фонари, звёзды, фары
-  const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; for (const m of road.fm || []) m.emissiveIntensity = L.night * 0.85; for (const m of road.bm || []) m.emissiveIntensity = L.night; if (road.M.steel) road.M.steel.emissiveIntensity = L.night * 0.9; if (road.M.bridgeLit) road.M.bridgeLit.emissiveIntensity = L.night * 0.22; if (road.M.balc) road.M.balc.emissiveIntensity = L.night * 0.45; if (road.M.stInt) { road.M.stInt.emissiveIntensity = 0.55 + L.night * 0.45; road.M.stSign.emissiveIntensity = 0.35 + L.night * 0.6; } M.shop.emissiveIntensity = 0.1 + L.night * 0.85; M.hGlassLit.emissiveIntensity = L.night * 1.4 + (L.sunEl < 8 ? 0.15 : 0); WIND.value = t; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22); LAMP.value = L.night * 1.2; NIGHT.value = L.night;
+  const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; for (const m of road.fm || []) m.emissiveIntensity = L.night * 0.85; for (const m of road.bm || []) m.emissiveIntensity = L.night; if (road.M.steel) road.M.steel.emissiveIntensity = L.night * 0.9; if (road.M.bridgeLit) road.M.bridgeLit.emissiveIntensity = L.night * 0.22; if (road.M.balc) road.M.balc.emissiveIntensity = L.night * 0.45; if (road.M.stInt) { road.M.stInt.emissiveIntensity = 0.55 + L.night * 0.45; road.M.stSign.emissiveIntensity = 0.35 + L.night * 0.6; } M.shop.emissiveIntensity = 0.1 + L.night * 0.85; M.hGlassLit.emissiveIntensity = L.night * 1.4 + (L.sunEl < 8 ? 0.15 : 0); WIND.value = t; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22); LAMP.value = L.night * 1.7; NIGHT.value = L.night;
   M.road.userData.wet.value = L.wet; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.08 + L.night * 0.45 + lighting.tun * 0.4;
   sky.position.copy(camera.position);
   const skyChanged = skySys.update({ sun: sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, glow: Math.max(0.05, 1 - 0.65 * (biomeW(P.s, 'coast') + biomeW(P.s, 'savanna')) - 0.95 * L.rain), skyI: 1 - 0.5 * L.rain, night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark, time: t });
@@ -2272,7 +2274,7 @@ function updateHeadlights(dt, lit) {
   let kk = 14; if (HL.flash > 0) { HL.flash -= dt; const t = 0.75 - HL.flash, f = HL.flash > 0 && (t % 0.375) < 0.2 ? 1 : 0; if (f) { want = 1; high = 1; } else if (save.lights !== 2) high = 0; kk = 40; }
   const k = 1 - Math.exp(-dt * kk); HL.on += (want - HL.on) * k; HL.high += (high - HL.high) * k;
   const on = HL.on, dark = Math.max(lit, 0.08);
-  for (const sp of HL.spots) { sp.intensity = on * (260 + HL.high * 650); sp.angle = 0.44 - HL.high * 0.08; sp.penumbra = 1; sp.distance = 140 + HL.high * 120; }
+  for (const sp of HL.spots) { sp.intensity = on * (270 + HL.high * 700); sp.angle = 0.52 - HL.high * 0.1; sp.penumbra = 1; sp.distance = 190 + HL.high * 150; }
   if (HL.fan) { HL.fan.material.opacity = on * dark * (0.7 + HL.high * 0.25); HL.fan.scale.z = FAN_L * (1 + HL.high * 0.6); }
   HL.spots.forEach((sp, i) => sp.target.position.set((i ? 1 : -1) * 1.8, 0.35 + HL.high * 0.6, 34 + HL.high * 50));   // почти горизонтально: след на асфальте — вытянутый веер, а не круг
   beamMat.uniforms.uI.value = on * dark * (0.07 + HL.high * 0.05);
@@ -2352,7 +2354,6 @@ function placePlayer(dt) {
     w.spin.rotation.x += Math.sign(dA) * Math.min(Math.abs(dA), 0.32);
     if (w.front) w.m.rotation.y = P.steer;
   }
-  if (car.userData.steerWheel) { car.userData.steerWheel.rotation.z = -P.steer * 5; const on = !!CAMS[save.cam].inside; for (const o of car.userData.fine) o.visible = on; const g = car.userData.seatGlass; if (g) { g.opacity = on ? 0.1 : 0.55; g.envMapIntensity = on ? 0.35 : 1.6; } }   // руль крутится вместе с колёсами
   if (car.userData.blurMat) car.userData.blurMat.opacity = P.lock > 0.5 ? 0 : Math.min(0.92, Math.max(0, (Math.abs(P.vx) * (1 + P.spin * 0.8) - 7) / 14));
   // фонари: габариты всегда, стоп-сигнал ярко; ночью и в тоннеле фары светят
   const lit = Math.max(curL.night, lighting.tun || 0), braking = (P.brk > 0.1 && P.vx > 0.5) || input.hand;
@@ -2482,7 +2483,7 @@ function frame() {
     medNow = true; audio.update(null, false);
     const L = med.update(rdt, t), u = grade.uniforms, M = road.M;
     renderer.toneMappingExposure = L.exposure; bloom.strength = L.bloom * (1 - med.cam.k * 0.85);
-    M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * 0.38; LAMP.value = L.night * 1.2; NIGHT.value = L.night; WIND.value = t;
+    M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * 0.38; LAMP.value = L.night * 1.7; NIGHT.value = L.night; WIND.value = t;
     sky.position.copy(med.camera.position);
     const ch = skySys.update({ sun: med.sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, glow: 1, skyI: 1, night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark: 1, time: t });
     if (!envRT || t - envT > 3 || (ch && t - envT > 0.5)) { envT = t; updateEnv(L.night); }
@@ -2615,7 +2616,7 @@ function freeCar(id) {
 // по продольной линии, находим капот и основание лобового стекла (там профиль резко идёт вверх).
 function carCams(c) {
   c.updateMatrixWorld(true);
-  const meshes = []; c.traverseVisible(o => { if (o.isMesh && !o.isSprite && !o.userData.cabin && o.material && o.material.blending !== THREE.AdditiveBlending && !o.material.isShaderMaterial) meshes.push(o); });
+  const meshes = []; c.traverseVisible(o => { if (o.isMesh && !o.isSprite && o.material && o.material.blending !== THREE.AdditiveBlending && !o.material.isShaderMaterial) meshes.push(o); });
   const bb = new THREE.Box3(), box = new THREE.Box3(); for (const m of meshes) box.expandByObject(m, true);
   const zF = box.max.z, prof = [];
   for (let z = zF - 0.05; z > box.min.z * 0.2; z -= 0.05) prof.push({ z, y: -1 });   // в стороне от эмблемы и «гребня» капота (x = ±0.32)

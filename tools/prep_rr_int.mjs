@@ -1,6 +1,6 @@
-// Range Rover: исходная модель без переделок. Салон строит js/rrint.js.
+// Range Rover: исходная модель без переделок. Салона нет.
 // · кузов и атлас — как в присланном файле (геометрия не меняется, текстура PNG как есть)
-// · колёса вынесены в WHEEL_xx (крутятся), стёкла — в RR_GLASS (в игре полупрозрачные, чтобы был виден салон)
+// · колёса вынесены в WHEEL_xx (крутятся), стёкла — в RR_GLASS (в игре блестят)
 // node prep_rr_int.mjs rr_source.glb out.glb
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';

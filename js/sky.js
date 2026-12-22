@@ -130,7 +130,7 @@ export class SkySystem {
           vec3 col = skyLUT(d);
           float up = max(d.y, 0.0);
           // ночь: тёмно-синий фон, засветка города у горизонта
-          col += mix(vec3(0.0035, 0.0055, 0.012), vec3(0.0012, 0.002, 0.0055), sqrt(up)) * uNight;
+          col += mix(vec3(0.020, 0.033, 0.068), vec3(0.006, 0.0105, 0.027), sqrt(up)) * uNight;
           col += uPollution * exp(-up * 7.0) * 0.55;
           // звёзды и Млечный Путь
           float clearN = uNight * smoothstep(0.0, 0.2, d.y);

@@ -6,19 +6,25 @@ import * as THREE from 'three';
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // ключевые состояния по высоте солнца (градусы): цвет и сила солнца, небо и земля (полусфера), туман, экспозиция, свечение, ночь, дымка
 const KEYS = [
-  { e: -18, sun: 0x9fb4ff, sI: 0.25, sky: 0x34446e, gnd: 0x1a1815, hI: 0.6, fog: 0x0a1020, fN: 220, fF: 2600, ex: 0.92, bl: 0.55, night: 1, tu: 2, ra: 0.2 },
-  { e: -8, sun: 0x9fb4ff, sI: 0.25, sky: 0x46558a, gnd: 0x211e1b, hI: 0.64, fog: 0x131b33, fN: 240, fF: 3000, ex: 0.9, bl: 0.5, night: 1, tu: 2, ra: 0.4 },
+  { e: -18, sun: 0x9fb4ff, sI: 0.25, sky: 0x5a72b0, gnd: 0x343a4a, hI: 1.15, fog: 0x1a2742, fN: 260, fF: 3200, ex: 1.08, bl: 0.5, night: 1, tu: 2, ra: 0.2 },
+  { e: -8, sun: 0x9fb4ff, sI: 0.25, sky: 0x647cba, gnd: 0x3a3e4c, hI: 1.1, fog: 0x202c4a, fN: 270, fF: 3300, ex: 1.04, bl: 0.48, night: 1, tu: 2, ra: 0.4 },
   { e: -3, sun: 0xff7a48, sI: 1.1, sky: 0x8a8cb4, gnd: 0x3a3030, hI: 0.7, fog: 0x8c6f8c, fN: 300, fF: 3800, ex: 0.82, bl: 0.4, night: 0.45, tu: 3.6, ra: 2.1 },
   { e: 2, sun: 0xff7e40, sI: 2.2, sky: 0xffb890, gnd: 0x3a4050, hI: 0.72, fog: 0xf0a070, fN: 320, fF: 4400, ex: 0.76, bl: 0.3, night: 0, tu: 4.5, ra: 2.6 },
   { e: 8, sun: 0xffae6a, sI: 2.8, sky: 0xffd6b0, gnd: 0x48503a, hI: 0.78, fog: 0xf0c39c, fN: 450, fF: 5200, ex: 0.78, bl: 0.26, night: 0, tu: 3.6, ra: 2.0 },
   { e: 20, sun: 0xffe0b4, sI: 3.2, sky: 0xd6e5f8, gnd: 0x56603e, hI: 0.82, fog: 0xd3dbe4, fN: 650, fF: 6000, ex: 0.82, bl: 0.22, night: 0, tu: 2.6, ra: 1.4 },
   { e: 45, sun: 0xfff3e0, sI: 3.4, sky: 0xcfe3ff, gnd: 0x5a6440, hI: 0.85, fog: 0xc4d8ea, fN: 800, fF: 6600, ex: 0.84, bl: 0.2, night: 0, tu: 2.2, ra: 1.2 },
 ];
-const GR = { day: [1.12, 1.07, [1.03, 1.01, 0.96]], gold: [1.14, 1.06, [1.07, 1.0, 0.94]], night: [1.1, 1.1, [0.95, 0.98, 1.07]], rain: [0.84, 1.04, [0.95, 1.0, 1.05]], fog: [0.9, 1.02, [1.0, 1.0, 1.02]] };
+const GR = { day: [1.12, 1.07, [1.03, 1.01, 0.96]], gold: [1.14, 1.06, [1.07, 1.0, 0.94]], night: [1.12, 1.03, [0.96, 0.99, 1.06]], rain: [0.84, 1.04, [0.95, 1.0, 1.05]], fog: [0.9, 1.02, [1.0, 1.0, 1.02]] };
 export const WEATHER = { clear: 'Ясно', clouds: 'Облачно', rain: 'Дождь', fog: 'Туман' };
 const cA = new THREE.Color(), cB = new THREE.Color(), cC = new THREE.Color();
 const mixHex = (a, b, t) => cA.setHex(a).lerp(cB.setHex(b), t).getHex();
 
+// лунный свет: солнце под горизонтом ночью почти ничего не давало. Луна светит оттуда же, где она нарисована на небе (sky.js), и даёт мягкие тени
+const MOON_C = new THREE.Color(0xb4c8ff);
+export function moonlight(L, sunDir, dir, color) {
+  const n = ss(0.55, 1, L.night) * (1 - 0.6 * (L.rain || 0)); if (n <= 0) { dir.copy(sunDir); return 0; }
+  const az = Math.atan2(sunDir.x, sunDir.z) + 2.6; dir.set(Math.sin(az) * Math.cos(0.55), Math.sin(0.55), Math.cos(az) * Math.cos(0.55)).normalize(); color.lerp(MOON_C, n); return 1.15 * n;
+}
 export class Clock {
   constructor() {
     this.h = 16.5;            // часы

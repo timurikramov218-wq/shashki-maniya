@@ -135,7 +135,7 @@ export class City {
   update(dt, t, x, z, P) {
     this.t = t; this.age = (this.age || 0) + dt; const e = this.ed, cam = this.camera.position, E = P ? { x, y: P._y + 2, z } : cam;
     if (P) { this.lastY = P._y; const s = this.surf(x, z, P._y, this._h); this.inTun = s.tu > 0; if (s.road && !s.tu && P.v > 2) this.lastOK = { x, z, y: s.y, tx: Math.sin(P.psi), tz: Math.cos(P.psi) }; }
-    e.objs.flush(); const w = this.mapOn ? null : wedge(this.camera); e.objs.trees.refresh({ position: this.mapOn ? cam : E }, false, w); e.objs.props.refresh(E.x, E.y, E.z, w); e.roads.signals(E, w); e.objs.fields.refresh(E.x, E.y, E.z, t); SPIN_T.value = t; e.ter.WU.uT.value = t; e.roads.SIGT.value = t; for (const f of e.objs.W.anim) f();
+    e.objs.flush(); const w = this.mapOn ? null : wedge(this.camera); e.objs.trees.refresh({ position: this.mapOn ? cam : E }, false, w); e.objs.props.refresh(E.x, E.y, E.z, w); e.roads.signals(E, w); e.objs.fields.refresh(E.x, E.y, E.z, t); SPIN_T.value = t; e.ter.WU.uT.value = t; e.ter.water.material.envMapIntensity = 1.1 - 0.95 * (this.clock.L.night || 0); e.roads.SIGT.value = t; for (const f of e.objs.W.anim) f();
     if (MODELS.size !== e.modN) { e.modN = MODELS.size; if (e.objs.trees.build()) { e.objs.treesDirty = true; } }
     if (this.miss && (this.mT = (this.mT || 0) + dt) > 3) { this.mT = 0; this.solids(); }
     if (e.graphDirty) { e.graphDirty = false; e.traffic.closed(); }   // догрузились дома и предметы — уточнить, какие заезды перекрыты

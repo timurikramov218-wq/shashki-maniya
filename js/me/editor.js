@@ -4,7 +4,8 @@
 // или джойстик слева — вращение и наклон; кнопка 2D — вид строго сверху. Отмена/повтор, автосохранение,
 // файл и код макета — по нему потом строится открытый мир.
 import * as THREE from 'three';
-import { Clock } from '../w/clock.js';
+import { farmUp } from './farm.js';
+import { Clock, moonlight } from '../w/clock.js';
 import { EdTerrain, TEMPLATES } from './terrain.js';
 import { MODELS } from '../cars.js';
 import { EdObjects, BLD, NAT, FOREST, dims, natKind } from './models.js';
@@ -111,13 +112,13 @@ export class MapEditor {
     const L = this.clock.light(), el = THREE.MathUtils.degToRad(L.sunEl), az = THREE.MathUtils.degToRad(L.sunAz), c = this.cam;
     this.sunDir.setFromSphericalCoords(1, Math.PI / 2 - el, az);
     const lit = Math.max(0.05, Math.min(1, (L.sunEl + 4) / 10));
-    this.sun.color.setHex(L.sunColor); this.sun.intensity = L.sunI * lit;
+    const D = this.litDir ||= new THREE.Vector3(); this.sun.color.setHex(L.sunColor); this.sun.intensity = Math.max(L.sunI * lit, moonlight(L, this.sunDir, D, this.sun.color));
     const ext = clamp(c.dist * 0.75, 60, 900), sc = this.sun.shadow.camera;
     sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix();
-    this.sun.target.position.set(c.x, c.y, c.z); this.sun.position.set(c.x + this.sunDir.x * 2000, c.y + Math.max(80, this.sunDir.y * 2000), c.z + this.sunDir.z * 2000);
+    this.sun.target.position.set(c.x, c.y, c.z); this.sun.position.set(c.x + D.x * 2000, c.y + Math.max(80, D.y * 2000), c.z + D.z * 2000);
     this.hemi.color.setHex(L.hemiSky); this.hemi.groundColor.setHex(L.hemiGround); this.hemi.intensity = L.hemiI;
     this.scene.fog.color.setHex(L.fogColor); const far = this.deff - c.dist; this.scene.fog.near = c.dist * 1.3 + 1800 + far; this.scene.fog.far = c.dist * 3 + 11000 + far;
-    this.ter.WU.uT.value = t; this.roads.SIGT.value = t;
+    this.ter.WU.uT.value = t; this.ter.water.material.envMapIntensity = 1.1 - 0.95 * L.night; this.roads.SIGT.value = t;
     this.ter.U.uGridC.value.setScalar(lerp(1, 0.13, L.night));   // ночью сетка не светится
     for (const f of this.objs.W.anim) f();
     // кисть: круг под пальцем
@@ -723,7 +724,7 @@ export class MapEditor {
     return { v: 1, app: 'shashki-mania-map', name: this.name, saved: new Date().toISOString(), map: { size: 2048, grid: 4, n: NV, water: 0, heightUnit: 0.1, h: 'deflate-raw int16, row deltas', p: 'deflate-raw uint8 x4: rock, grassrock, dry, sand' },
       legend: { objs: '[id, kind, x, z, rotY, seed, w, d, floors, scale, variant, text?]; fields (kinds a_*): w, d — full size in units of 4 m', nodes: '[id, x, z, trafficLight]', edges: '[id, nodeA, nodeB, type, lamps, tunnel?, bridgeStyle? (1 beam, 2 arch, 3 suspension, 4 cable-stayed, 5 truss, 6 stone viaduct), bridgeHeight?]', kinds: Object.fromEntries([...Object.entries(BLD).map(([k, b]) => [k, b.name]), ...Object.entries(NAT).map(([k, b]) => [k, b.name]), ...Object.entries(PROP).map(([k, b]) => [k, b.n]), ...Object.entries(RT).map(([k, b]) => [k, b.name])]) },
       stats: this.stats(), cam: [Math.round(this.cam.x), Math.round(this.cam.z), Math.round(this.cam.dist), +this.cam.yaw.toFixed(2), +this.cam.pitch.toFixed(2), this.cam.top ? 1 : 0, +this.cam.p3.toFixed(2)],
-      lights: 1, oaks: 2, ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
+      lights: 1, oaks: 2, farm: 1, ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
   }
   async apply(d) {
     if (!d || d.app !== 'shashki-mania-map') throw new Error('не тот файл');
@@ -740,7 +741,7 @@ export class MapEditor {
     for (const o of this.objs.list.values()) this.objs.place(o); this.objs.touchAll();
     this.name = d.name || this.name; if (d.cam) { const c = this.cam; [c.x, c.z, c.dist, c.yaw, c.pitch] = d.cam; c.top = !!d.cam[5]; c.k = c.top ? 1 : 0; c.p3 = d.cam[6] ?? 0.78; if (c.top) c.pitch = TOP; c.y = Math.max(0, T.h(c.x, c.z)); this.anim = null; this.viewBtn(); }
     this.undoS.length = 0; this.redoS.length = 0; this.select(null); this.marksUpd(); this.changed(); this.saved = true; this.dirtyT = 0;
-    this.oakN = d.oaks > 1 ? 0 : d.oaks ? this.medianSwap() : this.medianOaks();
+    this.oakN = d.oaks > 1 ? 0 : d.oaks ? this.medianSwap() : this.medianOaks(); this.farmN = d.farm ? 0 : farmUp(this, { PROP, NAT, kitReady, kitOf, dims });
   }
   // какое дерево посадить на газоне между полосами: среди песка — высокая пальма, в зелёных кварталах — липа (крона выше машин)
   alley(x, z, dx, dz, w) { const T = this.ter; let n = 0, s = 0; for (const a of [-14, 0, 14]) for (const b of [-w - 9, -w - 4, w + 4, w + 9]) { const i = Math.round((x + dx * a - dz * b + HM) / 4), j = Math.round((z + dz * a + dx * b + HM) / 4); if (i < 0 || j < 0 || i >= NV || j >= NV) continue; n++; if (T.P[(j * NV + i) * 4 + 3] > 120) s++; } return n && s / n > 0.34 ? 'palmhi' : 'linden'; }
@@ -780,7 +781,8 @@ export class MapEditor {
     for (const get of [() => this.vault.fromCloud(), bundled]) try { const q = await get(); if (q) { await this.apply(JSON.parse(q)); this.lit(); return; } } catch (e) { console.warn('load', e); }
     this.changed(); this.saved = true; this.dirtyT = 0;
   }
-  lit() { if (this.oakN) { this.toast('Липы и пальмы между дорог посажены: ' + this.oakN); this.oakN = 0; this.saveLocal(); }
+  lit() { if (this.farmN) { this.toast('Ферма на острове достроена: дорожки, двор, ровные поля'); this.farmN = 0; this.saveLocal(); }
+    if (this.oakN) { this.toast('Липы и пальмы между дорог посажены: ' + this.oakN); this.oakN = 0; this.saveLocal(); }
     if (this.litN) { this.toast('Светофоры добавлены на перекрёстки: ' + this.litN); this.litN = 0; this.saveLocal(); } }
   async newMap(kind, quiet) {
     if (!quiet) { this.push(); await this.saveLocal(true); }   // старая карта остаётся в «Сохранённых версиях»

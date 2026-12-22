@@ -4,8 +4,8 @@ import * as THREE from 'three';
 // sun: высота и азимут солнца в градусах; night: ночь — светятся окна, фонари, фары.
 export const BIOMES = {
   city: {
-    name: 'Ночной город', clouds: [0.55, 0.2], pollution: 0x2a170a, night: true, sun: [-8, 200], sunColor: 0x9fb4ff, sunI: 0.25, hemi: [0x3c4c80, 0x2a2018, 0.75],
-    fog: [0x0a0e1c, 160, 1100], sky: { turbidity: 2, rayleigh: 0.2 }, exposure: 0.9, bloom: 0.7,
+    name: 'Ночной город', clouds: [0.55, 0.2], pollution: 0x2a170a, night: true, sun: [-8, 200], sunColor: 0x9fb4ff, sunI: 0.25, hemi: [0x5a70ac, 0x40362e, 1.1],
+    fog: [0x182138, 200, 1500], sky: { turbidity: 2, rayleigh: 0.2 }, exposure: 1.04, bloom: 0.7,
     ground: [0x2b2d33, 0x23252b, 0x1d1f24], wet: 0.22, curve: 0.006, grade: 0.015, traffic: 1.3, lamps: 28, rails: true, wind: true, works: true,
   },
   desert: {
@@ -45,8 +45,8 @@ export const BIOMES = {
   },
   // новые биомы: рельеф и растительность берут у «родственного» (like), свои — свет, небо, слои земли (gl), густота (dens)
   nightway: {
-    name: 'Ночная трасса', like: 'forest', dens: 34, clouds: [0.4, 0.2], pollution: 0x1a120a, night: true, sun: [-10, 220], sunColor: 0x9fb4ff, sunI: 0.25, hemi: [0x3a4a78, 0x201e18, 0.7],
-    fog: [0x0b1020, 180, 1500], sky: { turbidity: 2, rayleigh: 0.2 }, exposure: 0.9, bloom: 0.6,
+    name: 'Ночная трасса', like: 'forest', dens: 34, clouds: [0.4, 0.2], pollution: 0x1a120a, night: true, sun: [-10, 220], sunColor: 0x9fb4ff, sunI: 0.25, hemi: [0x5a72b0, 0x343a40, 1.15],
+    fog: [0x1a2742, 230, 2100], sky: { turbidity: 2, rayleigh: 0.2 }, exposure: 1.08, bloom: 0.6,
     ground: [0x2f3a26, 0x3a4228, 0x4a4a3a], wet: 0.3, curve: 0.003, grade: 0.015, traffic: 1.1, lamps: 30, rails: true,
   },
   steppe: {

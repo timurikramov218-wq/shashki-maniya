@@ -498,8 +498,9 @@ export class EdRoads {
       P.push(pt(a, a.T, -a.w)); for (const v of q) P.push(v);
     }
     // асфальт: веер (у перекрёстка нет света фонарей по длине — только общий)
-    const A = G.asph, c = A.v(n.x, y, n.z, 0, 1, 0, n.x / 8, n.z / 8, WHITE, [0, 0, 0, 0]);
-    const ids = P.map(v => A.v(v[0], y, v[1], 0, 1, 0, v[0] / 8, v[1] / 8, WHITE, [0, 0, 0, 0]));
+    // сошлись одни грунтовки — перекрёсток тоже грунтовый
+    const dirt = L.every(l => l.R.dirt), A = dirt ? G.dirt : G.asph, us = dirt ? 5 : 8, ya = dirt ? y - 0.04 : y, X4 = dirt ? undefined : [0, 0, 0, 0], c = A.v(n.x, ya, n.z, 0, 1, 0, n.x / us, n.z / us, WHITE, X4);
+    const ids = P.map(v => A.v(v[0], ya, v[1], 0, 1, 0, v[0] / us, v[1] / us, WHITE, X4));
     for (let i = 0; i < ids.length; i++) A.t(c, ids[(i + 1) % ids.length], ids[i], 0, 1, 0);
     // углы: тротуар (бордюр, плитка, стенка вниз) или обочина
     for (let i = 0; i < k; i++) {
