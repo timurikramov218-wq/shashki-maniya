@@ -71,10 +71,11 @@ function rib(B, path, u0, y0, u1, y1, o = {}) {
 function at(path, s) {
   let k = 0; while (k < path.length - 2 && path[k + 1].s < s) k++;
   const a = path[k], b = path[k + 1] || a, f = b.s > a.s ? clamp((s - a.s) / (b.s - a.s), 0, 1) : 0;
-  return { x: lerp(a.x, b.x, f), z: lerp(a.z, b.z, f), y: lerp(a.y, b.y, f), dx: a.dx + (b.dx - a.dx) * f, dz: a.dz + (b.dz - a.dz) * f, dy: a.dy || 0, s };
+  return { x: lerp(a.x, b.x, f), z: lerp(a.z, b.z, f), y: lerp(a.y, b.y, f), dx: a.dx + (b.dx - a.dx) * f, dz: a.dz + (b.dz - a.dz) * f, dy: a.dy || 0, s, lm: a.lm };
 }
-// отрезок пути [s0, s1] (две точки, для штрихов и полос поперёк)
-const piece = (path, s0, s1) => { const a = at(path, s0), b = at(path, s1), l = Math.hypot(a.dx, a.dz) || 1; a.dx /= l; a.dz /= l; b.dx = a.dx; b.dz = a.dz; return [a, b]; };
+// отрезок пути [s0, s1] со всеми точками внутри (штрихи и полосы повторяют изгибы и перегибы дороги)
+const piece = (path, s0, s1) => { const out = [at(path, s0)]; for (const p of path) if (p.s > s0 + 0.05 && p.s < s1 - 0.05) out.push(p); out.push(at(path, s1));
+  for (const q of [out[0], out[out.length - 1]]) { const l = Math.hypot(q.dx, q.dz) || 1; q.dx /= l; q.dz /= l; } return out; };
 function segX(A, B, P, Q) {
   const rx = B.x - A.x, rz = B.z - A.z, sx = Q.x - P.x, sz = Q.z - P.z, d = rx * sz - rz * sx; if (Math.abs(d) < 1e-9) return null;
   const qx = P.x - A.x, qz = P.z - A.z, s = (qx * sz - qz * sx) / d, u = (qx * rz - qz * rx) / d;
@@ -199,9 +200,20 @@ export class EdRoads {
     for (let i = 0; i + 1 < chain.length; i++) { const e = this.addEdge(chain[i], chain[i + 1], t); if (e) out.push(e); }
     return out;
   }
+  // линия пальцем → дорога: сглаживаем дрожание, оставляем только нужные точки; к старым дорогам прилипают концы
+  // (и середина, если линия идёт прямо по дороге), друг к другу точки линии не прилипают
   addRoad(pts, t, r) {
-    const ids = [];
-    for (const [x, z] of pts) { const n = this.snap(x, z, r); if (ids[ids.length - 1] !== n.id) ids.push(n.id); }
+    const R = RT[t], old = new Set(this.nodes.keys()); let len = 0;
+    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    const L = tidy(pts, clamp(R.hwO * 0.3, 1.5, 4), clamp(R.bend * 0.9, 16, 70)), ids = [], near = Math.min(r, R.hwC + 3);
+    L.forEach(([x, z], i) => {
+      const end = i === 0 || i === L.length - 1, d = end ? r : near; let n = null, bd = d;
+      for (const m of this.nodes.values()) { if (!old.has(m.id) && !(i === L.length - 1 && L.length > 3 && m.id === ids[0] && len > r * 3)) continue; const q = Math.hypot(m.x - x, m.z - z); if (q < bd) { bd = q; n = m; } }
+      if (!n) { const q = this.nearestEdge(x, z, end ? r * 0.5 : 0);
+        if (q) { const A = this.nodes.get(q.e.a), B = this.nodes.get(q.e.b); n = q.t * q.len < 5 ? A : (1 - q.t) * q.len < 5 ? B : this.splitEdge(q.e, q.x, q.z); old.add(n.id); } }
+      if (!n) n = this.addNode(x, z);
+      if (ids[ids.length - 1] !== n.id) ids.push(n.id);
+    });
     const out = []; for (let i = 0; i + 1 < ids.length; i++) out.push(...this.link(ids[i], ids[i + 1], t));
     this.prune(); return out;
   }
@@ -240,16 +252,15 @@ export class EdRoads {
       }
       if (n.kind === 'junc' || n.kind === 'end') this.junction(n);
     }
-    for (const e of this.edges.values()) this.profile(e);
+    const chains = this.chains(); for (const c of chains) this.profile(c);
     // геометрия
     const G = { asph: new GB(4), dirt: new GB(), mark: new GB(), pave: new GB(), trim: new GB(), grass: new GB(), gravel: new GB(), conc: new GB(), pole: new GB(), lens: new GB(2) };
     const corr = new Map(), lamps = [];
-    for (const e of this.edges.values()) { const p = this.path(e); if (p) this.strip(G, p, e.R = RT[e.t], { e, lamps: e.lamps ? lamps : null, ja: this.isJ(e.a), jb: this.isJ(e.b), corr: corr.set('e' + e.id, []).get('e' + e.id) }); }
+    for (const c of chains) { const cr = []; this.strip(G, c.p, RT[c.t], { lamps, ja: this.isJ(c.na), jb: this.isJ(c.nb), corr: cr });
+      for (let i = 0; i < cr.length; i += 16) corr.set('c' + c.id + ':' + i, cr.slice(i, i + 16)); }
     for (const n of nodes.values()) {
       if (n.kind === 'none') continue;
-      const cl = corr.set('n' + n.id, []).get('n' + n.id);
-      if (n.kind === 'bend') { const p = this.arc(n); const l = n.L[0]; this.strip(G, p, l.R, { lamps: l.e.lamps || n.L[1].e.lamps ? lamps : null, corr: cl }); }
-      else if (n.kind === 'junc' || n.kind === 'end') this.junctionGeo(G, n, cl);
+      if (n.kind === 'junc' || n.kind === 'end') this.junctionGeo(G, n, corr.set('n' + n.id, []).get('n' + n.id));
     }
     // фонари — модели из набора зданий
     const parts = [];
@@ -287,32 +298,57 @@ export class EdRoads {
     }
     for (const l of L) { l.T = Math.min(l.T, 0.45 * l.e.len); this.trim(l, l.T); }
   }
-  // профиль дороги: рельеф, сглаженный окном; над водой — мост на 6.5 м с пандусами; у узлов — высота узла
-  profile(e) {
-    const T = this.ed.ter, A = this.nodes.get(e.a), B = this.nodes.get(e.b), n = Math.max(2, Math.ceil(e.len / 4)), ds = e.len / n;
-    const g = new Float32Array(n + 1), y = new Float32Array(n + 1), br = new Uint8Array(n + 1), dW = new Float32Array(n + 1), W = SMOOTH[e.t] || 3;
-    for (let i = 0; i <= n; i++) g[i] = T.hr(A.x + e.dx * i * ds, A.z + e.dz * i * ds);
-    for (let i = 0; i <= n; i++) { let s = 0, c = 0; for (let j = Math.max(0, i - W); j <= Math.min(n, i + W); j++) { s += Math.max(g[j], 0.6); c++; } y[i] = s / c; }
-    let lw = -1e6; for (let i = 0; i <= n; i++) { if (g[i] < 0.4) lw = i; dW[i] = (i - lw) * ds; }
-    lw = 1e6; for (let i = n; i >= 0; i--) { if (g[i] < 0.4) lw = i; dW[i] = Math.min(dW[i], (lw - i) * ds); }
-    for (let i = 0; i <= n; i++) { const s = i * ds; let v = Math.max(y[i], 6.5 - 0.085 * dW[i]); v = lerp(A.y, v, sst(e.ta, e.ta + 30, s)); v = lerp(B.y, v, sst(e.tb, e.tb + 30, e.len - s)); y[i] = v; br[i] = g[i] < 0.4 || v - g[i] > 4.5 ? 1 : 0; }
-    e.P = { n, ds, y, br };
+  // цепочки: дорога через все повороты от перекрёстка до перекрёстка — одна непрерывная лента
+  chains() {
+    const seen = new Set(), out = [], thru = id => { const k = this.nodes.get(id).kind; return k === 'bend' || k === 'straight'; };
+    const next = (e, id) => { const L = this.nodes.get(id).L; return L[0].e === e ? L[1].e : L[0].e; }, other = (e, id) => e.a === id ? e.b : e.a;
+    for (const e0 of this.edges.values()) {
+      if (seen.has(e0.id)) continue;
+      let e = e0, na = e0.a; while (thru(na)) { const q = next(e, na); if (q === e0) break; e = q; na = other(e, na); }   // начало цепочки (или кольцо)
+      const c = { id: e.id, t: e.t, na, edges: [], p: [] }, P = c.p; let id = na;
+      const put = (x, z, dx, dz, lm) => { const l = P[P.length - 1]; if (l && Math.hypot(l.x - x, l.z - z) < 0.05) { const m = Math.hypot(l.dx + dx, l.dz + dz) || 1; l.dx = (l.dx + dx) / m; l.dz = (l.dz + dz) / m; return; } P.push({ x, z, dx, dz, lm, y: 0, br: 0, s: l ? l.s + Math.hypot(l.x - x, l.z - z) : 0 }); };
+      for (;;) {
+        seen.add(e.id); c.edges.push(e);
+        const f = e.a === id, A = this.nodes.get(id), sg = f ? 1 : -1, s0 = f ? e.ta : e.tb, s1 = e.len - (f ? e.tb : e.ta), m = Math.max(1, Math.ceil((s1 - s0) / 3));
+        for (let i = 0; i <= m; i++) { const s = s0 + (s1 - s0) * i / m; put(A.x + e.dx * sg * s, A.z + e.dz * sg * s, e.dx * sg, e.dz * sg, e.lamps); }
+        id = other(e, id); if (!thru(id)) break;
+        const q = next(e, id), n = this.nodes.get(id); if (n.kind === 'bend') for (const a of this.arc(n, e)) put(a.x, a.z, a.dx, a.dz, e.lamps); n.at = P.length - 1; n.ch = c;
+        if (seen.has(q.id)) { c.loop = q === c.edges[0]; break; } e = q;
+      }
+      c.nb = id; out.push(c);
+    }
+    return out;
   }
-  path(e) {
-    const A = this.nodes.get(e.a), s0 = e.ta, s1 = e.len - e.tb, L = s1 - s0; if (L < 0.3) return null;
-    const m = Math.max(1, Math.ceil(L / 3)), P = e.P, out = [];
-    for (let i = 0; i <= m; i++) { const s = s0 + L * i / m, f = clamp(s / P.ds, 0, P.n), k = Math.min(P.n - 1, Math.floor(f)), u = f - k;
-      out.push({ x: A.x + e.dx * s, z: A.z + e.dz * s, y: lerp(P.y[k], P.y[k + 1], u), dx: e.dx, dz: e.dz, s: s - s0, br: P.br[Math.round(f)] }); }
-    return slopes(out);
+  // профиль цепочки: рельеф, сглаженный дважды; над водой — мост на 6.5 м с пандусами; у перекрёстков плавно выходит на их
+  // высоту. Мост на суше — только над глубоким и длинным провалом, иначе насыпь: дорога не дробится
+  profile(c) {
+    const T = this.ed.ter, P = c.p, n = P.length, len = P[n - 1].s, A = this.nodes.get(c.na), B = this.nodes.get(c.nb), W = (SMOOTH[c.t] || 3) * 4;
+    const g = P.map(p => T.hr(p.x, p.z)); let y = g.map(v => Math.max(v, 0.6));
+    for (let k = 0; k < 2; k++) { const o = new Array(n); let a = 0, b = 0, S = 0; for (let i = 0; i < n; i++) { while (b < n && P[b].s <= P[i].s + W) S += y[b++]; while (P[a].s < P[i].s - W) S -= y[a++]; o[i] = S / (b - a); } y = o; }
+    const dW = new Array(n); let lw = -1e6; for (let i = 0; i < n; i++) { if (g[i] < 0.4) lw = P[i].s; dW[i] = P[i].s - lw; }
+    lw = 1e6; for (let i = n - 1; i >= 0; i--) { if (g[i] < 0.4) lw = P[i].s; dW[i] = Math.min(dW[i], lw - P[i].s); }
+    y = y.map((v, i) => Math.max(v, 6.5 - 0.085 * dW[i]));
+    const Dv = Math.max(A.kind === 'junc' ? Math.abs(A.y - y[0]) : 0, B.kind === 'junc' ? Math.abs(B.y - y[n - 1]) : 0), Le = Math.min(len, Math.max(36, Dv * 10)) || 1; let ya = A.kind === 'junc' ? A.y : null, yb = B.kind === 'junc' ? B.y : null; if (c.loop) ya = yb = (y[0] + y[n - 1]) / 2;
+    for (let i = 0; i < n; i++) { const v = y[i], s = P[i].s, wa = ya === null ? 0 : 1 - sst(0, Le, s), wb = yb === null ? 0 : 1 - sst(0, Le, len - s); P[i].y = v + ((ya ?? 0) - y[0]) * wa + ((yb ?? 0) - y[n - 1]) * wb; }
+    // выравнивание с закреплёнными концами: без резких перегибов у перекрёстков (над водой ниже моста не опускаемся)
+    for (let k = 0; k < 30; k++) for (let j = 1; j < n - 1; j++) { const i = k & 1 ? n - 1 - j : j, a = P[i - 1], b = P[i], q = P[i + 1], u = (b.s - a.s) / Math.max(0.01, q.s - a.s); b.y = Math.max(b.y * 0.4 + lerp(a.y, q.y, u) * 0.6, dW[i] < 12 ? Math.min(b.y, 6.4) : -99); }
+    // мосты: вода или провал глубже 16 м; короткие куски на суше — насыпь, мосты рядом сливаются
+    const wet = g.map(v => v < 0.4), br = P.map((p, i) => wet[i] || p.y - g[i] > 16);
+    const runs = f => { const o = []; for (let i = 0; i < n; i++) if (f(i)) { const l = o[o.length - 1]; if (l && l[1] === i - 1) l[1] = i; else o.push([i, i]); } return o; };
+    for (const [a, b] of runs(i => !br[i])) if (a > 0 && b < n - 1 && P[b].s - P[a].s < 20) for (let i = a; i <= b; i++) br[i] = true;
+    for (const [a, b] of runs(i => br[i])) { let w = false; for (let i = a; i <= b; i++) w = w || wet[i]; if (!w && P[b].s - P[a].s < 40) for (let i = a; i <= b; i++) br[i] = false; }
+    P.forEach((p, i) => { p.br = br[i] ? 1 : 0; }); slopes(P);
+    for (const e of c.edges) e.br = br.some(v => v);
+    if (A.kind === 'end') A.y = P[0].y; if (B.kind === 'end') B.y = P[n - 1].y;
+    for (const e of c.edges) for (const id of [e.a, e.b]) { const q = this.nodes.get(id); if (q.ch === c && (q.kind === 'bend' || q.kind === 'straight')) q.y = P[Math.min(q.at, n - 1)].y; }
   }
-  // поворот: дуга по центру дороги
-  arc(n) {
-    const T = this.ed.ter, [l0, l1] = n.L, bx = l0.dx + l1.dx, bz = l0.dz + l1.dz, bl = Math.hypot(bx, bz) || 1, D = n.Rc / Math.sin(n.ga / 2);
+  // поворот: дуга по центру дороги, от дороги from к другой
+  arc(n, from) {
+    const [l0, l1] = n.L[0].e === from ? n.L : [n.L[1], n.L[0]], bx = l0.dx + l1.dx, bz = l0.dz + l1.dz, bl = Math.hypot(bx, bz) || 1, D = n.Rc / Math.sin(n.ga / 2);
     const ox = n.x + bx / bl * D, oz = n.z + bz / bl * D, p1 = [n.x + l0.dx * n.Lt, n.z + l0.dz * n.Lt], p2 = [n.x + l1.dx * n.Lt, n.z + l1.dz * n.Lt];
     const f1 = Math.atan2(p1[1] - oz, p1[0] - ox); let df = Math.atan2(p2[1] - oz, p2[0] - ox) - f1; while (df > Math.PI) df -= 2 * Math.PI; while (df < -Math.PI) df += 2 * Math.PI;
-    const m = Math.max(2, Math.ceil(Math.abs(df) * n.Rc / 3)), sg = Math.sign(df), out = [];
-    for (let i = 0; i <= m; i++) { const f = f1 + df * i / m, x = ox + Math.cos(f) * n.Rc, z = oz + Math.sin(f) * n.Rc, g = T.hr(x, z);
-      out.push({ x, z, y: n.y, dx: -Math.sin(f) * sg, dz: Math.cos(f) * sg, s: Math.abs(df) * n.Rc * i / m, br: g < 0.4 || n.y - g > 4.5 ? 1 : 0, dy: 0 }); }
+    const m = Math.max(2, Math.ceil(Math.abs(df) * n.Rc / 3), Math.ceil(Math.abs(df) / 0.14)), sg = Math.sign(df), out = [];
+    for (let i = 0; i <= m; i++) { const f = f1 + df * i / m; out.push({ x: ox + Math.cos(f) * n.Rc, z: oz + Math.sin(f) * n.Rc, dx: -Math.sin(f) * sg, dz: Math.cos(f) * sg }); }
     return out;
   }
   // полотно вдоль пути: асфальт, разметка, бордюры и тротуары (обочины), разделитель, мосты, фонари, зебры
@@ -320,7 +356,8 @@ export class EdRoads {
     const len = p[p.length - 1].s, hw = R.hwC, ho = R.hwO, md = R.med;
     // асфальт (со светом фонарей) или грунт
     if (R.dirt) { rib(G.dirt, p, -hw, -0.04, hw, -0.04, { world: true, us: 5, f: 'u' }); for (const sd of [-1, 1]) rib(G.dirt, p, sd * hw, -0.04, sd * hw, -0.8, { vy: true, us: 5, f: sd }); }
-    else rib(G.asph, p, -hw, 0, hw, 0, { world: true, us: 8, f: 'u', lamp: o.lamps ? [R.lamp, R.sw > 0 ? hw - 0.4 : ho - 0.6] : [0, 0] });
+    else for (let k0 = 0; k0 < p.length - 1;) { let k1 = k0 + 1; while (k1 < p.length - 1 && p[k1].lm === p[k0].lm) k1++;
+      rib(G.asph, p, -hw, 0, hw, 0, { k0, k1, world: true, us: 8, f: 'u', lamp: p[k0].lm ? [R.lamp, R.sw > 0 ? hw - 0.4 : ho - 0.6] : [0, 0] }); k0 = k1; }
     // мосты: участки подряд
     const runs = []; for (let k = 0; k < p.length; k++) { const b = p[k].br; if (!runs.length || runs[runs.length - 1].b !== b) runs.push({ b, k0: Math.max(0, k - (k ? 1 : 0)), k1: k }); else runs[runs.length - 1].k1 = k; }
     const top = R.sw > 0 ? 0.15 : R.dirt ? -0.04 : -0.03;
@@ -363,10 +400,10 @@ export class EdRoads {
       }
     }
     // фонари: с обеих сторон напротив друг друга (так же считается свет на асфальте)
-    if (o.lamps && R.lamp) for (let s = R.lamp / 2; s < len - 2; s += R.lamp) { const q = at(p, s), l = Math.hypot(q.dx, q.dz) || 1, dx = q.dx / l, dz = q.dz / l;
+    if (o.lamps && R.lamp) for (let s = R.lamp / 2; s < len - 2; s += R.lamp) { const q = at(p, s); if (!q.lm) continue; const l = Math.hypot(q.dx, q.dz) || 1, dx = q.dx / l, dz = q.dz / l;
       for (const sd of [-1, 1]) { const u = R.sw > 0 ? sd * (hw + 0.55) : sd * (ho + 0.4); o.lamps.push([q.x - dz * u, q.z + dx * u, q.y + (R.sw > 0 ? top : -0.03), dz * sd, -dx * sd]); } }
     // полосы для рельефа
-    if (o.corr) for (let k = 0; k + 1 < p.length; k += 2) { const a = p[k], b = p[Math.min(p.length - 1, k + 2)]; o.corr.push({ x0: a.x, z0: a.z, y0: a.y, x1: b.x, z1: b.z, y1: b.y, w: ho, br: a.br && b.br ? 1 : 0, lift: R.lift }); }
+    if (o.corr) for (let k = 0; k + 1 < p.length; k += 2) { const a = p[k], b = p[Math.min(p.length - 1, k + 2)]; o.corr.push({ x0: a.x, z0: a.z, y0: a.y, x1: b.x, z1: b.z, y1: b.y, w: ho, br: a.br && b.br ? 1 : 0, lift: R.lift, cut: Math.min(0.5, Math.abs(b.y - a.y) / Math.max(1, b.s - a.s) * 0.8) }); }
   }
   // асфальт перекрёстка (веер от центра), углы тротуаров, светофоры
   junctionGeo(G, n, cl) {
@@ -434,7 +471,7 @@ export class EdRoads {
   // полосы рельефа: сравниваем с прошлой сборкой, перестраиваем рельеф только там, где что-то поменялось
   corridors(corr) {
     const T = this.ed.ter, PAD = 50, box = [1e9, 1e9, -1e9, -1e9], grow = c => { if (c.c) { box[0] = Math.min(box[0], c.x - c.r); box[1] = Math.min(box[1], c.z - c.r); box[2] = Math.max(box[2], c.x + c.r); box[3] = Math.max(box[3], c.z + c.r); } else { box[0] = Math.min(box[0], c.x0 - c.w, c.x1 - c.w); box[1] = Math.min(box[1], c.z0 - c.w, c.z1 - c.w); box[2] = Math.max(box[2], c.x0 + c.w, c.x1 + c.w); box[3] = Math.max(box[3], c.z0 + c.w, c.z1 + c.w); } };
-    const sig = L => L.map(c => c.c ? [c.x, c.z, c.y, c.r, c.lift].map(v => v.toFixed(2)).join() : [c.x0, c.z0, c.y0, c.x1, c.z1, c.y1, c.w, c.br, c.lift].map(v => v.toFixed(2)).join()).join('|');
+    const sig = L => L.map(c => c.c ? [c.x, c.z, c.y, c.r, c.lift].map(v => v.toFixed(2)).join() : [c.x0, c.z0, c.y0, c.x1, c.z1, c.y1, c.w, c.br, c.lift, c.cut || 0].map(v => v.toFixed(2)).join()).join('|');
     let any = false; const next = new Map();
     for (const [k, L] of corr) { const s = sig(L), old = this.corr.get(k); next.set(k, { L, s }); if (!old || old.s !== s) { any = true; L.forEach(grow); if (old) old.L.forEach(grow); } }
     for (const [k, old] of this.corr) if (!next.has(k)) { any = true; old.L.forEach(grow); }
@@ -449,5 +486,17 @@ export class EdRoads {
     const q = this.nearestEdge(x, z, 2); if (q) return { edge: q.e };
     return null;
   }
+}
+// сглаживание и прореживание нарисованной линии: eps — допустимое отклонение, gap — самое короткое звено
+function tidy(pts, eps, gap) {
+  let P = pts.map(p => [p[0], p[1]]);
+  for (let k = 0; k < 2; k++) P = P.map((p, i) => i === 0 || i === P.length - 1 ? p : [(P[i - 1][0] + p[0] * 2 + P[i + 1][0]) / 4, (P[i - 1][1] + p[1] * 2 + P[i + 1][1]) / 4]);
+  const keep = new Uint8Array(P.length); keep[0] = keep[P.length - 1] = 1; const st = [[0, P.length - 1]];
+  while (st.length) { const [a, b] = st.pop(), dx = P[b][0] - P[a][0], dz = P[b][1] - P[a][1], l2 = dx * dx + dz * dz || 1e-6; let m = -1, md = eps;
+    for (let i = a + 1; i < b; i++) { const f = clamp(((P[i][0] - P[a][0]) * dx + (P[i][1] - P[a][1]) * dz) / l2, 0, 1), d = Math.hypot(P[a][0] + dx * f - P[i][0], P[a][1] + dz * f - P[i][1]); if (d > md) { md = d; m = i; } }
+    if (m > 0) { keep[m] = 1; st.push([a, m], [m, b]); } }
+  const Q = P.filter((p, i) => keep[i]), out = [Q[0]], last = Q[Q.length - 1];
+  for (let i = 1; i < Q.length - 1; i++) { const o = out[out.length - 1]; if (Math.hypot(Q[i][0] - o[0], Q[i][1] - o[1]) >= gap && Math.hypot(Q[i][0] - last[0], Q[i][1] - last[1]) >= gap) out.push(Q[i]); }
+  out.push(last); return out;
 }
 function slopes(p) { for (let i = 0; i < p.length; i++) { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)]; p[i].dy = (b.y - a.y) / Math.max(0.01, Math.hypot(b.x - a.x, b.z - a.z)); } return p; }

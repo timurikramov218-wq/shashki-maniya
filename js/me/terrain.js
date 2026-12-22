@@ -13,7 +13,7 @@ export const TEMPLATES = { plain: 'Равнина', island: 'Остров', coas
 export class EdTerrain {
   constructor(road) {
     this.H = new Float32Array(N2); this.D = new Float32Array(N2); this.P = new Uint8Array(N2 * 4);   // P: камень, горная трава, сухая земля, песок
-    this.Bd = new Float32Array(N2); this.By = new Float32Array(N2); this.Bb = new Uint8Array(N2); this.Bl = new Float32Array(N2);
+    this.Bd = new Float32Array(N2); this.By = new Float32Array(N2); this.Bb = new Uint8Array(N2); this.Bl = new Float32Array(N2); this.Bc = new Float32Array(N2);
     this.corr = [];   // полосы дорог { x0, z0, y0, x1, z1, y1, w, br } и круги перекрёстков { c: 1, x, z, y, r }
     const g = this.geo = new THREE.BufferGeometry(), pos = new Float32Array(N2 * 3), uv = new Float32Array(N2 * 2);
     for (let j = 0, k = 0; j < NV; j++) for (let i = 0; i < NV; i++, k++) { const x = -HM + i * RES, z = -HM + j * RES; pos[k * 3] = x; pos[k * 3 + 2] = z; uv[k * 2] = x / 9; uv[k * 2 + 1] = z / 9; }
@@ -111,8 +111,8 @@ export class EdTerrain {
   }
   // ---------- дороги на рельефе: полотно срезает и насыпает, у мостов земля не трогается ----------
   derive(i0 = 0, j0 = 0, i1 = NV - 1, j1 = NV - 1) {
-    const { H, D, Bd, By, Bb, Bl } = this, PAD = 46;
-    for (let j = j0; j <= j1; j++) { const o = j * NV; for (let i = i0; i <= i1; i++) Bd[o + i] = 1e9; }
+    const { H, D, Bd, By, Bb, Bl, Bc } = this, PAD = 46;
+    for (let j = j0; j <= j1; j++) { const o = j * NV; for (let i = i0; i <= i1; i++) { Bd[o + i] = 1e9; Bc[o + i] = 1e9; } }
     for (const c of this.corr) {
       let x0, x1, z0, z1;
       if (c.c) { x0 = c.x - c.r; x1 = c.x + c.r; z0 = c.z - c.r; z1 = c.z + c.r; } else { x0 = Math.min(c.x0, c.x1) - c.w; x1 = Math.max(c.x0, c.x1) + c.w; z0 = Math.min(c.z0, c.z1) - c.w; z1 = Math.max(c.z0, c.z1) + c.w; }
@@ -120,15 +120,20 @@ export class EdTerrain {
       if (ia > ib || ja > jb) continue;
       const dx = c.x1 - c.x0, dz = c.z1 - c.z0, l2 = dx * dx + dz * dz || 1;
       for (let j = ja; j <= jb; j++) for (let i = ia; i <= ib; i++) {
-        const x = -HM + i * RES, z = -HM + j * RES, k = j * NV + i; let d, y;
+        const x = -HM + i * RES, z = -HM + j * RES, k = j * NV + i; let d, y, side = false;
         if (c.c) { d = Math.hypot(x - c.x, z - c.z) - c.r; y = c.y; }
-        else { const t = clamp(((x - c.x0) * dx + (z - c.z0) * dz) / l2, 0, 1); d = Math.hypot(c.x0 + dx * t - x, c.z0 + dz * t - z) - c.w; y = c.y0 + (c.y1 - c.y0) * t; }
-        if (d < Bd[k]) { Bd[k] = d; By[k] = y; Bb[k] = c.br ? 1 : 0; Bl[k] = c.lift || 0; }
+        else { const t0 = ((x - c.x0) * dx + (z - c.z0) * dz) / l2, t = clamp(t0, 0, 1); side = t0 > -0.05 && t0 < 1.05; d = Math.hypot(c.x0 + dx * t - x, c.z0 + dz * t - z) - c.w; y = c.y0 + (c.y1 - c.y0) * t; }
+        if (side && d < 3) Bc[k] = Math.min(Bc[k], y - (c.br ? 1.7 : d < 0 ? 0.32 : 0.06) - (c.cut || 0));   // две дороги рядом на разной высоте: земля не выше нижней
+        // внутри полотна полоса дороги важнее круга перекрёстка (Bb: 1 — мост, 2 — круг)
+        const pd = Bd[k], own = pd < 0 && d < 0 && !c.c !== !(Bb[k] & 2) && pd < 1e8;
+        if (own ? !c.c : d < pd) { Bd[k] = d; By[k] = y; Bb[k] = (c.br ? 1 : 0) | (c.c ? 2 : 0); Bl[k] = (c.lift || 0) - (c.cut || 0); }
       }
     }
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const k = j * NV + i, h = H[k], d = Bd[k]; let v = h;
-      if (d < 1e8 && !Bb[k]) { if (d < 0) v = By[k] - 0.32; else { const ty = By[k] + Bl[k], F = clamp(Math.abs(ty - h) * 1.6, 3, 40); if (d < 4) v = ty; else if (d < 4 + F) v = lerp(ty, h, sst(4, 4 + F, d)); } }
+      if (d < 1e8) { const br = Bb[k] & 1, ty = br ? By[k] - 1.7 : d < 0 ? By[k] - 0.32 + Math.min(0, Bl[k]) : By[k] + Bl[k], F = clamp(Math.abs(ty - h) * 1.6, 3, 40);
+        if (d < 6) v = ty; else if (d < 6 + F) v = lerp(ty, h, sst(6, 6 + F, d));
+        if (br) v = Math.min(v, h); if (v > Bc[k]) v = Bc[k]; }   // под мостом землю не поднимаем, но склон, который закрыл бы полотно, срезаем
       D[k] = v;
     }
   }

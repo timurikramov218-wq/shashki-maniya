@@ -234,7 +234,7 @@ export class MapEditor {
         <div class="me-row">${btn('rl', '⟲')}${btn('rr', '⟳')}${N.kinds.length > 1 ? btn('var', 'Другой вид') : ''}</div>
         <div class="me-row">${btn('copy', 'Копия')}${btn('del', 'Удалить', 'me-red')}</div>`; }
     else if (this.sel?.edge != null) { const e = this.roads.edges.get(this.sel.edge); if (e) { const A = this.roads.nodes.get(e.a), B = this.roads.nodes.get(e.b);
-      h = `<b>${RT[e.t].name}</b><small>${Math.round(Math.hypot(B.x - A.x, B.z - A.z))} м${e.P && e.P.br.some(v => v) ? ' · есть мост' : ''}</small>
+      h = `<b>${RT[e.t].name}</b><small>${Math.round(Math.hypot(B.x - A.x, B.z - A.z))} м${e.br ? ' · есть мост' : ''}</small>
         <div class="me-row">${Object.entries(RT).map(([v, t]) => btn('t:' + v, t.name, v === e.t ? 'on' : '')).join('')}</div>
         <div class="me-row">${btn('lamps', e.lamps ? 'Фонари: есть' : 'Фонари: нет', e.lamps ? 'on' : '')}${btn('del', 'Удалить', 'me-red')}</div>`; } }
     else if (this.sel?.node != null) { const n = this.roads.nodes.get(this.sel.node); if (n) { const k = this.roads.deg(n.id);
@@ -318,13 +318,13 @@ export class MapEditor {
       this.selDraw(); return; }
     if (g.m === 'mnode' && far) { const n = this.roads.nodes.get(g.hit.node), p = this.ground(x, y); if (!n || !p) return; if (!g.pushed) { this.push(); g.pushed = true; this.dragging = true; }
       n.x = clamp(p.x, -HM + 10, HM - 10); n.z = clamp(p.z, -HM + 10, HM - 10); this.roads.dirty = true; this.marksUpd(); return; }
-    if (g.m === 'draw') { const p = this.ground(x, y); if (!p) return; const L = g.line, l = L[L.length - 1]; if (Math.hypot(p.x - l[0], p.z - l[1]) > clamp(this.cam.dist * 0.02, 10, 40)) { L.push([p.x, p.z]); this.lineShow(L); } return; }
+    if (g.m === 'draw') { const p = this.ground(x, y); if (!p) return; g.last = [p.x, p.z]; const L = g.line, l = L[L.length - 1]; if (Math.hypot(p.x - l[0], p.z - l[1]) > clamp(this.cam.dist * 0.008, 4, 20)) { L.push([p.x, p.z]); this.lineShow(L); } return; }
     if (g.m === 'brush') { const p = this.ground(x, y); if (p) { this.brushAt = p; g.bp = p; } }
   }
   end1(cancel) {
     const g = this.g; this.g = null; if (!g) return;
     if (g.m === 'brush') { this.brushEnd(g); if (this.pts.size === 0) this.brushAt = null; return; }
-    if (g.m === 'draw') { this.lineShow(null); if (!cancel && g.line.length >= 2) { this.push(); this.roads.addRoad(g.line, this.roadT, this.snapR()); this.changed(); } return; }
+    if (g.m === 'draw') { this.lineShow(null); if (g.last && Math.hypot(g.last[0] - g.line[g.line.length - 1][0], g.last[1] - g.line[g.line.length - 1][1]) > 2) g.line.push(g.last); if (!cancel && g.line.length >= 2) { this.push(); this.roads.addRoad(g.line, this.roadT, this.snapR()); this.changed(); } return; }
     if (g.m === 'mobj' || g.m === 'mnode') { this.dragging = false;
       if (g.m === 'mnode' && g.pushed) { const n = this.roads.nodes.get(g.hit.node), m = n && this.roads.nearestNode(n.x, n.z, this.snapR(), n.id); if (m) { this.roads.merge(n.id, m.id); this.select({ node: m.id }); } this.roads.dirty = true; }
       if (g.m === 'mobj' && g.pushed) { const o = this.objs.list.get(g.hit.obj); if (o) { this.objs.place(o); this.objs.touch(o); this.selDraw(); } }
