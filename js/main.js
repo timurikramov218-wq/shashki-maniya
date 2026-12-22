@@ -2408,7 +2408,7 @@ function frame() {
     // конструктор карты: свет и небо по выбранному времени суток, камера — у редактора
     medNow = true; audio.update(null, false);
     const L = med.update(rdt, t), u = grade.uniforms, M = road.M;
-    renderer.toneMappingExposure = L.exposure; bloom.strength = L.bloom;
+    renderer.toneMappingExposure = L.exposure; bloom.strength = L.bloom * (1 - med.cam.k * 0.85);
     M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * 0.38; LAMP.value = L.night * 1.2; NIGHT.value = L.night; WIND.value = t;
     sky.position.copy(med.camera.position);
     const ch = skySys.update({ sun: med.sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, glow: 1, skyI: 1, night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark: 1, time: t });

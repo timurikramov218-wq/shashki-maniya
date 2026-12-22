@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { KIT, capture } from '../w/build.js';
 import { cypressGeo, cypressMat, tinted, OLIVE } from '../w/flora.js';
 import { fogHook } from '../sky.js';
+import { PROP, PropLayer } from './props.js';
 import { HM, clamp } from './common.js';
 
 const BAY = KIT.BAY;
@@ -61,7 +62,9 @@ export const FOREST = {
   f_bush: { name: 'Кусты и камни', mix: [['bush', 0.82], ['rock', 0.18]], gap: 3.6 },
 };
 // пятно постройки (половины ширины и глубины, м) — для высоты земли и выбора
+let LAYER = null;
 export function dims(o) {
+  if (PROP[o.k]) return LAYER ? LAYER.dims(o) : [1, 1];
   const B = BLD[o.k]; if (!B) return [1, 1];
   if (B.size) return [B.size[0] / 2, B.size[1] / 2];
   const u = B.unit || BAY, w = (o.w + (B.extraW || 0)) * u / 2;
@@ -110,15 +113,20 @@ export class EdObjects {
     this.W = { flat: 0, facing: (F, w) => w.nb === 1, bld: [], extraTrees: [], road: ed.road, renderer: ed.renderer, anim: [] };
     this.M = KIT.makeMats(this.W);
     this.trees = new TreeLayer(ed); this.group.add(this.trees.group); this.treesDirty = false; this.tT = 0;
+    this.props = LAYER = new PropLayer(ed); this.group.add(this.props.group); this.propsDirty = false;
   }
   // высота основания: самая высокая точка под пятном (ниже — каменный цоколь до самой низкой)
   place(o) {
     const T = this.ed.ter;
     if (NAT[o.k]) { o.y = T.h(o.x, o.z); return; }
-    const B = BLD[o.k], [hw, hd] = dims(o), c = Math.cos(o.r), s = Math.sin(o.r);
+    const P = PROP[o.k];
+    // предметы: на дороге и тротуаре — на их высоте, на воде — на воде; дома-модели и площадки — по самой высокой точке пятна
+    if (P && !P.bld && !P.pad) { const h = this.ed.roads.surf(o.x, o.z) ?? T.h(o.x, o.z); o.y = P.water ? Math.max(h, P.deck ? -P.deck + 0.6 : 0) : h; return; }
+    const B = BLD[o.k] || P, [hw, hd] = dims(o), c = Math.cos(o.r), s = Math.sin(o.r);
     if (B.center) { o.y = Math.max(T.h(o.x, o.z), 0.3); o.fd = 3; return; }
     let mn = 1e9, mx = -1e9;
     for (const [a, b] of [[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) { const lx = a * hw, lz = b * hd, h = T.h(o.x + lx * c + lz * s, o.z - lx * s + lz * c); mn = Math.min(mn, h); mx = Math.max(mx, h); }
+    if (P) { o.y = Math.max(mx, P.water ? 0 : 0.3) + (P.pad ? 0.02 : 0); o.fd = clamp(o.y - mn, 0, 30); return; }
     o.y = Math.max(mx, 0.3) + (B.flat ? -0.08 : 0.04);
     o.fd = clamp(Math.ceil((o.y - mn + 0.6) * 2) / 2, 0.5, 14);
   }
@@ -140,15 +148,15 @@ export class EdObjects {
   }
   add(o) { this.list.set(o.i, o); this.place(o); this.touch(o); return o; }
   remove(id) { const o = this.list.get(id); if (!o) return; if (this.selId === id) this.select(null); this.list.delete(id); this.touch(o); }
-  touch(o) { if (NAT[o.k] || BLD[o.k].trees) this.treesDirty = true; if (!NAT[o.k]) { this.dirty.add(this.key(o)); if (o.i === this.selId) this.selShow(o); } }
-  touchAll() { for (let k = 0; k < 64; k++) this.dirty.add(k); this.treesDirty = true; const o = this.list.get(this.selId); if (o && !NAT[o.k]) this.selShow(o); }
+  touch(o) { if (PROP[o.k]) { this.propsDirty = true; return; } if (NAT[o.k] || BLD[o.k].trees) this.treesDirty = true; if (!NAT[o.k]) { this.dirty.add(this.key(o)); if (o.i === this.selId) this.selShow(o); } }
+  touchAll() { for (let k = 0; k < 64; k++) this.dirty.add(k); this.treesDirty = this.propsDirty = true; const o = this.list.get(this.selId); if (o && BLD[o.k]) this.selShow(o); }
   // выбранное здание рисуется отдельно: его можно двигать и крутить без пересборки участка
   select(id) {
     const prev = this.selId; if (prev === id) return; this.selId = id;
     this.selClear();
-    const p = prev != null ? this.list.get(prev) : null; if (p && !NAT[p.k]) this.dirty.add(this.key(p));
+    const p = prev != null ? this.list.get(prev) : null; if (p && BLD[p.k]) this.dirty.add(this.key(p));
     const o = id != null ? this.list.get(id) : null;
-    if (o && !NAT[o.k]) { this.dirty.add(this.key(o)); this.selShow(o); }
+    if (o && BLD[o.k]) { this.dirty.add(this.key(o)); this.selShow(o); }
   }
   selClear() { for (const m of this.selGroup.children.slice()) this.selGroup.remove(m); }
   selShow(o) {
@@ -159,6 +167,7 @@ export class EdObjects {
   flush(force) {
     for (const k of this.dirty) this.rebuildChunk(k);
     this.dirty.clear();
+    if (this.propsDirty) { this.propsDirty = false; const L = []; for (const o of this.list.values()) if (PROP[o.k]) L.push(o); this.props.set(L); }
     const now = performance.now();
     if (this.treesDirty && (force || now - this.tT > 110)) { this.treesDirty = false; this.tT = now; this.trees.set(this.treeItems()); }
     if (this.cache.size > 200) this.sweep();
@@ -167,7 +176,7 @@ export class EdObjects {
     const out = [], T = this.ed.ter;
     for (const o of this.list.values()) {
       if (NAT[o.k]) { out.push({ kind: natKind(o), x: o.x, y: o.y, z: o.z, r: o.r, sc: o.sc }); continue; }
-      if (!BLD[o.k].trees) continue;
+      if (!BLD[o.k]?.trees) continue;
       const G = this.geom(o), c = Math.cos(o.r), s = Math.sin(o.r);
       G.trees.forEach((t, i) => { const x = o.x + t.x * c + t.z * s, z = o.z - t.x * s + t.z * c, y = T.h(x, z); if (y > 0.2) out.push({ kind: t.k, x, y, z, r: (i * 2.39 + o.s) % 6.28, sc: t.s }); });
     }
@@ -176,7 +185,7 @@ export class EdObjects {
   rebuildChunk(k) {
     const old = this.chunks.get(k); if (old) for (const m of old) { this.group.remove(m); m.geometry.dispose(); }
     const by = new Map();
-    for (const o of this.list.values()) { if (NAT[o.k] || o.i === this.selId || this.key(o) !== k) continue;
+    for (const o of this.list.values()) { if (!BLD[o.k] || o.i === this.selId || this.key(o) !== k) continue;
       for (const p of this.geom(o).parts) { let L = by.get(p.mat.uuid); if (!L) by.set(p.mat.uuid, L = { mat: p.mat, shadow: p.shadow, list: [] }); L.list.push([p.geo, o]); } }
     const out = [];
     for (const L of by.values()) { const m = new THREE.Mesh(mergeXf(L.list), L.mat); m.castShadow = L.shadow; m.receiveShadow = true; this.group.add(m); out.push(m); }
@@ -184,18 +193,20 @@ export class EdObjects {
   }
   // кэш моделей: выкидываем те, что больше не стоят на карте
   sweep() {
-    const used = new Set(); for (const o of this.list.values()) if (!NAT[o.k]) used.add(this.geom(o).key);
+    const used = new Set(); for (const o of this.list.values()) if (BLD[o.k]) used.add(this.geom(o).key);
     for (const [k, G] of this.cache) if (!used.has(k)) { for (const p of G.parts) p.geo.dispose(); this.cache.delete(k); }
   }
-  clear(keepCache) { this.select(null); for (const L of this.chunks.values()) for (const m of L) { this.group.remove(m); m.geometry.dispose(); } this.chunks.clear(); this.list.clear(); this.dirty.clear(); this.trees.set([]); if (!keepCache) this.sweep(); }
+  clear(keepCache) { this.select(null); for (const L of this.chunks.values()) for (const m of L) { this.group.remove(m); m.geometry.dispose(); } this.chunks.clear(); this.list.clear(); this.dirty.clear(); this.trees.set([]); this.props.set([]); this.propsDirty = false; if (!keepCache) this.sweep(); }
   // луч → объект: здания — повёрнутый ящик модели, деревья и камни — ящик по размеру модели
-  pick(ray, filter) {
+  pick(ray, filter, fat = 0) {
     let best = null, bt = 1e9; const lo = new THREE.Vector3(), ld = new THREE.Vector3(), bx = new THREE.Box3(), hit = new THREE.Vector3(), rr = new THREE.Ray();
     for (const o of this.list.values()) {
       if (filter && !filter(o)) continue;
       const dx = ray.origin.x - o.x, dz = ray.origin.z - o.z, c = Math.cos(o.r), s = Math.sin(o.r);
       lo.set(dx * c - dz * s, ray.origin.y - o.y, dx * s + dz * c); ld.set(ray.direction.x * c - ray.direction.z * s, ray.direction.y, ray.direction.x * s + ray.direction.z * c);
       if (NAT[o.k]) { const b = this.trees.bound(o); bx.min.set(-b[0], -0.5, -b[0]); bx.max.set(b[0], b[1], b[0]); }
+      else if (PROP[o.k]) { const k = this.props.get(o), s = PROP[o.k].sc ? o.sc || 1 : 1; if (k) { bx.copy(k.box); bx.min.multiplyScalar(s); bx.max.multiplyScalar(s); } else { bx.min.set(-1.5, 0, -1.5); bx.max.set(1.5, 2.5, 1.5); }
+        const gx = Math.max(0, fat - (bx.max.x - bx.min.x) / 2), gz = Math.max(0, fat - (bx.max.z - bx.min.z) / 2); bx.min.x -= gx; bx.max.x += gx; bx.min.z -= gz; bx.max.z += gz; }
       else if (o.k === 'lamp') { bx.min.set(-0.7, 0, -0.7); bx.max.set(0.7, 6, 1.6); }
       else if (BLD[o.k].flat) { const [hw, hd] = dims(o); bx.min.set(-hw, -1, -hd); bx.max.set(hw, 0.6, hd); }
       else { bx.copy(this.geom(o).box); bx.min.y = Math.max(bx.min.y, -1); }

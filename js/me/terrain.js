@@ -13,7 +13,7 @@ export const TEMPLATES = { plain: 'Равнина', island: 'Остров', coas
 export class EdTerrain {
   constructor(road) {
     this.H = new Float32Array(N2); this.D = new Float32Array(N2); this.P = new Uint8Array(N2 * 4);   // P: камень, горная трава, сухая земля, песок
-    this.Bd = new Float32Array(N2); this.By = new Float32Array(N2); this.Bb = new Uint8Array(N2); this.Bl = new Float32Array(N2); this.Bc = new Float32Array(N2);
+    this.Bd = new Float32Array(N2); this.By = new Float32Array(N2); this.Bb = new Uint8Array(N2); this.Bl = new Float32Array(N2); this.Bc = new Float32Array(N2); this.Bt = new Float32Array(N2); this.hv = new Uint8Array(N2); this.holes = new Set();
     this.corr = [];   // полосы дорог { x0, z0, y0, x1, z1, y1, w, br } и круги перекрёстков { c: 1, x, z, y, r }
     const g = this.geo = new THREE.BufferGeometry(), pos = new Float32Array(N2 * 3), uv = new Float32Array(N2 * 2);
     for (let j = 0, k = 0; j < NV; j++) for (let i = 0; i < NV; i++, k++) { const x = -HM + i * RES, z = -HM + j * RES; pos[k * 3] = x; pos[k * 3 + 2] = z; uv[k * 2] = x / 9; uv[k * 2 + 1] = z / 9; }
@@ -76,6 +76,7 @@ export class EdTerrain {
       sh.fragmentShader = `uniform sampler2D uDep; uniform float uT; uniform vec3 uShal, uDeep; varying vec3 vW; float wDepth, wFoam;\n` + sh.fragmentShader
         .replace('#include <color_fragment>', `vec2 duv = (vW.xz + ${HM.toFixed(1)}) / ${MAPW.toFixed(1)};
           wDepth = (duv.x < 0.0 || duv.y < 0.0 || duv.x > 1.0 || duv.y > 1.0) ? ${(DK * 2).toFixed(1)} : texture2D(uDep, duv).r * ${DK.toFixed(1)};
+          if (wDepth < 0.003) discard;   // под сушей воды нет (видно в выемках туннелей)
           float nz = texture2D(normalMap, vW.xz * 0.05 + uT * vec2(0.013, 0.009)).r;
           wFoam = (1.0 - smoothstep(0.0, 0.55, wDepth + (nz - 0.5) * 0.5)) * step(0.004, wDepth);
           diffuseColor.rgb = mix(uShal, uDeep, smoothstep(0.0, 9.0, wDepth));
@@ -111,8 +112,8 @@ export class EdTerrain {
   }
   // ---------- дороги на рельефе: полотно срезает и насыпает, у мостов земля не трогается ----------
   derive(i0 = 0, j0 = 0, i1 = NV - 1, j1 = NV - 1) {
-    const { H, D, Bd, By, Bb, Bl, Bc } = this, PAD = 46;
-    for (let j = j0; j <= j1; j++) { const o = j * NV; for (let i = i0; i <= i1; i++) { Bd[o + i] = 1e9; Bc[o + i] = 1e9; } }
+    const { H, D, Bd, By, Bb, Bl, Bc, Bt } = this, PAD = 46;
+    for (let j = j0; j <= j1; j++) { const o = j * NV; for (let i = i0; i <= i1; i++) { Bd[o + i] = 1e9; Bc[o + i] = 1e9; Bt[o + i] = -1e9; } }
     for (const c of this.corr) {
       let x0, x1, z0, z1;
       if (c.c) { x0 = c.x - c.r; x1 = c.x + c.r; z0 = c.z - c.r; z1 = c.z + c.r; } else { x0 = Math.min(c.x0, c.x1) - c.w; x1 = Math.max(c.x0, c.x1) + c.w; z0 = Math.min(c.z0, c.z1) - c.w; z1 = Math.max(c.z0, c.z1) + c.w; }
@@ -123,6 +124,7 @@ export class EdTerrain {
         const x = -HM + i * RES, z = -HM + j * RES, k = j * NV + i; let d, y, side = false;
         if (c.c) { d = Math.hypot(x - c.x, z - c.z) - c.r; y = c.y; }
         else { const t0 = ((x - c.x0) * dx + (z - c.z0) * dz) / l2, t = clamp(t0, 0, 1); side = t0 > -0.05 && t0 < 1.05; d = Math.hypot(c.x0 + dx * t - x, c.z0 + dz * t - z) - c.w; y = c.y0 + (c.y1 - c.y0) * t; }
+        if (c.tc) { if (d < 3) Bt[k] = Math.max(Bt[k], y + c.tc); continue; }   // над туннелем земля не опускается ниже свода
         if (side && d < 3) Bc[k] = Math.min(Bc[k], y - (c.br ? 1.7 : d < 0 ? 0.32 : 0.06) - (c.cut || 0));   // две дороги рядом на разной высоте: земля не выше нижней
         // внутри полотна полоса дороги важнее круга перекрёстка (Bb: 1 — мост, 2 — круг)
         const pd = Bd[k], own = pd < 0 && d < 0 && !c.c !== !(Bb[k] & 2) && pd < 1e8;
@@ -134,6 +136,7 @@ export class EdTerrain {
       if (d < 1e8) { const br = Bb[k] & 1, ty = br ? By[k] - 1.7 : d < 0 ? By[k] - 0.32 + Math.min(0, Bl[k]) : By[k] + Bl[k], F = clamp(Math.abs(ty - h) * 1.6, 3, 40);
         if (d < 6) v = ty; else if (d < 6 + F) v = lerp(ty, h, sst(6, 6 + F, d));
         if (br) v = Math.min(v, h); if (v > Bc[k]) v = Bc[k]; }   // под мостом землю не поднимаем, но склон, который закрыл бы полотно, срезаем
+      if (v < Bt[k]) v = Math.max(v, Math.min(h, Bt[k]));
       D[k] = v;
     }
   }
@@ -148,13 +151,20 @@ export class EdTerrain {
       const nx = (hl - hr) / ((i > 0 && i < NV - 1 ? 2 : 1) * RES), nz = (hd - hu) / ((j > 0 && j < NV - 1 ? 2 : 1) * RES), l = Math.hypot(nx, 1, nz);
       nor[k3] = nx / l; nor[k3 + 1] = 1 / l; nor[k3 + 2] = nz / l;
       col[k3] = P[p]; col[k3 + 1] = Math.max(P[p + 1], sst(22, 75, h) * 225); col[k3 + 2] = P[p + 2];
-      ext[k3] = Math.max(P[p + 3], (1 - sst(0.6, 2.2, h)) * 255); ext[k3 + 1] = 0; ext[k3 + 2] = 36;
-      dep[k] = clamp((0.02 - h) / DK, 0, 1) * 255;
+      ext[k3] = Math.max(P[p + 3], (1 - sst(0.6, 2.2, Math.max(h, this.H[k]))) * 255); ext[k3 + 1] = 0; ext[k3 + 2] = 36;
+      dep[k] = this.hv[k] ? 0 : clamp((0.02 - h) / DK, 0, 1) * 255;
     }
     const s = j0 * NV, n = (j1 - j0 + 1) * NV;
     for (const [a, sz] of [[A.position, 3], [A.normal, 3], [A.color, 3], [A.aExt, 3]]) { a.addUpdateRange(s * sz, n * sz); a.needsUpdate = true; }
     this.depT.needsUpdate = true;
     if (j0 === 0 || i0 === 0 || j1 === NV - 1 || i1 === NV - 1) this.updateSkirt();
+  }
+  // вырезанные клетки (выемки туннелей): ключ — j * NV + i левого верхнего угла; вода в них не рисуется
+  setHoles(S) {
+    const I = this.geo.index, a = I.array, D = this.D, cell = (k, on) => { const j = k / NV | 0, i = k - j * NV, q = (j * (NV - 1) + i) * 6; if (on) { const c = k + 1, b = k + NV; a[q] = k; a[q + 1] = b; a[q + 2] = c; a[q + 3] = c; a[q + 4] = b; a[q + 5] = b + 1; } else for (let n = 0; n < 6; n++) a[q + n] = k; I.addUpdateRange(q, 6); };
+    let any = false; const old = this.holes; for (const k of old) if (!S.has(k)) { cell(k, true); any = true; } for (const k of S) if (!old.has(k)) { cell(k, false); any = true; }
+    this.holes = S; if (!any) return; if (I.updateRanges.length > 400) I.clearUpdateRanges(); I.needsUpdate = true;
+    const V = L => { for (const k of L) for (const q of [k, k + 1, k + NV, k + NV + 1]) { this.hv[q] = L === S ? 1 : 0; this.dep[q] = L === S ? 0 : clamp((0.02 - D[q]) / DK, 0, 1) * 255; } }; V(old); V(S); this.depT.needsUpdate = true;
   }
   updateSkirt() {
     const D = this.D, pos = [], uv = [], idx = [], B = -34;
