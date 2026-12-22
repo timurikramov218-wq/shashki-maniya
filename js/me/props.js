@@ -6,9 +6,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MODELS, MODEL_ERR, loadModels, prefetchModel, buildNPC } from '../cars.js';
 import { TEX, PHOTO } from '../textures.js';
 import { SIGNS, signParts } from './signs.js';
+import { FIELDS, fieldOf, fieldSample } from './fields.js';
+import { more } from './more.js';
 import { clamp } from './common.js';
 
-export const CATS = [['sign', 'Знаки'], ['plate', 'Таблички'], ['road', 'Дорога'], ['city', 'Город'], ['car', 'Машины'], ['rest', 'Отдых']];
+export const CATS = [['sign', 'Знаки'], ['plate', 'Таблички'], ['road', 'Дорога'], ['city', 'Город'], ['field', 'Поля'], ['farm', 'Ферма'], ['car', 'Машины'], ['rest', 'Отдых'], ['sport', 'Спорт и детям'], ['ind', 'Стройка и завод'], ['water', 'На воде']];
 const car = (n, id) => ({ n, c: 'car', src: 'npc:' + id, side: 'car' });
 // n — название, c — раздел (bld и nat — в палитрах «Здания» и «Природа»), src — модель (или список вариантов), rot — разворот
 // модели фасадом к +z, side — как встать у дороги: sign — справа лицом к водителям, car — по полосе, along — вдоль, cross — поперёк
@@ -82,10 +84,8 @@ export const PROP = {
   n_fern: { n: 'Папоротник', c: 'nat', src: ['wkit:fernA', 'wkit:fernB'], rnd: true, sc: [0.6, 3, 1.4] },
 };
 { const s = {}; for (const [k, d] of Object.entries(SIGNS)) s[k] = { n: d.name, c: 'sign', sign: true, side: 'sign', v: d.v, d: d.d, vals: d.vals }; Object.assign(PROP, s); }
-for (const P of Object.values(PROP)) if (Array.isArray(P.src)) P.v = P.src.length;
 const LATE = { trackkit: 'models/trackkit.glb' };
 // модели 'wkit:имя' лежат маленькими файлами — по одному на предмет (models/w_<первое имя>.glb): грузится только то, что нужно
-for (const P of Object.values(PROP)) if (P.src) { const L = [].concat(P.src); if (!L[0].startsWith('wkit:')) continue; const k = 'w_' + L[0].slice(5), S = L.map(q => q.replace('wkit', k)); LATE[k] = 'models/' + k + '.glb'; P.src = Array.isArray(P.src) ? S : S[0]; }
 export const srcOf = (P, v = 0) => Array.isArray(P.src) ? P.src[v % P.src.length] : P.src;
 // общие наборы игры: обычно уже есть, но если при запуске не скачались — догружаются так же
 const BASE = Object.fromEntries(['trees', 'nature', 'palm', 'buildings', 'props', 'npc', 'npc2'].map(k => [k, 'models/' + k + '.glb'])), SRCK = { bld: 'buildings', prop: 'props' };
@@ -212,28 +212,36 @@ const MAKE = {
     const a = [-1.1, 0, 1.3], b = [1.1, 0, 1.3], t = [0, 1.5, 1.2], a2 = [-1.1, 0, -1.3], b2 = [1.1, 0, -1.3], t2 = [0, 1.35, -1.2]; const D = 0x2a2520; T([a2, a, t, a2, t, t2], c); T([b, b2, t2, b, t2, t], c); T([b2, a2, t2], c); T([a, [-0.4, 0, 1.31], t], c); T([[0.4, 0, 1.31], b, t], c); T([[-0.4, 0, 1.28], [0.4, 0, 1.28], t], D); K.rod(0.02, 0, 1.5, 1.2, 0, 0, 2.3, 0xe8e4d8, 4); K.rod(0.02, 0, 1.35, -1.2, 0, 0, -2.2, 0xe8e4d8, 4); return [K.out()]; },
 };
 
+// ферма, спорт, стройка, вода и остальное — в more.js; поля — в fields.js
+{ const X = more({ Kit, mat, face, fit }); Object.assign(MAKE, X.MAKE); Object.assign(PROP, X.PROPS, FIELDS); PROP.r_cow.c = 'farm'; PROP.a_gard.kit = 'trees'; }
+for (const P of Object.values(PROP)) if (Array.isArray(P.src)) P.v = P.src.length;
+for (const P of Object.values(PROP)) if (P.src) { const L = [].concat(P.src); if (!L[0].startsWith('wkit:')) continue; const k = 'w_' + L[0].slice(5), S = L.map(q => q.replace('wkit', k)); LATE[k] = 'models/' + k + '.glb'; P.src = Array.isArray(P.src) ? S : S[0]; }
+
 // ---------- слой экземпляров ----------
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), VP = new THREE.Vector3(), VS = new THREE.Vector3();
 export class PropLayer {
   constructor(ed) { this.ed = ed; this.group = new THREE.Group(); this.K = new Map(); this.eye = new THREE.Vector3(1e9, 0, 0); this.plinth = { items: [], im: null, cap: 0 }; }
-  key(o) { const P = PROP[o.k]; return o.k + (P.v ? '#' + (o.v || 0) % P.v : '') + (P.w ? '#w' + o.w : '') + (P.txt ? '#' + (o.t ?? P.txt) : ''); }
+  key(o) { const P = PROP[o.k]; return o.k + (P.v ? '#' + (o.v || 0) % P.v : '') + (P.w && !P.field ? '#w' + o.w : '') + (P.txt ? '#' + (o.t ?? P.txt) : ''); }
   // модель предмета: части, габариты; null — набор ещё не загружен
   get(o) {
     const key = this.key(o); let k = this.K.get(key); if (k) return k;
     const P = PROP[o.k], v = P.v ? (o.v || 0) % P.v : 0; if (!kitReady(P)) return null;
-    let parts = null; try { parts = P.sign ? signParts(o.k, v) : P.make ? MAKE[P.make]({ v, w: o.w, t: o.t ?? P.txt }) : model(this.ed.road, srcOf(P, v), P.rot || 0); } catch (e) { console.warn('prop', o.k, e); }
+    let parts = null; try { parts = P.field ? this.field(P, v) : P.sign ? signParts(o.k, v) : P.make ? MAKE[P.make]({ v, w: o.w, t: o.t ?? P.txt }) : model(this.ed.road, srcOf(P, v), P.rot || 0); } catch (e) { console.warn('prop', o.k, e); }
     if (!parts) return null;
     const box = boxOf(parts), size = box.getSize(new THREE.Vector3()).length(); for (const [g] of parts) g.computeBoundingSphere();
-    this.K.set(key, k = { key, parts, box, size, far: clamp(size * 230, 420, 9000), items: [], im: null, cap: 0, txt: !!P.txt }); return k;
+    this.K.set(key, k = { key, parts, box, size, fb: P.foot ? new THREE.Box3(new THREE.Vector3(-P.foot[0], box.min.y, -P.foot[1]), new THREE.Vector3(P.foot[0], box.max.y, P.foot[1])) : box, far: clamp(size * 230, 420, 9000), items: [], im: null, cap: 0, txt: !!P.txt }); return k;
   }
-  dims(o) { const k = this.get(o), s = PROP[o.k].sc ? o.sc || 1 : 1; if (!k) return [1.5, 1.5]; return [Math.max(0.3, -k.box.min.x, k.box.max.x) * s, Math.max(0.3, -k.box.min.z, k.box.max.z) * s]; }
+  // образец поля для картинки (в саду — ещё и деревья)
+  field(P, v) { const L = fieldSample(P, v), C = fieldOf(P, v); if (C.trees) { const T = this.ed.objs?.trees.K[C.trees.k]; if (!T) return null; for (const [g, m] of T.tiers[0][0]) L.push([mergeGeometries([-3, 3].flatMap(x => [-3, 3].map(z => g.clone().rotateY(x + z).scale(C.trees.s, C.trees.s, C.trees.s).translate(x, 0, z)))), m]); } return L; }
+  // пятно предмета на земле (половины, м): у мельницы, крана и ветряка — только опора, без крыльев и стрелы
+  dims(o) { const P = PROP[o.k]; if (P.field) return [o.w * 2, o.d * 2]; const k = this.get(o), s = P.sc ? o.sc || 1 : 1; if (!k) return [1.5, 1.5]; const b = k.fb; return [Math.max(0.3, -b.min.x, b.max.x) * s, Math.max(0.3, -b.min.z, b.max.z) * s]; }
   set(list) {
     for (const k of this.K.values()) k.items.length = 0; this.plinth.items.length = 0;
-    for (const o of list) { const k = this.get(o); if (!k) continue; k.items.push(o); if (o.fd > 0.35 && PROP[o.k].bld) this.plinth.items.push([o, k]); }
+    for (const o of list) { if (PROP[o.k].field) continue; const k = this.get(o); if (!k) continue; k.items.push(o); if (o.fd > 0.35 && PROP[o.k].bld) this.plinth.items.push([o, k]); }
     for (const [key, k] of this.K) if (k.txt && !k.items.length && k.im) { for (const im of k.im) { this.group.remove(im); im.dispose(); } for (const [g, m] of k.parts) { g.dispose(); if (m.userData.own) { m.map?.dispose(); m.dispose(); } } this.K.delete(key); }   // старые надписи не копятся
     this.eye.x = 1e9;
   }
-  mesh(L, g, m, cap, shadow = true) { const im = new THREE.InstancedMesh(g, m, cap); im.castShadow = shadow && !m.transparent; im.receiveShadow = true; im.count = 0; this.group.add(im); L.push(im); }
+  mesh(L, g, m, cap, shadow = true) { const im = new THREE.InstancedMesh(g, m, cap); im.castShadow = shadow && !m.transparent; im.receiveShadow = true; im.count = 0; if (m.userData.depth) im.customDepthMaterial = m.userData.depth; this.group.add(im); L.push(im); }
   // кого рисовать: по расстоянию до глаза (в 2D глаз «виртуальный» — на той же высоте, что и в 3D)
   refresh(ex, ey, ez) {
     if (Math.hypot(ex - this.eye.x, ey - this.eye.y, ez - this.eye.z) < 6) return; this.eye.set(ex, ey, ez);
@@ -245,7 +253,7 @@ export class PropLayer {
     }
     const L = this.plinth, n = L.items.length;   // цоколи под домами на склоне
     if (n > L.cap) { if (L.im) { this.group.remove(L.im); L.im.dispose(); } const a = []; L.cap = Math.max(8, n * 2); this.mesh(a, new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0), mat('plinth', { map: PHOTO.concrete_d || null, normalMap: PHOTO.concrete_n || null, color: 0xd8d2c6, roughness: 0.92 }), L.cap); L.im = a[0]; }
-    if (L.im) { L.items.forEach(([o, k], i) => { const b = k.box, cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2, cs = Math.cos(o.r), sn = Math.sin(o.r); M4.compose(VP.set(o.x + cx * cs + cz * sn, o.y + 0.02, o.z - cx * sn + cz * cs), Q.setFromAxisAngle(UP, o.r), VS.set(b.max.x - b.min.x, o.fd + 0.6, b.max.z - b.min.z)); L.im.setMatrixAt(i, M4); }); L.im.count = n; L.im.visible = n > 0; L.im.instanceMatrix.needsUpdate = true; if (n) L.im.computeBoundingSphere(); }
+    if (L.im) { L.items.forEach(([o, k], i) => { const b = k.fb, cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2, cs = Math.cos(o.r), sn = Math.sin(o.r); M4.compose(VP.set(o.x + cx * cs + cz * sn, o.y + 0.02, o.z - cx * sn + cz * cs), Q.setFromAxisAngle(UP, o.r), VS.set(b.max.x - b.min.x, o.fd + 0.6, b.max.z - b.min.z)); L.im.setMatrixAt(i, M4); }); L.im.count = n; L.im.visible = n > 0; L.im.instanceMatrix.needsUpdate = true; if (n) L.im.computeBoundingSphere(); }
   }
   m4(o) { const s = PROP[o.k].sc ? o.sc || 1 : 1; return M4.compose(VP.set(o.x, o.y, o.z), Q.setFromAxisAngle(UP, o.r), VS.set(s, s, s)); }
 }

@@ -8,6 +8,7 @@ import { KIT, capture } from '../w/build.js';
 import { cypressGeo, cypressMat, tinted, OLIVE } from '../w/flora.js';
 import { fogHook } from '../sky.js';
 import { PROP, PropLayer } from './props.js';
+import { FieldLayer } from './fields.js';
 import { HM, clamp } from './common.js';
 
 const BAY = KIT.BAY;
@@ -49,6 +50,12 @@ export const NAT = {
   palm: { name: 'Пальма', sc: [0.7, 1.3, 1], kinds: ['palm'], kit: 'palm' },
   pine: { name: 'Сосна', sc: [0.6, 1.3, 0.95], kinds: ['pineA', 'pineB', 'pineC'], kit: 'trees' },
   oak: { name: 'Дуб', sc: [0.55, 1.1, 0.8], kinds: ['oakA', 'oakB', 'ash'], kit: 'trees' },
+  birch: { name: 'Берёза', sc: [0.5, 1.15, 0.85], kinds: ['birch'], kit: 'trees' },
+  sakura: { name: 'Цветущая вишня', sc: [0.3, 0.75, 0.5], kinds: ['sakura', 'sakuraB'], kit: 'trees' },
+  autumn: { name: 'Осеннее дерево', sc: [0.55, 1.1, 0.8], kinds: ['oakA_a', 'birch_a', 'ash_a', 'oakB_a'], kit: 'trees' },
+  snowpine: { name: 'Сосна в снегу', sc: [0.6, 1.3, 0.95], kinds: ['pineA_s', 'pineB_s', 'pineC_s'], kit: 'trees' },
+  acacia: { name: 'Акация', sc: [0.5, 1.1, 0.8], kinds: ['acaciaA', 'acaciaB', 'acaciaC'], kit: 'savanna' },
+  baobab: { name: 'Баобаб', sc: [0.6, 1.5, 1], kinds: ['baobabA', 'baobabB'], kit: 'savanna' },
   bush: { name: 'Куст', sc: [0.8, 2.6, 1.6], kinds: ['bush'], kit: 'trees' },
   rock: { name: 'Камень', sc: [0.8, 6, 2.2], kinds: ['namaqualand_boulder_05', 'namaqualand_boulder_02', 'coast_rocks_05', 'rock_moss_set_01'], kit: 'nature' },
   cliff: { name: 'Скала', sc: [4, 30, 12], kinds: ['rock_face_01', 'mountainside', 'namaqualand_cliff_01', 'rock_face_02'], kit: 'nature' },
@@ -58,6 +65,11 @@ export const FOREST = {
   f_palm: { name: 'Пальмы', mix: [['palm', 1]], gap: 7.5 },
   f_pine: { name: 'Сосновый лес', mix: [['pine', 0.85], ['bush', 0.15]], gap: 6.5 },
   f_oak: { name: 'Лиственный лес', mix: [['oak', 0.7], ['bush', 0.2], ['olive', 0.1]], gap: 7 },
+  f_birch: { name: 'Берёзовая роща', mix: [['birch', 0.88], ['bush', 0.12]], gap: 6 },
+  f_aut: { name: 'Осенний лес', mix: [['autumn', 0.88], ['pine', 0.12]], gap: 7 },
+  f_win: { name: 'Зимний лес', mix: [['snowpine', 1]], gap: 6.5 },
+  f_sak: { name: 'Вишнёвая аллея', mix: [['sakura', 1]], gap: 6.5 },
+  f_sav: { name: 'Саванна', mix: [['acacia', 0.62], ['baobab', 0.06], ['bush', 0.32]], gap: 11 },
   f_med: { name: 'Маквис', mix: [['olive', 0.32], ['cypress', 0.18], ['oak', 0.1], ['bush', 0.4]], gap: 5.5 },
   f_olive: { name: 'Оливковая роща', mix: [['olive', 1]], gap: 7.5 },
   f_bush: { name: 'Кусты и камни', mix: [['bush', 0.82], ['rock', 0.18]], gap: 3.6 },
@@ -71,6 +83,8 @@ export function dims(o) {
   const u = B.unit || BAY, w = (o.w + (B.extraW || 0)) * u / 2;
   return [w, (B.d ? o.d : o.w) * u / 2];
 }
+// 2 — поле, 1 — поле это обходит, 0 — не мешает
+const blocks = o => { const P = PROP[o.k]; return P ? P.field ? 2 : (P.bld || P.pad) && !P.water ? 1 : 0 : BLD[o.k] && o.k !== 'lamp' ? 1 : 0; };
 export const natKind = o => { const L = NAT[o.k].kinds; return L[(o.v || 0) % L.length]; };
 
 // буфер генератора → геометрия
@@ -115,12 +129,13 @@ export class EdObjects {
     this.M = KIT.makeMats(this.W);
     this.trees = new TreeLayer(ed); this.group.add(this.trees.group); this.treesDirty = false; this.tT = 0;
     this.props = LAYER = new PropLayer(ed); this.group.add(this.props.group); this.propsDirty = false;
+    ed.fieldProp = k => PROP[k]; this.fields = new FieldLayer(ed, dims, blocks); this.group.add(this.fields.group);
   }
   // высота основания: самая высокая точка под пятном (ниже — каменный цоколь до самой низкой)
   place(o) {
     const T = this.ed.ter;
     if (NAT[o.k]) { o.y = T.h(o.x, o.z); return; }
-    const P = PROP[o.k];
+    const P = PROP[o.k]; if (P?.field) { o.y = T.h(o.x, o.z); return; }
     // предметы: на дороге и тротуаре — на их высоте, на воде — на воде; дома-модели и площадки — по самой высокой точке пятна
     if (P && !P.bld && !P.pad) { const h = this.ed.roads.surf(o.x, o.z) ?? T.h(o.x, o.z); o.y = P.water ? Math.max(h, P.deck ? -P.deck + 0.6 : 0) : h; return; }
     const B = BLD[o.k] || P, [hw, hd] = dims(o), c = Math.cos(o.r), s = Math.sin(o.r);
@@ -149,8 +164,8 @@ export class EdObjects {
   }
   add(o) { this.list.set(o.i, o); this.place(o); this.touch(o); return o; }
   remove(id) { const o = this.list.get(id); if (!o) return; if (this.selId === id) this.select(null); this.list.delete(id); this.touch(o); }
-  touch(o) { if (PROP[o.k]) { this.propsDirty = true; return; } if (NAT[o.k] || BLD[o.k].trees) this.treesDirty = true; if (!NAT[o.k]) { this.dirty.add(this.key(o)); if (o.i === this.selId) this.selShow(o); } }
-  touchAll() { for (let k = 0; k < 64; k++) this.dirty.add(k); this.treesDirty = this.propsDirty = true; const o = this.list.get(this.selId); if (o && BLD[o.k]) this.selShow(o); }
+  touch(o) { if (blocks(o)) this.fields.dirty = true; if (PROP[o.k]) { if (!PROP[o.k].field) this.propsDirty = true; return; } if (NAT[o.k] || BLD[o.k].trees) this.treesDirty = true; if (!NAT[o.k]) { this.dirty.add(this.key(o)); if (o.i === this.selId) this.selShow(o); } }
+  touchAll() { for (let k = 0; k < 64; k++) this.dirty.add(k); this.treesDirty = this.propsDirty = this.fields.dirty = true; const o = this.list.get(this.selId); if (o && BLD[o.k]) this.selShow(o); }
   // выбранное здание рисуется отдельно: его можно двигать и крутить без пересборки участка
   select(id) {
     const prev = this.selId; if (prev === id) return; this.selId = id;
@@ -169,6 +184,7 @@ export class EdObjects {
     for (const k of this.dirty) this.rebuildChunk(k);
     this.dirty.clear();
     if (this.propsDirty) { this.propsDirty = false; const L = []; for (const o of this.list.values()) if (PROP[o.k]) L.push(o); this.props.set(L); }
+    this.fields.flush(this.list, force);
     const now = performance.now();
     if (this.treesDirty && (force || now - this.tT > 110)) { this.treesDirty = false; this.tT = now; this.trees.set(this.treeItems()); }
     if (this.cache.size > 200) this.sweep();
@@ -181,7 +197,7 @@ export class EdObjects {
       const G = this.geom(o), c = Math.cos(o.r), s = Math.sin(o.r);
       G.trees.forEach((t, i) => { const x = o.x + t.x * c + t.z * s, z = o.z - t.x * s + t.z * c, y = T.h(x, z); if (y > 0.2) out.push({ kind: t.k, x, y, z, r: (i * 2.39 + o.s) % 6.28, sc: t.s }); });
     }
-    return out;
+    return out.concat(this.fields.trees());
   }
   rebuildChunk(k) {
     const old = this.chunks.get(k); if (old) for (const m of old) { this.group.remove(m); m.geometry.dispose(); }
@@ -197,16 +213,16 @@ export class EdObjects {
     const used = new Set(); for (const o of this.list.values()) if (BLD[o.k]) used.add(this.geom(o).key);
     for (const [k, G] of this.cache) if (!used.has(k)) { for (const p of G.parts) p.geo.dispose(); this.cache.delete(k); }
   }
-  clear(keepCache) { this.select(null); for (const L of this.chunks.values()) for (const m of L) { this.group.remove(m); m.geometry.dispose(); } this.chunks.clear(); this.list.clear(); this.dirty.clear(); this.trees.set([]); this.props.set([]); this.propsDirty = false; if (!keepCache) this.sweep(); }
+  clear(keepCache) { this.select(null); for (const L of this.chunks.values()) for (const m of L) { this.group.remove(m); m.geometry.dispose(); } this.chunks.clear(); this.list.clear(); this.dirty.clear(); this.trees.set([]); this.props.set([]); this.propsDirty = false; this.fields.dirty = true; if (!keepCache) this.sweep(); }
   // луч → объект: здания — повёрнутый ящик модели, деревья и камни — ящик по размеру модели
-  pick(ray, filter, fat = 0) {
+  pick(ray, filter, fat = 0, gp = null) {
     let best = null, bt = 1e9; const lo = new THREE.Vector3(), ld = new THREE.Vector3(), bx = new THREE.Box3(), hit = new THREE.Vector3(), rr = new THREE.Ray();
     for (const o of this.list.values()) {
-      if (filter && !filter(o)) continue;
+      if (PROP[o.k]?.field || filter && !filter(o)) continue;
       const dx = ray.origin.x - o.x, dz = ray.origin.z - o.z, c = Math.cos(o.r), s = Math.sin(o.r);
       lo.set(dx * c - dz * s, ray.origin.y - o.y, dx * s + dz * c); ld.set(ray.direction.x * c - ray.direction.z * s, ray.direction.y, ray.direction.x * s + ray.direction.z * c);
       if (NAT[o.k]) { const b = this.trees.bound(o); bx.min.set(-b[0], -0.5, -b[0]); bx.max.set(b[0], b[1], b[0]); }
-      else if (PROP[o.k]) { const k = this.props.get(o), s = PROP[o.k].sc ? o.sc || 1 : 1; if (k) { bx.copy(k.box); bx.min.multiplyScalar(s); bx.max.multiplyScalar(s); } else { bx.min.set(-1.5, 0, -1.5); bx.max.set(1.5, 2.5, 1.5); }
+      else if (PROP[o.k]) { const k = this.props.get(o), s = PROP[o.k].sc ? o.sc || 1 : 1; if (k) { bx.copy(k.fb); bx.min.multiplyScalar(s); bx.max.multiplyScalar(s); } else { bx.min.set(-1.5, 0, -1.5); bx.max.set(1.5, 2.5, 1.5); }
         const gx = Math.max(0, fat - (bx.max.x - bx.min.x) / 2), gz = Math.max(0, fat - (bx.max.z - bx.min.z) / 2); bx.min.x -= gx; bx.max.x += gx; bx.min.z -= gz; bx.max.z += gz; }
       else if (o.k === 'lamp') { bx.min.set(-0.7, 0, -0.7); bx.max.set(0.7, 6, 1.6); }
       else if (BLD[o.k].flat) { const [hw, hd] = dims(o); bx.min.set(-hw, -1, -hd); bx.max.set(hw, 0.6, hd); }
@@ -214,6 +230,8 @@ export class EdObjects {
       rr.set(lo, ld); if (!rr.intersectBox(bx, hit)) continue;
       const t = hit.distanceTo(lo); if (t < bt) { bt = t; best = o; }
     }
+    // поле — последним: то, что стоит на нём, выбирается раньше
+    if (!best && gp) for (const o of this.list.values()) { if (!PROP[o.k]?.field || filter && !filter(o)) continue; const [hw, hd] = dims(o), dx = gp.x - o.x, dz = gp.z - o.z, c = Math.cos(o.r), s = Math.sin(o.r); if (Math.abs(dx * c - dz * s) < hw && Math.abs(dx * s + dz * c) < hd) { bt = ray.origin.distanceTo(gp) + 0.5; best = o; } }
     return best ? { o: best, t: bt } : null;
   }
 }
@@ -234,19 +252,26 @@ function bakeTop(parts, rd) {
   const g = new THREE.PlaneGeometry(S, S); g.rotateX(-Math.PI / 2); g.translate(cx, box.min.y + (box.max.y - box.min.y) * 0.74, cz); g.computeBoundingSphere();
   return [g, new THREE.MeshStandardMaterial({ map: rt.texture, alphaTest: 0.5, roughness: 0.9, envMapIntensity: 0.35 })];
 }
+const pink = (a, b) => `{ float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); if (diffuseColor.g > diffuseColor.r * 0.95) diffuseColor.rgb = mix(${a}, ${b}, smoothstep(0.03, 0.22, l)) * (0.55 + 2.0 * min(l, 0.24)); }`;
+const PINK = pink('vec3(0.78, 0.3, 0.46)', 'vec3(1.0, 0.72, 0.82)'), PINK2 = pink('vec3(0.8, 0.52, 0.62)', 'vec3(1.0, 0.9, 0.94)');
 class TreeLayer {
   constructor(ed) {
     this.ed = ed; this.group = new THREE.Group(); this.K = {}; this.cx = 1e9; this.cy = 0; this.cz = 0; this.build();
   }
   // виды деревьев и камней; вызывается снова, когда догрузилась недостающая модель, — добавляет только новые
   build() {
-    const ed = this.ed, n0 = Object.keys(this.K).length, R = ed.road, rd = ed.renderer, H = this.K, TK = !H.oakA && R.treeKit(), PK = !H.palm && R.palmKit(), RK = !H.rock_face_01 && R.rockKit();
-    const kind = (name, tiers, far, o = {}) => (this.K[name] = { name, tiers, far: far.filter(Boolean), items: [], tierM: null, farM: [], farCap: 0, hide: null, ...o });
+    const ed = this.ed, n0 = Object.keys(this.K).length, R = ed.road, rd = ed.renderer, H = this.K, TK = (!H.oakA || !H.acaciaA) && R.treeKit(), PK = !H.palm && R.palmKit(), RK = !H.rock_face_01 && R.rockKit();
+    const kind = (name, tiers, far, o = {}) => H[name] || (this.K[name] = { name, tiers, far: far.filter(Boolean), items: [], tierM: null, farM: [], farCap: 0, hide: null, ...o });
     if (TK) {
-      for (const n of ['oakA', 'oakB', 'ash', 'pineA', 'pineB', 'pineC']) { const T = TK[n]; if (!T) continue; const pine = n.startsWith('pine');
-        kind(n, [[[T.bark, T.leaf], 150, pine ? 48 : 36]], [T.imp, bakeTop([T.bark, T.leaf], rd)]); }
-      const B = TK.bush; if (B) kind('bush', [[[B.bark, B.leaf], 110, 140]], [B.imp, bakeTop([B.bark, B.leaf], rd)]);
-      const T = TK.oakA; if (T) { const top = bakeTop([T.bark, T.leaf], rd);
+      for (const n of ['oakA', 'oakB', 'ash', 'birch', 'pineA', 'pineB', 'pineC', 'acaciaA', 'acaciaB', 'acaciaC', 'baobabA', 'baobabB']) { const T = TK[n]; if (!T || H[n]) continue; const pine = n.startsWith('pine');
+        kind(n, [[[T.bark, T.leaf], 150, pine ? 48 : 36]], [T.imp, bakeTop([T.bark, T.leaf], rd)]);
+        // осенние, заснеженные и цветущие — те же деревья с другой листвой
+        const top = H[n].far[1], tint = (id, leaf, imp, glsl, key) => kind(n + id, [[[T.bark, [T.leaf[0], leaf]], 150, pine ? 48 : 36]], [[T.imp[0], imp], top && [top[0], tinted(top[1], glsl, key)]]);
+        if (pine) tint('_s', T.leafS, T.impS, 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.95), 0.62);', 'snow-top');
+        else if (!/^(aca|bao)/.test(n)) tint('_a', T.leafA, T.impA, '{ float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = l * vec3(2.3, 1.2, 0.27); }', 'aut-top');
+        if (n === 'oakA' || n === 'oakB') { const q = n === 'oakA' ? 'sakura' : 'sakuraB', p = i => tinted(i, n === 'oakA' ? PINK : PINK2, q); kind(q, [[[T.bark, [T.leaf[0], p(T.leaf[1])]], 150, 48]], [[T.imp[0], p(T.imp[1])], top && [top[0], p(top[1])]]); } }
+      const B = !H.bush && TK.bush; if (B) kind('bush', [[[B.bark, B.leaf], 110, 140]], [B.imp, bakeTop([B.bark, B.leaf], rd)]);
+      const T = !H.olive && TK.oakA; if (T) { const top = H.oakA.far[1];
         kind('olive', [[[T.bark, [T.leaf[0], tinted(T.leaf[1], OLIVE, 'olive')]], 150, 48]], [[T.imp[0], tinted(T.imp[1], OLIVE, 'olive-imp')], top && [top[0], tinted(top[1], OLIVE, 'olive-top')]]); }
     }
     if (PK) kind('palm', [[PK, 170, 48]], [R.palmImp, bakeTop(PK, rd)]);

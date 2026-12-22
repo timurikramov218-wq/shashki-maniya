@@ -748,7 +748,7 @@ export class Road {
 
   // деревья из GLB (EZ-Tree): ствол + листва вблизи, «импостор» (две скрещённые картинки) вдали
   treeKit() {
-    if (this.trees !== undefined) return this.trees;
+    const sav = MODELS.get('savanna'); if (this.trees !== undefined && (this.treesSav || !sav)) return this.trees;
     const root = MODELS.get('trees'); if (!root) return null;
     // осень: листва перекрашивается по яркости в жёлто-оранжево-красную гамму, у каждого дерева свой оттенок
     const AUT = `float aL = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); vec3 aC = mix(mix(vec3(2.3, 1.55, 0.3), vec3(2.4, 0.95, 0.22), smoothstep(0.2, 0.6, vAut)), vec3(2.0, 0.55, 0.2), smoothstep(0.65, 0.95, vAut)); diffuseColor.rgb = aL * aC;`;
@@ -769,11 +769,11 @@ export class Road {
       };
       m.customProgramCacheKey = () => snow === 'autumn' ? 'sway-aut' : snow ? 'sway-snow' : 'sway';
     };
-    const T = {};
-    // свой набор саванны (акации-зонтики и баобабы, EZ-Tree) — в отдельном файле
-    const SRC = [[root, ['oakA', 'oakB', 'ash', 'birch', 'pineA', 'pineB', 'pineC', 'bush']], [MODELS.get('savanna'), ['acaciaA', 'acaciaB', 'acaciaC', 'baobabA', 'baobabB']]];
+    const T = this.trees || {}; this.treesSav = !!sav;
+    // свой набор саванны (акации-зонтики и баобабы, EZ-Tree) — в отдельном файле; если он пришёл позже, добавляется к готовым
+    const SRC = [[root, ['oakA', 'oakB', 'ash', 'birch', 'pineA', 'pineB', 'pineC', 'bush']], [sav, ['acaciaA', 'acaciaB', 'acaciaC', 'baobabA', 'baobabB']]];
     for (const [root, names] of SRC) for (const name of names) {
-      if (!root) continue;
+      if (!root || T[name]) continue;
       const bark = root.getObjectByName(name + '_bark'), leaf = root.getObjectByName(name + '_leaf'), imp = root.getObjectByName('imp_' + name);
       if (!bark || !leaf || !imp) continue;
       // сжатые (квантованные) вершины → обычные float, с учётом масштаба узла
