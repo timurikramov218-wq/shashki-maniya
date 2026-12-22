@@ -45,13 +45,13 @@ export const BLD = {
 // природа: sc — [мин, макс, по умолчанию] (у кипариса — высота в м, у камней и скал — высота в м, у остальных — масштаб)
 export const NAT = {
   cypress: { name: 'Кипарис', sc: [8, 18, 12], kinds: ['cypress'] },
-  olive: { name: 'Олива', sc: [0.3, 0.65, 0.45], kinds: ['olive'] },
-  palm: { name: 'Пальма', sc: [0.7, 1.3, 1], kinds: ['palm'] },
-  pine: { name: 'Сосна', sc: [0.6, 1.3, 0.95], kinds: ['pineA', 'pineB', 'pineC'] },
-  oak: { name: 'Дуб', sc: [0.55, 1.1, 0.8], kinds: ['oakA', 'oakB', 'ash'] },
-  bush: { name: 'Куст', sc: [0.8, 2.6, 1.6], kinds: ['bush'] },
-  rock: { name: 'Камень', sc: [0.8, 6, 2.2], kinds: ['namaqualand_boulder_05', 'namaqualand_boulder_02', 'coast_rocks_05', 'rock_moss_set_01'] },
-  cliff: { name: 'Скала', sc: [4, 30, 12], kinds: ['rock_face_01', 'mountainside', 'namaqualand_cliff_01', 'rock_face_02'] },
+  olive: { name: 'Олива', sc: [0.3, 0.65, 0.45], kinds: ['olive'], kit: 'trees' },
+  palm: { name: 'Пальма', sc: [0.7, 1.3, 1], kinds: ['palm'], kit: 'palm' },
+  pine: { name: 'Сосна', sc: [0.6, 1.3, 0.95], kinds: ['pineA', 'pineB', 'pineC'], kit: 'trees' },
+  oak: { name: 'Дуб', sc: [0.55, 1.1, 0.8], kinds: ['oakA', 'oakB', 'ash'], kit: 'trees' },
+  bush: { name: 'Куст', sc: [0.8, 2.6, 1.6], kinds: ['bush'], kit: 'trees' },
+  rock: { name: 'Камень', sc: [0.8, 6, 2.2], kinds: ['namaqualand_boulder_05', 'namaqualand_boulder_02', 'coast_rocks_05', 'rock_moss_set_01'], kit: 'nature' },
+  cliff: { name: 'Скала', sc: [4, 30, 12], kinds: ['rock_face_01', 'mountainside', 'namaqualand_cliff_01', 'rock_face_02'], kit: 'nature' },
 };
 // кисти «лес»: какие деревья и как часто
 export const FOREST = {
@@ -236,8 +236,11 @@ function bakeTop(parts, rd) {
 }
 class TreeLayer {
   constructor(ed) {
-    this.ed = ed; this.group = new THREE.Group(); this.K = {}; this.cx = 1e9; this.cy = 0; this.cz = 0;
-    const R = ed.road, rd = ed.renderer, TK = R.treeKit(), PK = R.palmKit(), RK = R.rockKit();
+    this.ed = ed; this.group = new THREE.Group(); this.K = {}; this.cx = 1e9; this.cy = 0; this.cz = 0; this.build();
+  }
+  // виды деревьев и камней; вызывается снова, когда догрузилась недостающая модель, — добавляет только новые
+  build() {
+    const ed = this.ed, n0 = Object.keys(this.K).length, R = ed.road, rd = ed.renderer, H = this.K, TK = !H.oakA && R.treeKit(), PK = !H.palm && R.palmKit(), RK = !H.rock_face_01 && R.rockKit();
     const kind = (name, tiers, far, o = {}) => (this.K[name] = { name, tiers, far: far.filter(Boolean), items: [], tierM: null, farM: [], farCap: 0, hide: null, ...o });
     if (TK) {
       for (const n of ['oakA', 'oakB', 'ash', 'pineA', 'pineB', 'pineC']) { const T = TK[n]; if (!T) continue; const pine = n.startsWith('pine');
@@ -247,9 +250,10 @@ class TreeLayer {
         kind('olive', [[[T.bark, [T.leaf[0], tinted(T.leaf[1], OLIVE, 'olive')]], 150, 48]], [[T.imp[0], tinted(T.imp[1], OLIVE, 'olive-imp')], top && [top[0], tinted(top[1], OLIVE, 'olive-top')]]); }
     }
     if (PK) kind('palm', [[PK, 170, 48]], [R.palmImp, bakeTop(PK, rd)]);
-    { const m = cypressMat(); kind('cypress', [[[[cypressGeo(10, 12, 7), m]], 320, 400]], [[cypressGeo(5, 4, 9), m]], { cyp: true }); }
+    if (!H.cypress) { const m = cypressMat(); kind('cypress', [[[[cypressGeo(10, 12, 7), m]], 320, 400]], [[cypressGeo(5, 4, 9), m]], { cyp: true }); }
     if (RK) for (const n of ['namaqualand_boulder_05', 'namaqualand_boulder_02', 'coast_rocks_05', 'rock_moss_set_01', 'rock_face_01', 'mountainside', 'namaqualand_cliff_01', 'rock_face_02']) if (RK[n]) kind(n, [[RK[n].hi, 160, 40], [RK[n].lo, 2600, 400]], [], { rk: RK[n] });
-    for (const k of Object.values(this.K)) { const b = new THREE.Box3(); for (const [g] of k.tiers[0][0]) { if (!g.boundingBox) g.computeBoundingBox(); b.union(g.boundingBox); } k.box = b; }
+    for (const k of Object.values(this.K)) { if (k.box) continue; const b = new THREE.Box3(); for (const [g] of k.tiers[0][0]) { if (!g.boundingBox) g.computeBoundingBox(); b.union(g.boundingBox); } k.box = b; }
+    return Object.keys(this.K).length > n0;
   }
   has(name) { return !!this.K[name]; }
   // полуширина и высота (для выбора пальцем)

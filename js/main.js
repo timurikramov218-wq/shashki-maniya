@@ -2689,6 +2689,8 @@ function saveForNext() {
   // ждём пару кадров, чтобы гараж уже был нарисован под заставкой
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   bootUI.finish();
+  // что не скачалось с трёх попыток, пробуем ещё в фоне: деревья, скалы и дома появятся без перезагрузки
+  worldP.then(async () => { for (let i = 0; i < 8; i++) { const L = WORLD.filter(([id]) => !MODELS.has(id)); if (!L.length) return; await new Promise(r => setTimeout(r, 12000)); await loadModels(L.filter(([id]) => !MODELS.has(id))); } });
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }

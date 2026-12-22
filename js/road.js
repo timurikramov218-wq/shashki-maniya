@@ -749,7 +749,7 @@ export class Road {
   // деревья из GLB (EZ-Tree): ствол + листва вблизи, «импостор» (две скрещённые картинки) вдали
   treeKit() {
     if (this.trees !== undefined) return this.trees;
-    const root = MODELS.get('trees'); if (!root) return (this.trees = null);
+    const root = MODELS.get('trees'); if (!root) return null;
     // осень: листва перекрашивается по яркости в жёлто-оранжево-красную гамму, у каждого дерева свой оттенок
     const AUT = `float aL = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); vec3 aC = mix(mix(vec3(2.3, 1.55, 0.3), vec3(2.4, 0.95, 0.22), smoothstep(0.2, 0.6, vAut)), vec3(2.0, 0.55, 0.2), smoothstep(0.65, 0.95, vAut)); diffuseColor.rgb = aL * aC;`;
     const sway = (m, snow) => {
@@ -804,7 +804,7 @@ export class Road {
   // кокосовая пальма (модель evolveduk, CC BY 4.0): части по материалам, листья с прозрачностью и лёгким ветром
   palmKit() {
     if (this.palms !== undefined) return this.palms;
-    const root = MODELS.get('palm'); if (!root) return (this.palms = null);
+    const root = MODELS.get('palm'); if (!root) return null;
     root.updateMatrixWorld(true);
     const out = [], gf = ['getX', 'getY', 'getZ', 'getW'];
     root.traverse(o => {
@@ -862,7 +862,7 @@ export class Road {
   // фотосканы Poly Haven (скалы, утёсы, валуны, дерево колчанное): высокая и низкая детализация
   rockKit() {
     if (this.rocks !== undefined) return this.rocks;
-    const root = MODELS.get('nature'); if (!root) return (this.rocks = null);
+    const root = MODELS.get('nature'); if (!root) return null;
     root.updateMatrixWorld(true);
     const flat = node => {
       const parts = new Map();
@@ -965,7 +965,7 @@ export class Road {
   // небоскрёбы из GLB (models/buildings.glb): единый вид материалов и ночные огни в окнах
   bldKit() {
     if (this.blds !== undefined) return this.blds;
-    const root = MODELS.get('buildings'); if (!root) return (this.blds = null);
+    const root = MODELS.get('buildings'); if (!root) return null;
     root.updateMatrixWorld(true);
     const GLASS = /^(atlanta:(Windows|Glass|Glass_Lobby)|singapore:(GLASS_BUILDING|Emmsive|material_0)|wtc3:color_(2980276|2327737|22160)|boc:material_2|ztower:(03_-_Default|Solid_Glass)|zres:(Ceramic|Material_10))$/;
     const TEXWIN = /^(hirise:hirise2|lowrise:AIT01W2W2|atlanta:Material|boc:material_(5|35|31|32))$/;
@@ -1034,7 +1034,7 @@ export class Road {
   // реквизит города из props.glb: мост (пилоны и ванты), отбойники с сеткой, блоки, фонари, светофоры, остановки
   propKit() {
     if (this.props !== undefined) return this.props;
-    const root = MODELS.get('props'); if (!root) return (this.props = null);
+    const root = MODELS.get('props'); if (!root) return null;
     root.updateMatrixWorld(true);
     const mats = new Map(), R = {};
     const fix = m0 => {

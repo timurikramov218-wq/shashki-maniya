@@ -1,9 +1,9 @@
 // Конструктор карты — предметы: дорожные знаки, таблички со своим текстом, дорожное и городское оборудование, машины,
 // готовые модели зданий и природы. Всё рисуется экземплярами (одна модель — сколько угодно копий), мелочь вдали не
-// рисуется. Наборы моделей wkit и trackkit крупные — качаются, когда понадобились.
+// рисуется. Модели предметов (models/w_*.glb, trackkit) качаются, когда понадобились; общие наборы игры — при запуске.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MODELS, loadModels, prefetchModel, buildNPC } from '../cars.js';
+import { MODELS, MODEL_ERR, loadModels, prefetchModel, buildNPC } from '../cars.js';
 import { TEX, PHOTO } from '../textures.js';
 import { SIGNS, signParts } from './signs.js';
 import { clamp } from './common.js';
@@ -87,12 +87,15 @@ const LATE = { trackkit: 'models/trackkit.glb' };
 // модели 'wkit:имя' лежат маленькими файлами — по одному на предмет (models/w_<первое имя>.glb): грузится только то, что нужно
 for (const P of Object.values(PROP)) if (P.src) { const L = [].concat(P.src); if (!L[0].startsWith('wkit:')) continue; const k = 'w_' + L[0].slice(5), S = L.map(q => q.replace('wkit', k)); LATE[k] = 'models/' + k + '.glb'; P.src = Array.isArray(P.src) ? S : S[0]; }
 export const srcOf = (P, v = 0) => Array.isArray(P.src) ? P.src[v % P.src.length] : P.src;
-export const kitOf = P => { const s = P.src && srcOf(P).split(':')[0]; return LATE[s] ? s : null; };
+// общие наборы игры: обычно уже есть, но если при запуске не скачались — догружаются так же
+const BASE = Object.fromEntries(['trees', 'nature', 'palm', 'buildings', 'props', 'npc', 'npc2'].map(k => [k, 'models/' + k + '.glb'])), SRCK = { bld: 'buildings', prop: 'props' };
+export const kitOf = P => { if (!P.src) return P.kit || null; const [s, n] = srcOf(P).split(':'), k = s === 'npc' ? (/^[PC]_/.test(n) ? 'npc2' : 'npc') : SRCK[s] || s; return LATE[k] || BASE[k] ? k : null; };
+export const kitErr = k => MODEL_ERR.get(k) || '';
 export const kitReady = P => { const k = kitOf(P); return !k || MODELS.has(k); };
 const busy = {};
-// сорвалось — ещё две попытки с паузой
+// (три попытки — внутри loadModels)
 export function loadKit(k) {
-  return busy[k] || (busy[k] = (async () => { for (let i = 0; !MODELS.has(k); i++) { if (i) await new Promise(r => setTimeout(r, i * 1500)); await loadModels([[k, LATE[k]]]); if (!MODELS.has(k) && i >= 2) { busy[k] = null; throw new Error('не загрузилось'); } } })());
+  return busy[k] || (busy[k] = (async () => { if (!MODELS.has(k)) await loadModels([[k, LATE[k] || BASE[k]]]); if (!MODELS.has(k)) { busy[k] = null; throw new Error('не загрузилось'); } })());
 }
 // заранее, по одному, скачать всё, что ещё не открывали
 export async function prefetchKits() { for (const k in LATE) if (!MODELS.has(k) && !busy[k]) try { await prefetchModel(k, LATE[k]); } catch {} }

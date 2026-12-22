@@ -292,12 +292,16 @@ export const MODELS = new Map();
 export const assetUrl = url => { const h = window.__H?.[url]; return h ? url + '?h=' + h : url; };
 // файл модели; prefetchModel можно вызвать заранее — скачивание идёт, пока игра занята другим
 const BYTES = new Map();
-export function prefetchModel(id, url) {
+// again — повтор после сбоя: в обход хранилища устройства (вдруг файл сохранился битым), прямо из сети
+export const MODEL_ERR = new Map();
+export function prefetchModel(id, url, again) {
   let p = BYTES.get(id); if (p) return p;
-  const un = t => Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, in64 = window.__MODELS?.[id], ext = window.__EXT?.[id], get = async (u, k) => { const r = await fetch(u); if (!r.ok) throw Error(u + ' ' + r.status); return r[k](); };
-  p = in64 ? Promise.resolve().then(() => un(in64)) : ext ? get(ext, 'text').then(t => un(t.trim())) : get(assetUrl(url), 'arrayBuffer');
+  const un = t => Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, in64 = window.__MODELS?.[id], ext = window.__EXT?.[id], get = async (u, k) => { const r = await fetch(u, again ? { cache: 'reload' } : undefined); if (!r.ok) throw Error(u + ' ' + r.status); return r[k](); };
+  p = in64 ? Promise.resolve().then(() => un(in64)) : ext ? get(ext, 'text').then(t => un(t.trim())) : get(again ? url + '?r=' + Date.now() : assetUrl(url), 'arrayBuffer');
   p.catch(() => BYTES.delete(id)); BYTES.set(id, p); return p;
 }
+// убрать файл из хранилища устройства (sw.js)
+async function forget(url) { try { const u = new URL(url, location.href).href; for (const n of await caches.keys()) if (n.startsWith('sm-files')) await (await caches.open(n)).delete(u); } catch {} }
 export async function loadModels(list) {
   if (!list.length) return;
   for (const [id, url] of list) prefetchModel(id, url);
@@ -305,7 +309,13 @@ export async function loadModels(list) {
   const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
   await MeshoptDecoder.ready;
   const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
-  await Promise.all(list.map(async ([id, url]) => { try { const buf = await prefetchModel(id, url); MODELS.set(id, (await L.parseAsync(buf, '')).scene); } catch (e) { console.warn('model', id, e); } finally { BYTES.delete(id); } }));
+  await Promise.all(list.map(async ([id, url]) => { 
+    // не скачалось или не разобралось — ещё две попытки
+    for (let i = 0; i < 3 && !MODELS.has(id); i++) {
+      if (i) await new Promise(r => setTimeout(r, i * 1500));
+      try { const buf = await prefetchModel(id, url, i > 0); MODELS.set(id, (await L.parseAsync(buf, '')).scene); MODEL_ERR.delete(id); }
+      catch (e) { console.warn('model', id, e); MODEL_ERR.set(id, String(e && e.message || e)); forget(assetUrl(url)); } finally { BYTES.delete(id); }
+    } }));
 }
 
 // ----- главная машина из GLB: масштаб под реальную длину, колёса на отдельных осях, кузов отдельно (крен) -----
