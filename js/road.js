@@ -316,23 +316,31 @@ export class Road {
       if (BIOMES[key].volcano) sh.uniforms.uWind = WIND;
       sh.fragmentShader = LAMP_GLSL + (BIOMES[key].volcano ? 'uniform float uWind; vec3 lavaE = vec3(0.0);\n' : '') + (WX ? 'uniform sampler2D tS, nS, tL, nL; varying vec3 vExt;\n' : '') + `uniform sampler2D tB, tC, tR, nB, nC, nR, macro; uniform vec4 uS; varying vec3 vWP; varying vec3 vON;
         float wR, wC, wB; vec2 G;
-        vec3 tri(sampler2D t, float s) { vec3 w = pow(abs(normalize(vON)), vec3(4.0)); w /= (w.x + w.y + w.z); return texture2D(t, vWP.zy * s).rgb * w.x + texture2D(t, vWP.xz * s).rgb * w.y + texture2D(t, vWP.xy * s).rgb * w.z; }
-        vec3 anti(sampler2D t, float s) { float k = smoothstep(0.35, 0.65, texture2D(macro, G * 0.004).r); return mix(texture2D(t, G * s).rgb, texture2D(t, G * s * 0.37 + 0.31).rgb, k); }
+        // слой читается только там, где он виден: у травы не читаются песок, скалы и листва (раньше — около 30 выборок на каждый пиксель)
+        vec2 gX, gY; float kA; vec3 pX, pY;
+        vec3 tx(sampler2D t, float s) { return textureGrad(t, G * s, gX * s, gY * s).rgb; }
+        vec3 tri(sampler2D t, float s) { vec3 w = pow(abs(normalize(vON)), vec3(4.0)); w /= (w.x + w.y + w.z); vec3 c = vec3(0.0); float n = 0.0;
+          if (w.x > 0.02) { c += textureGrad(t, vWP.zy * s, pX.zy * s, pY.zy * s).rgb * w.x; n += w.x; } if (w.y > 0.02) { c += textureGrad(t, vWP.xz * s, pX.xz * s, pY.xz * s).rgb * w.y; n += w.y; } if (w.z > 0.02) { c += textureGrad(t, vWP.xy * s, pX.xy * s, pY.xy * s).rgb * w.z; n += w.z; } return c / n; }
+        vec3 anti(sampler2D t, float s) { if (kA < 0.01) return tx(t, s); vec3 b = textureGrad(t, G * s * 0.37 + 0.31, gX * s * 0.37, gY * s * 0.37).rgb; return kA > 0.99 ? b : mix(tx(t, s), b, kA); }
         ` + sh.fragmentShader
-        .replace('#include <map_fragment>', `G = vMapUv * 9.0; float nY = normalize(vON).y;
+        .replace('#include <map_fragment>', `G = vMapUv * 9.0; gX = dFdx(G); gY = dFdy(G); pX = dFdx(vWP); pY = dFdy(vWP); kA = smoothstep(0.35, 0.65, texture2D(macro, G * 0.004).r); float nY = normalize(vON).y;
           wR = max(vColor.r, 1.0 - smoothstep(0.5, 0.82, nY)); wC = vColor.g; wB = vColor.b;
-          vec3 gc = mix(mix(mix(anti(map, uS.x), anti(tB, uS.y), wB), anti(tC, uS.z), wC), tri(tR, uS.w), wR);
+          float eR = 1.0 - wR, eC = eR * (1.0 - wC);   // сколько видно из-под верхних слоёв
+          vec3 gc = vec3(0.0); if (eC > 0.004) { if (wB < 0.996) gc = anti(map, uS.x); if (wB > 0.004) gc = mix(gc, anti(tB, uS.y), wB); }
+          if (wC > 0.004 && eR > 0.004) gc = mix(gc, anti(tC, uS.z), wC); if (wR > 0.004) gc = mix(gc, tri(tR, uS.w), wR);
           float mac = texture2D(macro, G * 0.011).r; gc *= mix(0.82, 1.12, mac);
           ${WX ? `float wL = vExt.y * (1.0 - wC) * (1.0 - wR), wS = vExt.x * (1.0 - wC);
           gc *= mix(vec3(1.0), vec3(1.16, 0.93, 0.6), vExt.z * (1.0 - wC) * (1.0 - wR));   // осень: трава выгорела
-          gc = mix(gc, anti(tL, 0.16), wL); gc = mix(gc, anti(tS, 0.038), wS);` : ''}
+          if (wL > 0.004) gc = mix(gc, anti(tL, 0.16), wL); if (wS > 0.004) gc = mix(gc, anti(tS, 0.038), wS);` : ''}
           ${WX ? `{ // вдали — без повторяющегося рисунка: средний цвет слоёв + крупные пятна
             float fd = smoothstep(90.0, 600.0, distance(vWP, cameraPosition));
-            vec3 av = mix(mix(mix(texture2D(map, G * uS.x, 9.0).rgb, texture2D(tB, G * uS.y, 9.0).rgb, wB), texture2D(tC, G * uS.z, 9.0).rgb, wC), texture2D(tR, G * uS.w, 9.0).rgb, wR);
-            float m1 = texture2D(macro, vWP.xz * 0.0011).r, m2 = texture2D(macro, vWP.xz * 0.0043 + 0.5).r;
-            av *= vec3(mix(1.0, 1.16, vExt.z * (1.0 - wC)), mix(1.0, 0.93, vExt.z * (1.0 - wC)), mix(1.0, 0.6, vExt.z * (1.0 - wC))); av = mix(av, texture2D(tL, G * 0.16, 9.0).rgb, wL); av = mix(av, texture2D(tS, G * 0.038, 9.0).rgb, wS);
-            av *= mix(0.72, 1.2, m1) * mix(0.88, 1.08, m2);
-            gc = mix(gc, av, fd * 0.85);
+            if (fd > 0.004) { vec3 av = vec3(0.0);
+              if (eC > 0.004) { if (wB < 0.996) av = textureLod(map, G * uS.x, 9.0).rgb; if (wB > 0.004) av = mix(av, textureLod(tB, G * uS.y, 9.0).rgb, wB); }
+              if (wC > 0.004) av = mix(av, textureLod(tC, G * uS.z, 9.0).rgb, wC); if (wR > 0.004) av = mix(av, textureLod(tR, G * uS.w, 9.0).rgb, wR);
+              float m1 = textureLod(macro, vWP.xz * 0.0011, 0.0).r, m2 = textureLod(macro, vWP.xz * 0.0043 + 0.5, 0.0).r;
+              av *= vec3(mix(1.0, 1.16, vExt.z * (1.0 - wC)), mix(1.0, 0.93, vExt.z * (1.0 - wC)), mix(1.0, 0.6, vExt.z * (1.0 - wC))); if (wL > 0.004) av = mix(av, textureLod(tL, G * 0.16, 9.0).rgb, wL); if (wS > 0.004) av = mix(av, textureLod(tS, G * 0.038, 9.0).rgb, wS);
+              av *= mix(0.72, 1.2, m1) * mix(0.88, 1.08, m2);
+              gc = mix(gc, av, fd * 0.85); }
             vec3 TT = vec3(${(BIOMES[key].tintL || new THREE.Color(BIOMES[key].tint || 0xffffff).toArray()).map(v => v.toFixed(3)).join(', ')});
             gc *= mix(TT, vec3(1.0), max(max(wC, wR * 0.7), max(wS, max(wL, vExt.z * 0.85)))); }` : ''}   // тон травы — только траве: снег белый, скалы серые
           ${BIOMES[key].volcano ? `{ // лава: тёмная корка с трещинами, сквозь которые светится расплав; медленно течёт
@@ -345,8 +353,9 @@ export class Road {
         .replace('#include <color_fragment>', '')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.78, 0.5) * 1.6 * streetLight(G.y, G.x, ${(BIOMES[key].lamps || 0).toFixed(1)});${BIOMES[key].volcano ? '\n totalEmissiveRadiance += lavaE * 2.4;' : ''}`)
-        .replace('#include <normal_fragment_maps>', `vec3 mapN = mix(mix(mix(texture2D(normalMap, G * uS.x).xyz, texture2D(nB, G * uS.y).xyz, wB), texture2D(nC, G * uS.z).xyz, wC), texture2D(nR, G * uS.w).xyz, wR) * 2.0 - 1.0;
-          ${WX ? 'mapN = mix(mapN, texture2D(nL, G * 0.16).xyz * 2.0 - 1.0, wL); mapN = mix(mapN, texture2D(nS, G * 0.038).xyz * 2.0 - 1.0, wS);' : ''}
+        .replace('#include <normal_fragment_maps>', `float eC2 = (1.0 - wR) * (1.0 - wC); vec3 mapN = vec3(0.5, 0.5, 1.0); if (eC2 > 0.004) { if (wB < 0.996) mapN = tx(normalMap, uS.x); if (wB > 0.004) mapN = mix(mapN, tx(nB, uS.y), wB); }
+          if (wC > 0.004) mapN = mix(mapN, tx(nC, uS.z), wC); if (wR > 0.004) mapN = mix(mapN, tx(nR, uS.w), wR); mapN = mapN * 2.0 - 1.0;
+          ${WX ? 'if (wL > 0.004) mapN = mix(mapN, tx(nL, 0.16) * 2.0 - 1.0, wL); if (wS > 0.004) mapN = mix(mapN, tx(nS, 0.038) * 2.0 - 1.0, wS);' : ''}
           mapN.xy *= normalScale; normal = normalize(tbn * mapN);`);
     };
     if (BIOMES[key].tint && !WX) m.color.setHex(BIOMES[key].tint);

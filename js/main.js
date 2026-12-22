@@ -1,10 +1,6 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Post } from './post.js';
 import { makeTextures, ROAD, TEX, loadPhoto } from './textures.js';
 import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
@@ -49,17 +45,12 @@ const scene = new THREE.Scene();
 const compileFor = (obj, target) => { const old = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); try { return renderer.compileAsync(obj, camera, target || null); } catch (e) { return Promise.reject(e); } finally { renderer.setRenderTarget(old); } };
 const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 9000); camera.layers.enable(1);   // слой 1 — трава и цветы: видны в кадре, не в отражении озера
 scene.fog = new THREE.Fog(0x000000, 200, 2000);
-const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
-const composer = new EffectComposer(renderer, rt);
-const renderPass = new RenderPass(scene, camera); composer.addPass(renderPass);
-const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.5, 0.9);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
+const composer = new Post(renderer, scene, camera), renderPass = composer.view, bloom = composer.bloom;
 // финальная «киношная» обработка: цвет по биому, виньетка, размытие скорости по краям, лёгкая аберрация и зерно
-const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uBlur: { value: 0 }, uSat: { value: 1.08 }, uCon: { value: 1.06 }, uTint: { value: new THREE.Color(1, 1, 1) }, uVig: { value: 0.35 }, uGrain: { value: 0.025 }, uAb: { value: 0.0015 }, uBars: { value: 0 }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uSunI: { value: 0 }, uAsp: { value: 1.6 }, uStreak: { value: 0.3 }, uSplit: { value: 0.55 } },
+const grade = composer.grade = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false,
+  uniforms: { tDiffuse: { value: null }, tStreak: { value: null }, uTime: { value: 0 }, uBlur: { value: 0 }, uSat: { value: 1.08 }, uCon: { value: 1.06 }, uTint: { value: new THREE.Color(1, 1, 1) }, uVig: { value: 0.35 }, uGrain: { value: 0.025 }, uAb: { value: 0.0015 }, uBars: { value: 0 }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uSunI: { value: 0 }, uAsp: { value: 1.6 }, uStreak: { value: 0.3 }, uSplit: { value: 0.55 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uBlur, uSat, uCon, uVig, uGrain, uAb, uBars, uSunI, uAsp, uStreak, uSplit; uniform vec2 uSun; uniform vec3 uTint; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse, tStreak; uniform float uTime, uBlur, uSat, uCon, uVig, uGrain, uAb, uBars, uSunI, uAsp, uStreak, uSplit; uniform vec2 uSun; uniform vec3 uTint; varying vec2 vUv;
     float lum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
@@ -73,13 +64,7 @@ const grade = new ShaderPass({
         col = acc / 7.0;
       }
       // анаморфные блики: яркие точки (фонари, фары, солнце) тянутся горизонтальной голубой полосой
-      if (uStreak > 0.01) {
-        vec3 st = vec3(0.0);
-        for (int i = 1; i <= 10; i++) { float o = float(i) * 0.011, w = 1.0 - float(i) / 11.0;
-          vec3 a = texture2D(tDiffuse, vUv + vec2(o, 0.0)).rgb, b = texture2D(tDiffuse, vUv - vec2(o, 0.0)).rgb;
-          st += (max(lum(a) - 0.82, 0.0) + max(lum(b) - 0.82, 0.0)) * w; }
-        col += vec3(0.35, 0.6, 1.0) * st * uStreak;
-      }
+      if (uStreak > 0.01) col += vec3(0.35, 0.6, 1.0) * texture2D(tStreak, vUv).r * 2.0 * uStreak;
       // блик солнца в объективе: свечение, ореол и «призраки» вдоль линии через центр кадра (гаснет, если солнце закрыто)
       if (uSunI > 0.01) {
         float vis = 0.0; for (int i = 0; i < 4; i++) { vec2 o = vec2(mod(float(i), 2.0) - 0.5, floor(float(i) / 2.0) - 0.5) * 0.012; vis += smoothstep(0.82, 0.97, lum(texture2D(tDiffuse, clamp(uSun + o, 0.001, 0.999)).rgb)); }
@@ -108,37 +93,36 @@ const grade = new ShaderPass({
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`,
 });
-composer.addPass(grade);
 // тон каждого биома: [насыщенность, контраст, оттенок]
 const GRADE = { yas: [1.12, 1.08, [1.06, 0.98, 0.97]], trkday: [1.06, 1.08, [1.0, 1.0, 1.02]], city: [1.12, 1.1, [0.96, 0.98, 1.06]], desert: [1.06, 1.08, [1.06, 1.0, 0.92]], canyon: [1.1, 1.1, [1.07, 0.99, 0.9]], mountains: [1.0, 1.06, [0.97, 1.0, 1.04]], pass: [1.04, 1.08, [1.0, 1.0, 1.02]], forest: [1.08, 1.06, [0.98, 1.03, 0.96]], snow: [0.96, 1.05, [0.95, 0.99, 1.07]], coast: [1.14, 1.06, [1.07, 1.0, 0.94]], nightway: [1.1, 1.1, [0.95, 0.98, 1.07]], steppe: [1.06, 1.06, [1.05, 1.01, 0.92]], autumn: [1.14, 1.08, [1.07, 0.99, 0.9]], rain: [0.82, 1.04, [0.95, 1.0, 1.05]], cityday: [1.08, 1.07, [1.0, 1.0, 1.0]], tropics: [1.16, 1.07, [1.0, 1.03, 0.97]], savanna: [1.12, 1.08, [1.08, 1.0, 0.88]], volcano: [1.14, 1.1, [1.06, 0.97, 0.92]], ocean: [1.1, 1.06, [0.98, 1.0, 1.04]], world: [1.12, 1.07, [1.03, 1.01, 0.96]] };
-// чёткость под устройство: все эффекты, тени и сглаживание остаются максимальными; если кадров меньше ~45 в секунду,
-// плавно снижается только плотность пикселей (не ниже обычного разрешения экрана), появился запас — возвращается
-const dynRes = { base: 1, s: 1, cur: 1, acc: 0, n: 0 };
+// чёткость под устройство: все эффекты, тени и сглаживание остаются максимальными; если кадров меньше ~45 в секунду, плотность
+// пикселей опускается на ступень (не ниже обычного разрешения экрана). Вверх — только с большим запасом и после паузы: сама
+// перестройка буферов — это рывок, поэтому чёткость не должна качаться туда-сюда. Не потянуло наверху — следующая попытка нескоро.
+const STEPS = [1, 0.84, 0.7, 0.59, 0.5, 0.42, 0.34], dynRes = { base: 1, s: 1, i: 0, acc: 0, n: 0, bad: 0, good: 0, wait: 24, hold: 0, low: 0 };
 function dynResStep(rdt) {
-  if (dynRes.base <= 1) return;
-  dynRes.acc += rdt; dynRes.n++;
-  if (dynRes.acc < 2) return;
-  const fps = dynRes.n / dynRes.acc; dynRes.acc = 0; dynRes.n = 0;
-  const min = 1 / dynRes.base; let s = dynRes.s;
-  if (fps < 45) s = Math.max(min, s * (fps < 30 ? 0.8 : 0.9)); else if (fps > 57) s = Math.min(1, s * 1.06);
-  if (Math.abs(s - dynRes.s) > 0.01) { dynRes.s = s; const pr = Math.max(1, dynRes.base * s); if (Math.abs(pr - dynRes.cur) > 0.04) { dynRes.cur = pr; renderer.setPixelRatio(pr); composer.setPixelRatio(pr); resize(); } }
+  const D = dynRes; if (rdt > 0.35) return;   // загрузка или свёрнутая вкладка — не повод менять чёткость
+  D.acc += rdt; D.n++; if (D.acc < 1.5) return;
+  const fps = D.n / D.acc, was = D.fps; D.fps = fps; D.hold = Math.max(0, D.hold - D.acc); D.acc = 0; D.n = 0; const go = i => { D.i = i; resize(); save.res = i; persist(); };
+  // режим энергосбережения iPad держит ровно 30 кадров: снижать чёткость бесполезно — возвращаем её
+  const at30 = f => Math.abs(f - 30) < 1.3; if (!D.cap && at30(fps) && at30(was || 0) && D.from !== undefined && D.from < D.i) { D.cap = true; D.bad = 0; go(D.from); D.from = undefined; return; } if (D.cap && fps > 36) D.cap = false;
+  const T = D.cap ? 30 : 60;
+  if (fps < T * 0.77) { D.good = 0; if (++D.bad >= 2) { D.bad = 0; if (D.i < STEPS.length - 1 && D.base * STEPS[D.i] > 1.001) { if (D.up) { D.wait = Math.min(240, D.wait * 2.5); D.up = false; } D.hold = D.wait; if (at30(fps)) D.from ??= D.i; else D.from = undefined; go(Math.min(STEPS.length - 1, D.i + (fps < T * 0.5 ? 2 : 1))); } else if (++D.low === 2 && sun.shadow.mapSize.x > 2048) shadowSize(2048); } }
+  else { D.bad = 0; if (fps > T * 0.95 && D.i > 0 && D.hold <= 0) { if (++D.good >= 4) { D.good = 0; D.up = true; D.hold = 9; go(D.i - 1); } } else D.good = 0; if (D.up && D.hold <= 0) D.up = false; }
 }
+const shadowSize = n => { sun.shadow.mapSize.set(n, n); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } };
 function applyGfx() {
   // 4K: рендер ~3840×2160 пикселей (8.3 Мп) независимо от экрана — сверхчёткая картинка, но тяжело для GPU
   const uhd = save.gfx === '4k', ultra = save.gfx === 'ultra' || uhd;
   // (раньше коэффициент не доходил до постобработки — картинка всегда считалась в 1×; теперь «Максимум» — Retina, 4K — суперсэмплинг)
   const pr = uhd ? Math.min(3, Math.max(devicePixelRatio, Math.sqrt(3840 * 2160 / (innerWidth * innerHeight)))) : ultra ? Math.min(devicePixelRatio, 2) : 1;
-  dynRes.base = pr; dynRes.s = Math.max(dynRes.s, 1 / pr);
-  const prD = Math.max(1, pr * dynRes.s); dynRes.cur = prD;
-  renderer.setPixelRatio(prD); composer.setPixelRatio(prD);
+  if (dynRes.gfx !== save.gfx) { dynRes.i = dynRes.gfx === undefined ? Math.min(STEPS.length - 1, save.res | 0) : 0; dynRes.gfx = save.gfx; } dynRes.base = pr; dynRes.low = 0; renderer.setPixelRatio(pr);
   // MSAA в 4K не нужен (пикселей и так в 3–9 раз больше) и съел бы сотни МБ видеопамяти
-  const smp = uhd ? 0 : 4; for (const r of [composer.renderTarget1, composer.renderTarget2]) if (r.samples !== smp) { r.samples = smp; r.dispose(); }
-  sun.shadow.mapSize.set(ultra ? 4096 : 2048, ultra ? 4096 : 2048); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  composer.setSamples(uhd ? 0 : 4); shadowSize(ultra ? 4096 : 2048);
   $('gfx-t').textContent = uhd ? '4K' : ultra ? 'Максимум' : 'Высокая';
   if (road) road.lodNear = uhd ? 300 : ultra ? 230 : 150;
   resize();
 }
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); grade.uniforms.uAsp.value = w / h; }
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h, Math.max(1, dynRes.base * STEPS[dynRes.i])); camera.aspect = w / h; camera.updateProjectionMatrix(); grade.uniforms.uAsp.value = w / h; }
 addEventListener('resize', resize);
 
 // ---------- небо, солнце, окружение для отражений ----------

@@ -191,7 +191,7 @@ export class SkySystem {
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
-    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), this.material); this.mesh.scale.setScalar(4000); this.mesh.frustumCulled = false; this.mesh.renderOrder = -10;
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), this.material); this.mesh.scale.setScalar(4000); this.mesh.frustumCulled = false; this.mesh.renderOrder = 60;   // небо рисуется после всего непрозрачного: облака считаются только там, где их видно
     this.envMesh = new THREE.Mesh(this.mesh.geometry, this.material); this.envMesh.scale.setScalar(500);
   }
   // p: { sun (Vector3), ray, mie, night, cover, cirrus, fog (Color), pollution (Color), dark, time }
