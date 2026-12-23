@@ -211,7 +211,7 @@ export class EdObjects {
     if (this.propsDirty || this.padM?.size && this.padC !== this.ed.ter.corr) this.pads();
     for (const k of this.dirty) this.rebuildChunk(k);
     this.dirty.clear();
-    if (this.propsDirty) { this.propsDirty = false; const L = []; for (const o of this.list.values()) if (PROP[o.k] && !this.hid?.has(o.i)) L.push(o); this.props.set(L); this.ed.roads && (this.ed.roads.sigDirty = true); }
+    if (this.propsDirty) { this.propsDirty = false; const L = []; for (const o of this.list.values()) if (PROP[o.k] && !this.hid?.has(o.i)) L.push(o); this.props.set(L); this.ed.roads && (this.ed.roads.sigDirty = this.ed.roads.markDirty = true); }
     this.fields.flush(this.list, force);
     const now = performance.now();
     if (this.treesDirty && (force || now - this.tT > 110)) { this.treesDirty = false; this.tT = now; this.trees.set(this.treeItems()); }

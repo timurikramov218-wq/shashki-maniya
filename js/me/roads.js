@@ -4,7 +4,7 @@
 // Разметка, фонари (и свет от них на асфальте ночью), мосты с парапетами и опорами. Под дорогами рельеф
 // срезается и подсыпается (полосы и круги для рельефа).
 import * as THREE from 'three';
-import { PropLayer } from './props.js';
+import { PropLayer, PROP } from './props.js';
 import { Signals } from './signals.js';
 import { tiles } from './lod.js';
 import { TEX, PHOTO, normalFrom } from '../textures.js';
@@ -13,6 +13,7 @@ import { LAMP } from '../road.js';
 import { bufGeo } from './models.js';
 import { TUN, Tunnels, dive, classify } from './tunnel.js';
 import { buildBridge, rise, BGAP } from './bridge.js';
+import { chainMarks, junctionMarks, signMarks } from './marks.js';
 import { clamp, lerp, sst } from './common.js';
 
 export const RT = {
@@ -28,7 +29,7 @@ export const RT = {
 };
 for (const t of Object.values(RT)) { t.hwC = t.med + t.cw; t.hwO = t.hwC + Math.max(t.sw, t.sh); t.lift = t.sw > 0 ? 0.1 : -0.05; }
 const SMOOTH = { drag: 8, hwy: 10, road: 5, avenue: 4, bul: 4, st4: 3, street: 3, dirt: 3 };
-const WHITE = [255, 255, 255], CURB = [222, 216, 204], POLE = [40, 43, 46];
+const SIGNS = new Set(['c_stop', 's_stop', 's_kids', 's_zebra', 's_bump']), WHITE = [255, 255, 255], CURB = [222, 216, 204], POLE = [40, 43, 46];
 
 // светофоры: зелёный 10.5 с, жёлтый 2.7 с, секунда — всем красный; у каждого перекрёстка свой сдвиг. 2 — зелёный, 1 — жёлтый, 0 — красный
 const sigOff = (grp, id) => grp + (id * 0.37) % 2;
@@ -127,6 +128,17 @@ function stoneTex(an) {
   for (let k = 0; k < 5000; k++) { g.fillStyle = rnd() < 0.5 ? 'rgba(60,50,38,0.12)' : 'rgba(255,250,236,0.12)'; g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 4, 1 + rnd() * 3); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = an; return t;
 }
+// краска на асфальте: чуть вытерта колёсами и временем, ночью подсвечена лампами так же, как и всё вокруг
+function paintMat() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xeeeee8, vertexColors: true, roughness: 0.66, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  m.onBeforeCompile = sh => {
+    fogHook(sh); sh.uniforms.macroMap = { value: TEX.macro };
+    sh.vertexShader = 'varying vec2 vWxz;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWxz = (modelMatrix * vec4(position, 1.0)).xz;');
+    sh.fragmentShader = 'uniform sampler2D macroMap; varying vec2 vWxz;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        { float a = texture2D(macroMap, vWxz * 0.11).r, b = texture2D(macroMap, vWxz * 0.73 + 0.4).r, w = smoothstep(0.52, 0.86, a * 0.55 + b * 0.6); diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.86, 1.0, b), vec3(0.05, 0.052, 0.056), w * 0.42); }`);
+  };
+  m.customProgramCacheKey = () => 'med-paint'; return m;
+}
 function roadMat(map, key) {
   const m = new THREE.MeshStandardMaterial({ map, roughness: 0.9, normalMap: TEX.noiseN, normalScale: new THREE.Vector2(0.3, 0.3) });
   m.onBeforeCompile = sh => {
@@ -158,13 +170,13 @@ const XF = v => v && typeof v === 'object' ? v : { tun: !!v };
 export class EdRoads {
   constructor(ed) {
     this.ed = ed; this.nodes = new Map(); this.edges = new Map(); this.nid = 1; this.eid = 1;
-    this.group = new THREE.Group(); this.meshes = []; this.corr = new Map(); this.dirty = true; this.SIGT = { value: 0 };
+    this.group = new THREE.Group(); this.meshes = []; this.signM = []; this.corr = new Map(); this.dirty = true; this.SIGT = { value: 0 };
     const an = Math.min(16, ed.renderer.capabilities.getMaxAnisotropy()), ph = n => PHOTO[n + '_d'] || null, pn = n => PHOTO[n + '_n'] || null;
     const asph = asphaltTex(an);
     this.M = {
       asph: roadMat(asph, 'a'),
       dirt: new THREE.MeshStandardMaterial({ map: ph('dryground'), normalMap: pn('dryground'), color: 0xd8c4a4, roughness: 0.97 }),
-      mark: new THREE.MeshStandardMaterial({ color: 0xeeeee8, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
+      mark: paintMat(),
       grass: new THREE.MeshStandardMaterial({ map: ph('grass'), normalMap: pn('grass'), roughness: 0.95 }),
       gravel: new THREE.MeshStandardMaterial({ map: ph('rocks') || ph('dryground'), normalMap: pn('rocks') || pn('dryground'), color: 0xc9c0b0, roughness: 0.96 }),
       conc: new THREE.MeshStandardMaterial({ map: ph('concrete'), normalMap: pn('concrete'), color: 0xe8e4dc, roughness: 0.9 }),
@@ -182,7 +194,15 @@ export class EdRoads {
         let so = id(o) * 0.37 % 2; if (b) { let g = 0, m = -1; for (const l of b.L) { const q = Math.abs(l.dx * Math.sin(o.r) + l.dz * Math.cos(o.r)); if (q > m) { m = q; g = l.grp || 0; } } so = sigOff(g, b.id); } L.push({ x: o.x, y: o.y, z: o.z, r: o.r, so }); }
       this.sig.set(L); }
     if (this.lampDirty && this.ed.road.propKit()) { this.lampDirty = false; this.lampL.set((this.lampPts || []).map(([x, z, y, fx, fz]) => ({ k: 'd_lamp', x, y, z, r: Math.atan2(fx, fz) }))); }
+    if (this.markDirty) { this.markDirty = false; this.signPaint(); }
     this.lampL.refresh(e.x, e.y, e.z, w); this.sig.refresh(e, w);
+  }
+  // разметка, которая зависит от знаков и предметов: цифры скорости, «СТОП», остановки, зебры, места стоянки. Меняется вместе с ними
+  signPaint() {
+    const L = [], tc = this.ed.tc, V = PROP.s_speed.vals; for (const o of this.ed.objs.list.values()) { const k = o.k; if (k === 's_speed') L.push({ k, x: o.x, y: o.y, z: o.z, r: o.r, n: V[(o.v || 0) % V.length] }); else if (SIGNS.has(k)) L.push({ k, x: o.x, y: o.y, z: o.z, r: o.r }); else if (tc && k.startsWith('m_')) L.push({ k: 'car', x: o.x, y: o.y, z: o.z, r: o.r }); }
+    const key = this.CH.length + JSON.stringify(L); if (key === this.signKey && this.signV === this.meshes) return; this.signKey = key; this.signV = this.meshes;
+    for (const m of this.signM) { this.group.remove(m); m.geometry.dispose(); } this.signM = []; const M = new GB(); signMarks(M, this, L, tc ? { gate: (x, z) => tc.cls(x, z) === 4 } : {}); const g0 = M.geo(); if (!g0) return;
+    for (const g of tiles(g0, 1600)) { const m = new THREE.Mesh(g, this.M.mark); m.receiveShadow = true; m.castShadow = m.matrixAutoUpdate = false; this.group.add(m); this.signM.push(m); }
   }
   // ---------- граф ----------
   addNode(x, z, id) { const n = { id: id ?? this.nid++, x, z, tl: false }; this.nid = Math.max(this.nid, n.id + 1); this.nodes.set(n.id, n); this.dirty = true; return n; }
@@ -306,15 +326,15 @@ export class EdRoads {
     const chains = this.CH = this.chains(); chains.forEach(c => { c.done = false; }); for (const c of [...chains].sort((p, q) => p.edges.some(e => e.bs) - q.edges.some(e => e.bs))) { this.profile(c); c.done = true; }   // мосты — последними: они знают высоту дорог под собой
     // геометрия
     const G = { asph: new GB(4), dirt: new GB(), mark: new GB(), pave: new GB(), trim: new GB(), grass: new GB(), gravel: new GB(), conc: new GB(), pole: new GB(), steel: new GB(), stone: new GB() };
-    const corr = new Map(), lamps = []; this.sigL = [];
-    for (const c of chains) { const cr = []; this.strip(G, c.p, RT[c.t], { lamps, ja: this.isJ(c.na), jb: this.isJ(c.nb), corr: cr });
+    const corr = new Map(), lamps = [], pk = this.ed.tc?.d.pk && new Set(this.ed.tc.d.pk); this.sigL = [];
+    for (const c of chains) { const cr = [], na = this.isJ(c.na), nb = this.isJ(c.nb), E = c.edges; this.strip(G, c.p, RT[c.t], { lamps, corr: cr, mk: { na, nb, la: na?.L.find(l => l.e === E[0]), lb: nb?.L.find(l => l.e === E[E.length - 1]), yc: !this.ed.tc, pk: !!pk && E.some(e => pk.has(e.id)) } });
       for (let i = 0; i < cr.length; i += 16) corr.set('c' + c.id + ':' + i, cr.slice(i, i + 16)); }
     for (const n of nodes.values()) {
       if (n.kind === 'none') continue;
       if (n.kind === 'junc' || n.kind === 'end') this.junctionGeo(G, n, corr.set('n' + n.id, []).get('n' + n.id));
     }
     // фонари — модели из набора зданий
-    this.lampPts = lamps; this.sigDirty = true;
+    this.lampPts = lamps; this.sigDirty = this.markDirty = true;
     const parts = [];
     this.lampDirty = true;   // сами фонари — модель игрока (двойной фонарь), рисует PropLayer
     for (const m of this.meshes) { this.group.remove(m); m.geometry.dispose(); }
@@ -450,25 +470,7 @@ export class EdRoads {
     if (R.city && md > 0) { { for (let a = 0; a + 1 < p.length;) { const cv = p[a].tu > 0; let b = a + 1; while (b + 1 < p.length && (p[b].tu > 0) === cv) b++; if (this.ed.tc && !cv) this.ed.tc.med.push([p.slice(a, b + 1), md]); else rib(cv ? G.pave : G.grass, p.slice(a, b + 1), -md, 0.15, md, 0.15, { world: true, us: 3, f: 'u' }); a = b; } }   // в туннеле посередине плитка, а не газон
       for (const sd of [-1, 1]) rib(G.trim, p, sd * md, 0.15, sd * md, 0, { vy: true, c: CURB, f: sd }); }
     else if (md > 0) { rib(G.conc, p, -0.3, 0.01, -0.12, 0.9); rib(G.conc, p, -0.12, 0.9, 0.12, 0.9); rib(G.conc, p, 0.12, 0.9, 0.3, 0.01); }
-    // разметка
-    const ja = o.ja, jb = o.jb, sA = ja ? 6.5 : 0, sB = len - (jb ? 6.5 : 0), M = G.mark;
-    const dash = (u, a, b, w = 0.15) => { for (let s = sA + a / 2; s + a < sB; s += a + b) { const q = piece(p, s, s + a); rib(M, q, u - w / 2, 0.012, u + w / 2, 0.012, { f: 'u' }); } };
-    const line = (u, w = 0.15) => { if (sB - sA < 1) return; const q = p.filter(x => x.s >= sA && x.s <= sB); if (q.length < 2) return; rib(M, q, u - w / 2, 0.012, u + w / 2, 0.012, { f: 'u' }); };
-    if (!R.dirt) {
-      if (R.city && md === 0) { if (hw > 5) { line(-0.13, 0.12); line(0.13, 0.12); for (const sd of [-1, 1]) dash(sd * 3.5, 3, 6); } else dash(0, 3, 5); }
-      if (R.city && md > 0) for (const sd of [-1, 1]) for (let u = 3.5; u + 1 < R.cw; u += 3.5) dash(sd * (md + u), 3, 6);
-      if (R.drag) { line(0, 0.22); for (const sd of [-1, 1]) line(sd * (hw - 0.25), 0.25); }
-      else if (!R.city && md === 0) { dash(0, 4, 8); for (const sd of [-1, 1]) line(sd * (hw - 0.25), 0.18); }
-      if (!R.city && md > 0) { for (const sd of [-1, 1]) { line(sd * (md + 0.2), 0.18); line(sd * (hw - 0.3), 0.22); dash(sd * (md + 3.75), 6, 12); dash(sd * (md + 7.5), 6, 12); } }
-      // у перекрёстков: зебры (в городе) и стоп-линии
-      for (const [J, at0, sgn] of [[ja, 0, -1], [jb, len, 1]]) {
-        if (!J || len < 12) continue;
-        const S = s => at0 === 0 ? s : len - s;
-        if (R.city) for (let u = -hw + 0.4; u + 0.5 < hw - 0.3; u += 1.05) { if (Math.abs(u + 0.25) < md + 0.3) continue; const q = piece(p, Math.min(S(0.8), S(3.8)), Math.max(S(0.8), S(3.8))); rib(M, q, u, 0.012, u + 0.5, 0.012, { f: 'u' }); }
-        const q = piece(p, Math.min(S(4.3), S(4.75)), Math.max(S(4.3), S(4.75))), u0 = sgn * Math.max(md, 0.1), u1 = sgn * (hw - 0.2);
-        rib(M, q, Math.min(u0, u1), 0.012, Math.max(u0, u1), 0.012, { f: 'u' });
-      }
-    }
+    if (!R.dirt) chainMarks(G.mark, p, R, o.mk);
     // фонари: с обеих сторон напротив друг друга (так же считается свет на асфальте)
     if (o.lamps && R.lamp) for (let s = R.lamp / 2; s < len - 2; s += R.lamp) { const q = at(p, s); if (!q.lm) continue; const l = Math.hypot(q.dx, q.dz) || 1, dx = q.dx / l, dz = q.dz / l;
       for (const sd of [-1, 1]) { const u = R.sw > 0 ? sd * (hw + 0.55) : sd * (q.br ? ho - 0.15 : ho + 0.4); o.lamps.push([q.x - dz * u, q.z + dx * u, q.y + (R.sw > 0 ? top : q.br ? 0.3 : -0.03), dz * sd, -dx * sd]); } }
@@ -485,7 +487,7 @@ export class EdRoads {
   under(x, z, y, r) { for (const c of this.CH) { const w = RT[c.t].hwO + r, w2 = w * w; for (const p of c.p) if (p.y < y - 3.5 && p.tu !== 2 && (p.x - x) ** 2 + (p.z - z) ** 2 < w2) return true; } return false; }
   // асфальт перекрёстка (веер от центра), углы тротуаров, светофоры
   junctionGeo(G, n, cl) {
-    const L = n.L, k = L.length, y = n.y, P = [], sq = []; n.poly = P; n.sq = sq; n.posts = null;
+    const L = n.L, k = L.length, y = n.y, P = [], sq = []; n.poly = P; n.sq = sq; n.posts = null; n.cr = [];
     const pt = (l, t, u) => [n.x + l.dx * t + l.nx * u, n.z + l.dz * t + l.nz * u];
     const corners = [];
     for (let i = 0; i < k; i++) {
@@ -513,7 +515,7 @@ export class EdRoads {
       const swA = a.R.sw > 0 ? a.R.sw : a.R.sh, swB = b.R.sw > 0 ? b.R.sw : b.R.sh, city = a.R.sw > 0 || b.R.sw > 0; if (swA + swB < 0.1) continue;
       const out = q.map((v, j) => { if (j === 0) return [a.nx, a.nz]; if (j === m - 1) return [-b.nx, -b.nz];
         const p0 = q[j - 1], p1 = q[j + 1], tx = p1[0] - p0[0], tz = p1[1] - p0[1], l = Math.hypot(tx, tz) || 1; return [tz / l, -tx / l]; });
-      const wd = q.map((v, j) => lerp(swA, swB, j / (m - 1)));
+      n.cr.push({ q, out, city }); const wd = q.map((v, j) => lerp(swA, swB, j / (m - 1)));
       const top = city ? 0.15 : -0.03, Bt = city ? G.pave : G.gravel;
       for (let j = 0; j + 1 < m; j++) {
         const i0 = q[j], i1 = q[j + 1], o0 = [i0[0] + out[j][0] * wd[j], i0[1] + out[j][1] * wd[j]], o1 = [i1[0] + out[j + 1][0] * wd[j + 1], i1[1] + out[j + 1][1] * wd[j + 1]];
@@ -534,6 +536,7 @@ export class EdRoads {
         l.grp = grp; (n.posts ||= []).push([px, pz]); this.sigL.push({ x: px, y: py, z: pz, r: Math.atan2(-l.dx, -l.dz), so });   // модель: стрела — влево по ходу, над полосами
       }
     }
+    if (k >= 3 && !dirt) junctionMarks(G.mark, n, { yc: !this.ed.tc });
     // рельеф: круг под асфальтом и «спицы» до начала дорог
     let r = 0; for (const l of L) r = Math.max(r, Math.hypot(l.T, l.w));
     cl.push({ c: 1, x: n.x, z: n.z, y, r: Math.max(r, 2), lift: Math.max(...L.map(l => l.R.lift)) });
