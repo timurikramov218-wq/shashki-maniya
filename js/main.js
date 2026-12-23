@@ -1981,7 +1981,7 @@ let cine = null; const wreckCam = { a: 0 };
 let timeScale = 1, slowT = 0, lastSlow = -99, wreck = 0;
 function slowmo(d) { slowT = Math.max(slowT, d); lastSlow = t; }
 function cineBars() { return wreck > 0 ? 1 : (!playing && $('over').hidden) ? 0 : CAMS[save.cam]?.cine ? 0.85 : slowT > 0 ? 0.55 : 0; }
-const qTmp = new THREE.Quaternion(), camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(); let snapCam = true, shake = 0, camH = 0;
+const qTmp = new THREE.Quaternion(), camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3(); let snapCam = true, shake = 0, camH = 0;
 const orbit = { yaw: 0, pitch: 0, drag: null, idle: 9, zoom: Math.min(2.2, Math.max(0.55, +save.zoom || 1)) };   // zoom: щипок двумя пальцами / колесо мыши
 // «Свой ракурс»: угол не возвращается назад и сохраняется между заездами
 function resetOrbit() { const fr = CAMS[save.cam]?.free && save.orbit; orbit.yaw = fr ? save.orbit.yaw : 0; orbit.pitch = fr ? save.orbit.pitch : 0; }
@@ -2082,6 +2082,7 @@ function updateCamera(dt) {
     V2.set(x + Math.sin(camH) * la, y + C.look, z + Math.cos(camH) * la);
     const want = V1.set(x + Math.sin(h) * dist * Math.cos(pitch * 0.8), Math.max(y + 0.5, y + hgt * (0.55 + 0.45 * orbit.zoom) + Math.sin(pitch) * dist * 0.8), z + Math.cos(h) * dist * Math.cos(pitch * 0.8));
     if (WM) want.y = Math.max(want.y, WM.height(want.x, want.z) + 0.7);
+    if (WM?.isCity) { const L = WM.ed.objs.props.lots; if (L.L.length) { const t = L.room(V3.set(x, y, z), want); if (t) V2.lerp(V3.set(x, y + 0.6, z), t); } }   // в гараже дома камера остаётся внутри
     const k = snapCam ? 1 : 1 - Math.exp(-dt * 9);
     camPos.lerp(want, k); camLook.lerp(V2, snapCam ? 1 : 1 - Math.exp(-dt * 12)); snapCam = false;
     camera.position.copy(camPos);
@@ -2257,7 +2258,7 @@ function updateHeadlights(dt, lit) {
   // мигание дальним: две короткие вспышки
   let kk = 14; if (HL.flash > 0) { HL.flash -= dt; const t = 0.75 - HL.flash, f = HL.flash > 0 && (t % 0.375) < 0.2 ? 1 : 0; if (f) { want = 1; high = 1; } else if (save.lights !== 2) high = 0; kk = 40; }
   const k = 1 - Math.exp(-dt * kk); HL.on += (want - HL.on) * k; HL.high += (high - HL.high) * k;
-  const on = HL.on, dark = Math.max(lit, 0.08);
+  const on = HL.on * (1 - 0.94 * (WM?.isCity ? WM.ed.objs.props.lots.dim : 0)), dark = Math.max(lit, 0.08);   // в гараже дома — только габариты: стена в метре от фар
   for (const sp of HL.spots) { sp.intensity = on * (270 + HL.high * 700); sp.angle = 0.52 - HL.high * 0.1; sp.penumbra = 1; sp.distance = 190 + HL.high * 150; }
   if (HL.fan) { HL.fan.material.opacity = on * dark * (0.7 + HL.high * 0.25); HL.fan.scale.z = FAN_L * (1 + HL.high * 0.6); }
   HL.spots.forEach((sp, i) => sp.target.position.set((i ? 1 : -1) * 1.8, 0.35 + HL.high * 0.6, 34 + HL.high * 50));   // почти горизонтально: след на асфальте — вытянутый веер, а не круг

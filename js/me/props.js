@@ -12,6 +12,7 @@ import { more } from './more.js';
 import { sea } from './sea.js';
 import { live, glow, LIVE } from './anim.js';
 import { HOUSES, regroup } from './houses.js';
+import { villa, Lots } from './villa.js';
 import { clamp } from './common.js';
 
 export const CATS = [['sign', 'Знаки'], ['plate', 'Таблички'], ['road', 'Дорога'], ['city', 'Город'], ['field', 'Поля'], ['farm', 'Ферма'], ['car', 'Машины'], ['rest', 'Отдых'], ['resort', 'Курорт'], ['sport', 'Спорт и детям'], ['ind', 'Стройка и завод'], ['water', 'На воде']];
@@ -227,7 +228,7 @@ const MAKE = {
 };
 
 // ферма, спорт, стройка, вода и остальное — в more.js; поля — в fields.js
-{ const X = more({ Kit, mat, face, fit }); Object.assign(MAKE, X.MAKE); const Y = sea({ Kit, mat, raw, fuse }); Object.assign(MAKE, Y.MAKE); Object.assign(PROP, X.PROPS, Y.PROPS, HOUSES, FIELDS); regroup(PROP); PROP.c_hydr = { n: 'Гидрант', c: 'city', src: 'r_hydrant:hydrant', knock: 1, near: 1, side: 'sign' }; PROP.r_cow.c = 'farm'; PROP.a_gard.kit = 'trees'; }
+{ const X = more({ Kit, mat, face, fit }); Object.assign(MAKE, X.MAKE); const Y = sea({ Kit, mat, raw, fuse }); Object.assign(MAKE, Y.MAKE); const Z = villa({ Kit, mat, raw, fuse }); Object.assign(MAKE, Z.MAKE); Object.assign(PROP, X.PROPS, Y.PROPS, HOUSES, Z.PROPS, FIELDS); regroup(PROP); PROP.c_hydr = { n: 'Гидрант', c: 'city', src: 'r_hydrant:hydrant', knock: 1, near: 1, side: 'sign' }; PROP.r_cow.c = 'farm'; PROP.a_gard.kit = 'trees'; }
 for (const P of Object.values(PROP)) if (Array.isArray(P.src)) P.v = P.src.length;
 for (const P of Object.values(PROP)) if (P.src) { const L = [].concat(P.src); if (!L[0].startsWith('wkit:')) continue; const k = 'w_' + L[0].slice(5), S = L.map(q => q.replace('wkit', k)); LATE[k] = 'models/' + k + '.glb'; P.src = Array.isArray(P.src) ? S : S[0]; }
 for (const P of Object.values(PROP)) { const k = P.kit || (typeof P.src === 'string' && P.src.split(':')[0]); if (k && k.startsWith('r_')) { LATE[k] = 'models/' + k + '.glb'; P.kitR = !P.make && !P.full; } }
@@ -236,7 +237,7 @@ for (const k of ['d_cone', 'c_bin', 'r_barrel', 'r_crate', 'd_work', 'r_umb', 'r
 // ---------- слой экземпляров ----------
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), VP = new THREE.Vector3(), VS = new THREE.Vector3();
 export class PropLayer {
-  constructor(ed) { this.ed = ed; this.group = new THREE.Group(); this.K = new Map(); this.eye = new THREE.Vector3(1e9, 0, 0); this.plinth = { items: [], im: null, cap: 0 }; }
+  constructor(ed) { this.ed = ed; this.group = new THREE.Group(); this.K = new Map(); this.eye = new THREE.Vector3(1e9, 0, 0); this.plinth = { items: [], im: null, cap: 0 }; this.lots = new Lots(); this.group.add(this.lots.group); }
   key(o) { const P = PROP[o.k]; return o.k + (P.v ? '#' + (o.v || 0) % P.v : '') + (P.w && !P.field ? '#w' + o.w : '') + (P.txt ? '#' + (o.t ?? P.txt) : '') + (o.up ? '#u' + o.up : ''); }
   // модель предмета: части, габариты; null — набор ещё не загружен
   get(o) {
@@ -262,9 +263,10 @@ export class PropLayer {
   put(o) { const k = this.get(o); if (k && !k.items.includes(o)) { k.items.push(o); this.eye.x = 1e9; } }
   setUp(o, up) { const on = this.drop(o); o.up = up; if (on) this.put(o); }
   mesh(L, g, m, cap, shadow = true) { const im = new THREE.InstancedMesh(g, m, cap); im.castShadow = shadow && !m.transparent; im.receiveShadow = true; im.count = 0; if (m.userData.depth) im.customDepthMaterial = m.userData.depth; this.group.add(im); L.push(im); }
+  syncLots() { const L = []; for (const k of this.K.values()) { const id = k.items.length && PROP[k.items[0].k].lot; if (id) for (const o of k.items) L.push([o, id]); } if (L.length || this.lots.L.length) this.lots.sync(L); }
   // кого рисовать: по расстоянию до глаза и только в кадре (w — клин обзора); дальше D1 — лёгкая копия, в тень — только ближние
   refresh(ex, ey, ez, w = null) {
-    if (Math.hypot(ex - this.eye.x, ey - this.eye.y, ez - this.eye.z) < 6 && !turned(w, this.w)) return; this.eye.set(ex, ey, ez); this.w = w;
+    if (Math.hypot(ex - this.eye.x, ey - this.eye.y, ez - this.eye.z) < 6 && !turned(w, this.w)) return; this.eye.set(ex, ey, ez); this.w = w; this.syncLots(); this.lots.see(ex, ey, ez);
     for (const k of this.K.values()) {
       const n = k.items.length, all = k.im ? [...k.im, ...k.lo, ...k.shM] : []; if (!n) { for (const im of all) im.count = 0, im.visible = false; continue; }
       if (n > k.cap) { for (const im of all) { this.group.remove(im); im.dispose(); } k.im = []; k.lo = []; k.shM = []; k.cap = Math.max(4, 2 ** Math.ceil(Math.log2(n)));

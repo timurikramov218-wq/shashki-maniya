@@ -140,6 +140,14 @@ export class EdTerrain {
       if (v < Bt[k]) v = Math.max(v, Math.min(h, Bt[k]));
       D[k] = v;
     }
+    // участки домов: ровно на высоте двора, вокруг — плавный откос; полотно дорог не трогаем
+    for (const p of this.pads || []) {
+      const r = Math.hypot(p.hw, p.hd) + 46, ia = Math.max(i0, Math.ceil((p.x - r + HM) / RES)), ib = Math.min(i1, Math.floor((p.x + r + HM) / RES)), ja = Math.max(j0, Math.ceil((p.z - r + HM) / RES)), jb = Math.min(j1, Math.floor((p.z + r + HM) / RES));
+      for (let j = ja; j <= jb; j++) for (let i = ia; i <= ib; i++) {
+        const k = j * NV + i; if (Bd[k] < 0.5 || Bc[k] < p.y - 0.5) continue; const dx = -HM + i * RES - p.x, dz = -HM + j * RES - p.z, a = Math.abs(dx * p.c - dz * p.s) - p.hw, b = Math.abs(dx * p.s + dz * p.c) - p.hd, d = Math.hypot(Math.max(a, 0), Math.max(b, 0)), y = p.y - 0.12, F = clamp(Math.abs(y - D[k]) * 1.6, 3, 38);
+        if (d < 5) D[k] = y; else if (d < 5 + F) D[k] = lerp(y, D[k], sst(5, 5 + F, d));
+      }
+    }
   }
   // сетка, нормали, раскраска и глубина воды в прямоугольнике вершин
   refresh(i0 = 0, j0 = 0, i1 = NV - 1, j1 = NV - 1) {

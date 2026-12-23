@@ -9,6 +9,7 @@ import { TUN } from './tunnel.js';
 import { BLD, dims } from './models.js';
 import { PROP, kitReady } from './props.js';
 import { tick } from './anim.js';
+import { LOTS } from './villa.js';
 import { Play } from './play.js';
 import { wedge } from './lod.js';
 import { HM, NV, RES, clamp, sst } from './common.js';
@@ -37,8 +38,10 @@ export class City {
       const pts = []; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; const add = (x, z) => { pts.push(x, z); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }, na = this.ed.roads.nodes.get(c.na), nb = this.ed.roads.nodes.get(c.nb); if (na) add(na.x, na.z); P.forEach((p, i) => { if (i % 3 === 0 || i === P.length - 1) add(p.x, p.z); }); if (nb) add(nb.x, nb.z); this.lines.push({ pts, bb: [x0, z0, x1, z1], closed: false }); }
     for (const n of this.ed.roads.nodes.values()) if (n.poly && (n.kind === 'junc' || n.kind === 'end')) { let r = 2; for (const p of n.poly) r = Math.max(r, Math.hypot(p[0] - n.x, p[1] - n.z)); for (const q of n.sq) for (let i = 0; i < 4; i++) r = Math.max(r, Math.hypot(q[i][0] - n.x, q[i][1] - n.z)); put({ n, r }, n.x - r, n.z - r, n.x + r, n.z + r); }
   }
-  // высота земли — точно по треугольникам сетки
-  ground(x, z) {
+  // высота земли; во дворе дома с участком — высота двора
+  ground(x, z) { const g = this.ground0(x, z), L = this.ed.objs.props.lots; return L.L.length ? L.y(x, z, g) : g; }
+  // точно по треугольникам сетки
+  ground0(x, z) {
     if (Math.abs(x) >= HM || Math.abs(z) >= HM) return -34; const D = this.ed.ter.D, fx = (x + HM) / RES, fz = (z + HM) / RES, i = Math.min(NV - 2, fx | 0), j = Math.min(NV - 2, fz | 0), u = fx - i, v = fz - j, k = j * NV + i, a = D[k], c = D[k + 1], b = D[k + NV], d = D[k + NV + 1];
     return u + v <= 1 ? a + (c - a) * u + (b - a) * v : d + (b - d) * (1 - u) + (c - d) * (1 - v);
   }
@@ -76,20 +79,22 @@ export class City {
   }
   // ---------- твёрдые предметы ----------
   // форма предмета на высоте бампера: клетки, где у модели есть стенки (у арки твёрдые только опоры)
-  shape(k, parts, box, s0 = 1) {
-    let F = this.R.get(k); if (F !== undefined) return F; const b = box, w = b.max.x - b.min.x, d = b.max.z - b.min.z, q = clamp(Math.max(w, d) / 48, 0.22, 1.1), nx = Math.ceil(w / q) + 1, nz = Math.ceil(d / q) + 1, G = new Uint8Array(nx * nz), y0 = 0.28 / s0, y1 = 1.35 / s0; let n = 0;
-    const A = new THREE.Vector3(), B = new THREE.Vector3(), D = new THREE.Vector3();
-    for (const [g] of parts) { const p = g.attributes.position, ix = g.index, m = ix ? ix.count : p.count; for (let i = 0; i + 2 < m; i += 3) { A.fromBufferAttribute(p, ix ? ix.getX(i) : i); B.fromBufferAttribute(p, ix ? ix.getX(i + 1) : i + 1); D.fromBufferAttribute(p, ix ? ix.getX(i + 2) : i + 2); if (Math.max(A.y, B.y, D.y) < y0 || Math.min(A.y, B.y, D.y) > y1) continue;
-      const st = q * 0.7, na = Math.min(160, Math.ceil(A.distanceTo(B) / st) + 1), nb = Math.min(160, Math.ceil(Math.max(A.distanceTo(D), B.distanceTo(D)) / st) + 1); for (let e = 0; e <= nb; e++) { const v = e / nb; for (let f = 0; f <= na; f++) { const u = f / na * (1 - v), t = 1 - u - v, y = A.y * t + B.y * u + D.y * v; if (y < y0 || y > y1) continue; const c = Math.floor((A.x * t + B.x * u + D.x * v - b.min.x) / q) + nx * Math.floor((A.z * t + B.z * u + D.z * v - b.min.z) / q); if (!G[c]) { G[c] = 1; n++; } } } } }
+  // lot — дом с участком: сетка мельче, полы и пандусы не мешают, проезды свободны
+  shape(k, parts, box, s0 = 1, lot = null) {
+    let F = this.R.get(k); if (F !== undefined) return F; const b = box, w = b.max.x - b.min.x, d = b.max.z - b.min.z, q = lot ? 0.25 : clamp(Math.max(w, d) / 48, 0.22, 1.1), nx = Math.ceil(w / q) + 1, nz = Math.ceil(d / q) + 1, G = new Uint8Array(nx * nz), y0 = 0.28 / s0, y1 = 1.35 / s0; let n = 0;
+    const A = new THREE.Vector3(), B = new THREE.Vector3(), D = new THREE.Vector3(), E1 = new THREE.Vector3(), E2 = new THREE.Vector3();
+    for (const [g] of parts) { const p = g.attributes.position, ix = g.index, m = ix ? ix.count : p.count; for (let i = 0; i + 2 < m; i += 3) { A.fromBufferAttribute(p, ix ? ix.getX(i) : i); B.fromBufferAttribute(p, ix ? ix.getX(i + 1) : i + 1); D.fromBufferAttribute(p, ix ? ix.getX(i + 2) : i + 2); if (Math.max(A.y, B.y, D.y) < y0 || Math.min(A.y, B.y, D.y) > y1) continue; if (lot) { E1.subVectors(B, A).cross(E2.subVectors(D, A)); if (Math.abs(E1.y) > 0.8 * E1.length()) continue; }
+      const st = q * 0.7, mx = lot ? 400 : 160, na = Math.min(mx, Math.ceil(A.distanceTo(B) / st) + 1), nb = Math.min(mx, Math.ceil(Math.max(A.distanceTo(D), B.distanceTo(D)) / st) + 1); for (let e = 0; e <= nb; e++) { const v = e / nb; for (let f = 0; f <= na; f++) { const u = f / na * (1 - v), t = 1 - u - v, y = A.y * t + B.y * u + D.y * v; if (y < y0 || y > y1) continue; const c = Math.floor((A.x * t + B.x * u + D.x * v - b.min.x) / q) + nx * Math.floor((A.z * t + B.z * u + D.z * v - b.min.z) / q); if (!G[c]) { G[c] = 1; n++; } } } } }
+    if (lot) for (const [a, c, e, f] of lot.clear) for (let j = Math.max(0, Math.ceil((c - b.min.z) / q)); j < Math.min(nz, Math.floor((f - b.min.z) / q)); j++) for (let i = Math.max(0, Math.ceil((a - b.min.x) / q)); i < Math.min(nx, Math.floor((e - b.min.x) / q)); i++) G[j * nx + i] = 0;
     F = n ? { G, q, nx, nz, x0: b.min.x, z0: b.min.z, r: Math.hypot(Math.max(-b.min.x, b.max.x), Math.max(-b.min.z, b.max.z)), h: b.max.y } : null; this.R.set(k, F); return F;
   }
   solids() {
     const S = this.S = new Map(), e = this.ed, put = (o, r) => { for (let j = cel(o.z - r); j <= cel(o.z + r); j++) for (let i = cel(o.x - r); i <= cel(o.x + r); i++) { const k = key(i, j); let L = S.get(k); if (!L) S.set(k, L = []); L.push(o); } }, circ = (x, z, r, y, h) => put({ x, z, r, y0: y, y1: y + h }, r); this.miss = 0;
     for (const o of e.objs.list.values()) { const P = PROP[o.k], B = BLD[o.k]; if (e.objs.hid?.has(o.i)) continue;
-      if (P) { if (P.field) continue; const k = e.objs.props.get(o.up ? { ...o, up: 0 } : o); if (!k) { if (!kitReady(P)) this.miss++; continue; } if (k.box.max.y - Math.max(k.box.min.y, 0) < 0.4) continue; const s = P.sc ? o.sc || 1 : 1, F = this.shape(k.key + (P.sc ? s.toFixed(1) : ''), k.parts, k.box, s); if (F) put({ x: o.x, z: o.z, F, s, c: Math.cos(o.r), n: Math.sin(o.r), y0: o.y - 0.5, y1: o.y + F.h * s, o }, F.r * s); continue; }
+      if (P) { if (P.field) continue; const k = e.objs.props.get(o.up ? { ...o, up: 0 } : o); if (!k) { if (!kitReady(P)) this.miss++; continue; } if (k.box.max.y - Math.max(k.box.min.y, 0) < 0.4) continue; const s = P.sc ? o.sc || 1 : 1, F = this.shape(k.key + (P.sc ? s.toFixed(1) : ''), k.parts, k.box, s, P.lot && LOTS[P.lot]); if (F) put({ x: o.x, z: o.z, F, s, c: Math.cos(o.r), n: Math.sin(o.r), y0: o.y - 0.5, y1: o.y + F.h * s, o }, F.r * s); continue; }
       if (B) { if (B.flat || o.k === 'lamp') { if (o.k === 'lamp') circ(o.x, o.z, 0.15, o.y, 5); continue; } if (B.terrain) { const G = e.objs.geom(o), F = this.shape(G.key, G.parts.map(p => [p.geo]), G.box); if (F) put({ x: o.x, z: o.z, F, s: 1, c: Math.cos(o.r), n: Math.sin(o.r), y0: o.y - 9, y1: o.y + 30 }, F.r); continue; } const [hw, hd] = dims(o); put({ x: o.x, z: o.z, hw, hd, c: Math.cos(o.r), n: Math.sin(o.r), y0: o.y - 4, y1: o.y + 40 }, Math.hypot(hw, hd)); continue; }
       if (o.k === 'bush') continue; const b = e.objs.trees.bound(o), rk = o.k === 'rock' || o.k === 'cliff'; if (rk && o.sc < 0.7) continue; circ(o.x, o.z, rk ? b[0] * 0.85 : o.k === 'cypress' ? 0.45 : o.k === 'baobab' ? 1.5 * o.sc : 0.34 * Math.max(0.7, o.sc), o.y - 1, Math.max(b[1], 2)); }
-    for (const [x, z, y] of e.roads.lampPts || []) circ(x, z, 0.13, y, 6); for (const n of e.roads.nodes.values()) for (const [x, z] of n.posts || []) circ(x, z, 0.12, n.y, 5);
+    e.objs.props.syncLots(); e.objs.props.lots.solids(put); for (const [x, z, y] of e.roads.lampPts || []) circ(x, z, 0.13, y, 6); for (const n of e.roads.nodes.values()) for (const [x, z] of n.posts || []) circ(x, z, 0.12, n.y, 5);
   }
   // пересекает ли круг что-то твёрдое
   near(cx, cz, rad, y, fn) {
@@ -142,6 +147,6 @@ export class City {
     if (e.graphDirty) { e.graphDirty = false; e.traffic.closed(); }   // догрузились дома и предметы — уточнить, какие заезды перекрыты
     if (dt > 0) this.clock.update(dt); const nt = this.clock.L.night || 0;
     if (P) this.play.update(dt, x, z, P);
-    if (P) { const fx = Math.sin(P.psi), fz = Math.cos(P.psi); e.traffic.update(dt, E, { x, y: P._y, z, fx, fz, v: P.vx, len: 4.7, wid: 1.95 }, nt); } else e.traffic.update(dt, E, null, nt);
+    if (P) { const fx = Math.sin(P.psi), fz = Math.cos(P.psi); e.traffic.update(dt, E, { x, y: P._y, z, fx, fz, v: P.vx, len: 4.7, wid: 1.95 }, nt); e.objs.props.lots.step(dt, { x, y: P._y, z, v: P.vx, go: P.thr > 0.05 || P.brk > 0.05 }); } else e.traffic.update(dt, E, null, nt);
   }
 }

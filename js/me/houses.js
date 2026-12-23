@@ -1,5 +1,5 @@
 // Дома конструктора: шале и домики, семейные дома, особняки, старый город (models/r_*.glb, готовит tools/prep_resort.mjs по таблице tools/houses.json; авторы — в подвале сайта).
-export const BCATS = [['bld', 'Город'], ['home', 'Шале и домики'], ['fam', 'Семейные дома'], ['mans', 'Особняки'], ['old', 'Старый город']];
+export const BCATS = [['bld', 'Город'], ['lot', 'Дома с гаражом'], ['home', 'Шале и домики'], ['fam', 'Семейные дома'], ['mans', 'Особняки'], ['old', 'Старый город']];
 // куда попали дома, которые были раньше
 export const BWAS = { house: 'fam', farm: 'fam', villa: 'mans', palazzo: 'mans', castle: 'mans' };
 const WAS = { b_chalet: 'home', b_wood: 'home', b_barn: 'home', b_brick: 'fam', b_modern: 'mans', b_town: 'old', b_gast: 'old' };

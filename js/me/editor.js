@@ -13,6 +13,7 @@ import { EdObjects, BLD, NAT, FOREST, dims, natKind } from './models.js';
 import { EdRoads, RT } from './roads.js';
 import { tick } from './anim.js';
 import { BCATS, BWAS } from './houses.js';
+import { still } from './villa.js';
 import { PROP, CATS, kitOf, kitReady, kitErr, loadKit, prefetchKits } from './props.js';
 import { signIcon } from './signs.js';
 import { wedge } from './lod.js';
@@ -700,7 +701,7 @@ export class MapEditor {
       for (const m of objs) sc.remove(m);
     };
     try {
-      if (only) for (const k of only) if (PROP[k]) try { const D = PROP[k], K = this.objs.props.get({ k, v: v0(D), w: D.w ? D.w[2] : 0 }); if (K) shoot(k, K.parts.map(([g, m]) => { const q = new THREE.Mesh(g, m); q.frustumCulled = false; return q; }), K.box.clone()); } catch (e) { console.warn('thumbs', k, e); }
+      if (only) for (const k of only) if (PROP[k]) try { const D = PROP[k], K = this.objs.props.get({ k, v: v0(D), w: D.w ? D.w[2] : 0 }); if (K) shoot(k, [...K.parts, ...(D.lot ? still(D.lot) : [])].map(([g, m]) => { const q = new THREE.Mesh(g, m); q.frustumCulled = false; return q; }), K.box.clone()); } catch (e) { console.warn('thumbs', k, e); }
       if (!only) for (const k of Object.keys(BLD)) { const B = BLD[k], o = { k, x: 0, z: 0, y: 0, r: 0, s: 7, w: B.w ? B.w[2] : 0, d: B.d ? B.d[2] : 0, f: B.f ? Math.min(B.f[2], 8) : 0, fd: 0.5 }; const saveFlat = this.ter;
         if (B.terrain) { this.ter = { h: () => 0 }; }
         const G = this.objs.geom(o); this.ter = saveFlat; shoot(k, G.parts.map(p => new THREE.Mesh(p.geo, p.mat)), G.box.clone()); if (B.terrain) { this.objs.cache.delete(G.key); for (const p of G.parts) p.geo.dispose(); } }
