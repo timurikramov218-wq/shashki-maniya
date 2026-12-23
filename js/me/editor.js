@@ -12,6 +12,7 @@ import { MODELS } from '../cars.js';
 import { EdObjects, BLD, NAT, FOREST, dims, natKind } from './models.js';
 import { EdRoads, RT } from './roads.js';
 import { tick } from './anim.js';
+import { BCATS, BWAS } from './houses.js';
 import { PROP, CATS, kitOf, kitReady, kitErr, loadKit, prefetchKits } from './props.js';
 import { signIcon } from './signs.js';
 import { wedge } from './lod.js';
@@ -80,7 +81,7 @@ export class MapEditor {
     // камера: точка, вокруг которой смотрим, расстояние, поворот, наклон
     this.cam = { x: 0, y: 3, z: 0, dist: 1500, yaw: 0, pitch: 0.95, top: false, k: 0, p3: 0.78 }; this.eye = { position: new THREE.Vector3() }; this.vel = { x: 0, z: 0, yaw: 0, t: 0 }; this.zoomHold = 0;
     this.rc = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
-    this.tool = 'select'; this.roadT = 'street'; this.roadMode = 'road'; this.item = 'apt'; this.natItem = 'cypress'; this.propItem = 's_stop'; this.propCat = 'sign'; this.lastV = {}; this.tunOn = false; this.brgOn = false; this.erM = 'all'; this.bs = 1; this.bh = 7; this.thQ = []; this.kitW = {}; this.terOp = 'up'; this.bsz = 'M'; this.chain = null;
+    this.tool = 'select'; this.roadT = 'street'; this.roadMode = 'road'; this.item = 'apt'; this.bldCat = 'bld'; this.natItem = 'cypress'; this.propItem = 's_stop'; this.propCat = 'sign'; this.lastV = {}; this.tunOn = false; this.brgOn = false; this.erM = 'all'; this.bs = 1; this.bh = 7; this.thQ = []; this.kitW = {}; this.terOp = 'up'; this.bsz = 'M'; this.chain = null;
     this.sel = null; this.oid = 1; this.undoS = []; this.redoS = []; this.name = 'Мой город'; this.dirtyT = 0; this.saved = true;
     this.pts = new Map(); this.g = null;
     this.ui();
@@ -244,14 +245,14 @@ export class MapEditor {
     if (k === 'road') h = `<div class="me-row">${chips(Object.entries(RT).map(([v, t]) => [v, t.name]), this.roadT, 'rt')}</div>
       <div class="me-row">${chips([['road', 'По точкам'], ['draw', 'Рисовать'], ['lights', 'Светофоры']], this.roadMode, 'rm')}${this.roadMode === 'lights' ? '<button class="me-chip" data-a="tlall">Поставить везде</button>' : ''}<button class="me-chip${this.traffic?.on ? ' on' : ''}" data-a="cars">Машины</button><button class="me-chip me-tun${this.tunOn ? ' on' : ''}" data-a="tun"${this.roadMode === 'lights' ? ' disabled' : ''}>Туннель</button><button class="me-chip me-tun${this.brgOn ? ' on' : ''}" data-a="brg"${this.roadMode === 'lights' ? ' disabled' : ''}>Мост</button><button class="me-chip me-go" data-a="done"${this.chain == null ? ' disabled' : ''}>Готово</button></div>
       ${this.brgOn && this.roadMode !== 'lights' ? `<div class="me-row">${chips(Object.entries(BST), String(this.bs), 'bst')}<span class="me-lab">Высота ${this.bh} м</span><button class="me-chip" data-a="bht:-">−</button><button class="me-chip" data-a="bht:+">+</button></div>` : ''}`;
-    else if (k === 'build') h = `<div class="me-pal">${Object.entries(BLD).map(([v, b]) => `<button class="me-item${v === this.item ? ' on' : ''}" data-a="item:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${b.name}</span></button>`).join('')}${more('bld', this.item, 'item')}</div>`;
+    else if (k === 'build') h = `<div class="me-row">${chips(BCATS, this.bldCat, 'bcat')}</div><div class="me-pal">${Object.entries(BLD).filter(([v]) => (BWAS[v] || 'bld') === this.bldCat).map(([v, b]) => `<button class="me-item${v === this.item ? ' on' : ''}" data-a="item:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${b.name}</span></button>`).join('')}${more(this.bldCat, this.item, 'item')}</div>`;
     else if (k === 'props') h = `<div class="me-row">${chips(CATS, this.propCat, 'cat')}</div><div class="me-pal">${more(this.propCat, this.propItem, 'prop')}</div>`;
     else if (k === 'nature') h = `<div class="me-pal">${Object.entries(NAT).map(([v, b]) => `<button class="me-item${v === this.natItem ? ' on' : ''}" data-a="nat:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${b.name}</span></button>`).join('')}${more('nat', this.natItem, 'nat')}
         ${Object.entries(FOREST).map(([v, b]) => `<button class="me-item me-forest${v === this.natItem ? ' on' : ''}" data-a="nat:${v}"><canvas data-th="${b.mix[0][0]}" width="112" height="84"></canvas><span>${b.name}</span><em>кисть</em></button>`).join('')}</div>
       ${FOREST[this.natItem] ? `<div class="me-row">${chips(Object.keys(BSIZE).map(s => [s, s]), this.bsz, 'bs')}</div>` : ''}`;
     else if (k === 'terrain') h = `<div class="me-row">${chips(TER, this.terOp, 'op')}</div><div class="me-row"><span class="me-lab">Кисть</span>${chips(Object.keys(BSIZE).map(s => [s, s]), this.bsz, 'bs')}</div>`;
     else if (k === 'erase') h = `<div class="me-row">${chips([['all', 'Удалять всё'], ['nat', 'Только природу'], ['one', 'По одному']], this.erM, 'erm')}</div>${this.erM === 'one' ? '' : `<div class="me-row"><span class="me-lab">Кисть</span>${chips(Object.keys(BSIZE).map(s => [s, s]), this.bsz, 'bs')}</div>`}`;
-    const pal = P.querySelector('.me-pal'), key = k + this.propCat, sx = pal && this.palK === key ? pal.scrollLeft : 0; this.palK = key;   // прокрутка палитры не сбивается
+    const pal = P.querySelector('.me-pal'), key = k + (k === 'build' ? this.bldCat : this.propCat), sx = pal && this.palK === key ? pal.scrollLeft : 0; this.palK = key;   // прокрутка палитры не сбивается
     P.innerHTML = h; P.hidden = !h; if (sx) P.querySelector('.me-pal').scrollLeft = sx;
     this.paintThumbs();
   }
@@ -263,6 +264,7 @@ export class MapEditor {
     else if (k === 'tlall') { this.push(); const n = this.roads.lightsAll(null, true); if (!n) this.undoS.pop(); this.marksUpd(); this.changed(); this.toast(n ? 'Поставлены светофоры: ' + n : 'Светофоры уже стоят на всех перекрёстках'); }
     else if (k === 'undo') this.undo(); else if (k === 'redo') this.redo();
     else if (k === 'v') this.setTop(v === '2');
+    else if (k === 'bcat') { this.bldCat = v; this.item = (Object.keys(BLD).find(q => (BWAS[q] || 'bld') === v)) || inCat(v)[0][0]; this.panel(); }
     else if (k === 'cat') { this.propCat = v; this.propItem = inCat(v)[0][0]; this.panel(); }
     else if (k === 'prop') { this.propItem = v; this.thBad?.delete(v); this.panel(); }
     else if (k === 'tun') { this.tunOn = !this.tunOn; this.brgOn = false; this.panel(); this.hint(); }

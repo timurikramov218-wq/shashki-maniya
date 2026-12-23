@@ -11,6 +11,7 @@ import { FIELDS, fieldOf, fieldSample } from './fields.js';
 import { more } from './more.js';
 import { sea } from './sea.js';
 import { live, glow, LIVE } from './anim.js';
+import { HOUSES, regroup } from './houses.js';
 import { clamp } from './common.js';
 
 export const CATS = [['sign', 'Знаки'], ['plate', 'Таблички'], ['road', 'Дорога'], ['city', 'Город'], ['field', 'Поля'], ['farm', 'Ферма'], ['car', 'Машины'], ['rest', 'Отдых'], ['resort', 'Курорт'], ['sport', 'Спорт и детям'], ['ind', 'Стройка и завод'], ['water', 'На воде']];
@@ -72,7 +73,7 @@ export const PROP = {
   r_pier: { n: 'Пирс', c: 'rest', src: 'wkit:pier', water: true, deck: 1.1 }, r_cow: { n: 'Корова', c: 'rest', src: 'wkit:cow' }, r_stand: { n: 'Трибуна', c: 'rest', src: 'trackkit:stand', bld: true }, r_stadium: { n: 'Большая трибуна', c: 'rest', src: 'trackkit:stadium', bld: true },
   // здания-модели
   b_gas: { n: 'Заправка', c: 'bld', src: 'wkit:gasstation', bld: true }, b_modern: { n: 'Современная вилла', c: 'bld', src: 'wkit:modern', bld: true }, b_town: { n: 'Старый дом', c: 'bld', src: 'wkit:townhouse', rot: -39 / 57.2958, bld: true }, b_gast: { n: 'Фахверковый дом', c: 'bld', src: 'wkit:gasthaus', rot: -27 / 57.2958, bld: true },
-  b_chalet: { n: 'Шале', c: 'bld', src: 'wkit:chalet', rot: -11 / 57.2958, bld: true }, b_brick: { n: 'Кирпичный дом', c: 'bld', src: 'wkit:house_brick', bld: true }, b_wood: { n: 'Деревянный дом', c: 'bld', src: 'wkit:house_wood', bld: true }, b_barn: { n: 'Амбар', c: 'bld', src: 'wkit:barn', bld: true },
+  b_chalet: { n: 'Альпийское шале', c: 'bld', src: 'wkit:chalet', rot: -11 / 57.2958, bld: true }, b_brick: { n: 'Кирпичный дом', c: 'bld', src: 'wkit:house_brick', bld: true }, b_wood: { n: 'Деревянный дом', c: 'bld', src: 'wkit:house_wood', bld: true }, b_barn: { n: 'Амбар', c: 'bld', src: 'wkit:barn', bld: true },
   b_light: { n: 'Маяк', c: 'bld', src: 'wkit:lighthouse', bld: true, water: true }, b_pit: { n: 'Боксы гонщиков', c: 'bld', src: 'trackkit:garage', bld: true },
   b_low: { n: 'Офисный дом', c: 'bld', src: 'bld:lowrise', bld: true }, b_zres: { n: 'Жилой комплекс', c: 'bld', src: 'bld:zres', bld: true }, b_ztow: { n: 'Бизнес-центр', c: 'bld', src: 'bld:ztower', bld: true },
   b_sky1: { n: 'Небоскрёб 1', c: 'bld', src: 'bld:hirise', bld: true }, b_sky2: { n: 'Небоскрёб 2', c: 'bld', src: 'bld:singapore', bld: true }, b_sky3: { n: 'Небоскрёб 3', c: 'bld', src: 'bld:atlanta', bld: true }, b_sky4: { n: 'Небоскрёб 4', c: 'bld', src: 'bld:wtc3', bld: true }, b_sky5: { n: 'Небоскрёб 5', c: 'bld', src: 'bld:boc', bld: true },
@@ -226,7 +227,7 @@ const MAKE = {
 };
 
 // ферма, спорт, стройка, вода и остальное — в more.js; поля — в fields.js
-{ const X = more({ Kit, mat, face, fit }); Object.assign(MAKE, X.MAKE); const Y = sea({ Kit, mat, raw, fuse }); Object.assign(MAKE, Y.MAKE); Object.assign(PROP, X.PROPS, Y.PROPS, FIELDS); PROP.c_hydr = { n: 'Гидрант', c: 'city', src: 'r_hydrant:hydrant', knock: 1, near: 1, side: 'sign' }; PROP.r_cow.c = 'farm'; PROP.a_gard.kit = 'trees'; }
+{ const X = more({ Kit, mat, face, fit }); Object.assign(MAKE, X.MAKE); const Y = sea({ Kit, mat, raw, fuse }); Object.assign(MAKE, Y.MAKE); Object.assign(PROP, X.PROPS, Y.PROPS, HOUSES, FIELDS); regroup(PROP); PROP.c_hydr = { n: 'Гидрант', c: 'city', src: 'r_hydrant:hydrant', knock: 1, near: 1, side: 'sign' }; PROP.r_cow.c = 'farm'; PROP.a_gard.kit = 'trees'; }
 for (const P of Object.values(PROP)) if (Array.isArray(P.src)) P.v = P.src.length;
 for (const P of Object.values(PROP)) if (P.src) { const L = [].concat(P.src); if (!L[0].startsWith('wkit:')) continue; const k = 'w_' + L[0].slice(5), S = L.map(q => q.replace('wkit', k)); LATE[k] = 'models/' + k + '.glb'; P.src = Array.isArray(P.src) ? S : S[0]; }
 for (const P of Object.values(PROP)) { const k = P.kit || (typeof P.src === 'string' && P.src.split(':')[0]); if (k && k.startsWith('r_')) { LATE[k] = 'models/' + k + '.glb'; P.kitR = !P.make && !P.full; } }
