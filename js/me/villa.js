@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PHOTO } from '../textures.js';
 import { LIVE, live } from './anim.js';
+import { AZS } from './azs.js';
 
 const HP = Math.PI / 2, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const ramp = (P, x) => { if (x <= P[0][0]) return P[0][1]; for (let i = 1; i < P.length; i++) if (x < P[i][0]) { const [a, b] = P[i - 1], [c, d] = P[i]; return b + (d - b) * (x - a) / (c - a); } return P[P.length - 1][1]; };
@@ -11,6 +12,7 @@ const ramp = (P, x) => { if (x <= P[0][0]) return P[0][1]; for (let i = 1; i < P
 // hw, hd — половины участка; h — высота двора над его основанием; gate — ворота в заборе; doors — гаражные (x, z — середина проёма, y — порог, w, h);
 // room — гараж внутри [x0, z0, x1, z1]; clear — где машина ездит свободно (сетка столкновений туда не попадает)
 export const LOTS = {
+  azs: AZS,
   vila6: { hw: 18, hd: 24.5, wall: 0x8d9196, slat: 0x3b2a1e, pil: 0xf1efea, door: 0x8a6444, top: 4.4, fz: 24.1,
     h: (x, z) => x > 3.87 && x < 12.9 && z > 4.3 && z < 14.6 ? ramp([[7, 1], [8.5, 0.96], [10, 0.8], [11.5, 0.58], [13, 0.19], [14.5, 0]], z) : 0,
     gate: { x: 8.4, w: 8.4, h: 1.75, dir: -1 }, wicket: -3.2,
@@ -83,7 +85,7 @@ export function villa({ Kit, mat, raw, fuse }) {
     e_vila6: { n: 'Белая вилла, гараж', c: 'lot', make: 'vila6', kit: 'r_vila6', lot: 'vila6', bld: true, full: true },
     e_vila2: { n: 'Дом с беседкой, гараж', c: 'lot', make: 'vila2', kit: 'r_vila2', lot: 'vila2', bld: true, full: true },
   };
-  return { MAKE, PROPS };
+  return { MAKE, PROPS, H: { bush, bed, leaves, night, GREEN } };
 }
 
 // ---------- ворота ----------
@@ -96,7 +98,7 @@ const leaf = (id, g) => GEO['g' + id] || (GEO['g' + id] = mergeGeometries([boxC(
 const R = 0.32;
 // где секция: сначала вверх по направляющей, потом по дуге под потолок
 function pose(m, D, s) { const H = D.h + 0.02 - R * 0.3, a = R * HP; if (s <= H) { m.position.set(D.x, D.y + s, D.z); m.rotation.x = 0; } else if (s < H + a) { const t = (s - H) / R; m.position.set(D.x, D.y + H + Math.sin(t) * R, D.z - (1 - Math.cos(t)) * R); m.rotation.x = -t; } else { m.position.set(D.x, D.y + H + R, D.z - R - (s - H - a)); m.rotation.x = -HP; } }
-function parts(id) { const W = LOTS[id], L = []; for (const D of W.doors) { const P = panel(id, D); for (let i = 0; i < P.n; i++) { const m = new THREE.Mesh(P.g, smat()); m.userData.D = D; m.userData.s = (i + 0.5) * P.h; pose(m, D, m.userData.s); L.push(m); } } const g = new THREE.Mesh(leaf(id, W.gate), smat()); g.position.set(W.gate.x, 0, W.fz - 0.2); L.push(g); for (const m of L) m.castShadow = m.receiveShadow = true; return L; }
+function parts(id) { const W = LOTS[id], L = []; if (W.open) return L; for (const D of W.doors) { const P = panel(id, D); for (let i = 0; i < P.n; i++) { const m = new THREE.Mesh(P.g, smat()); m.userData.D = D; m.userData.s = (i + 0.5) * P.h; pose(m, D, m.userData.s); L.push(m); } } const g = new THREE.Mesh(leaf(id, W.gate), smat()); g.position.set(W.gate.x, 0, W.fz - 0.2); L.push(g); for (const m of L) m.castShadow = m.receiveShadow = true; return L; }
 // закрытые ворота — для картинки в палитре
 export const still = id => parts(id).map(m => { m.updateMatrix(); return [m.geometry.clone().applyMatrix4(m.matrix), m.material]; });
 
@@ -104,17 +106,17 @@ export class Lots {
   constructor() { this.group = new THREE.Group(); this.M = new Map(); this.L = []; this.dim = 0; }
   // дома на карте → ворота к ним; items — [предмет, id участка]
   sync(items) {
-    const S = new Set(); for (const [o, id] of items) { S.add(o); let e = this.M.get(o); if (!e) { const g = new THREE.Group(), L = parts(id), W = LOTS[id]; for (const m of L) g.add(m); this.M.set(o, e = { o, id, W, g, D: [...W.doors.map(D => ({ D, u: 0, w: 0, L: L.filter(m => m.userData.D === D), v: 1 / 2.4 })), { gate: true, D: W.gate, u: 0, w: 0, L: [L[L.length - 1]], v: 1 / 2.6 }], rest: 9 }); this.group.add(g); } e.c = Math.cos(o.r); e.s = Math.sin(o.r); e.g.position.set(o.x, o.y, o.z); e.g.rotation.y = o.r; }
+    const S = new Set(); for (const [o, id] of items) { S.add(o); let e = this.M.get(o); if (!e) { const g = new THREE.Group(), L = parts(id), W = LOTS[id]; for (const m of L) g.add(m); this.M.set(o, e = { o, id, W, g, D: [...W.doors.map(D => ({ D, u: 0, w: 0, L: L.filter(m => m.userData.D === D), v: 1 / 2.4 })), ...(W.open ? [] : [{ gate: true, D: W.gate, u: 0, w: 0, L: [L[L.length - 1]], v: 1 / 2.6 }])], rest: 9 }); this.group.add(g); } e.c = Math.cos(o.r); e.s = Math.sin(o.r); e.g.position.set(o.x, o.y, o.z); e.g.rotation.y = o.r; }
     for (const [o, e] of this.M) if (!S.has(o)) { this.group.remove(e.g); this.M.delete(o); } this.L = [...this.M.values()];
   }
   // высота двора под точкой (или g, если точка не на участке)
-  y(x, z, g) { for (const e of this.L) { const dx = x - e.o.x, dz = z - e.o.z; if (Math.abs(dx) > 31 || Math.abs(dz) > 31) continue; const a = dx * e.c - dz * e.s, b = dx * e.s + dz * e.c, m = Math.min(e.W.hw - Math.abs(a), e.W.hd - Math.abs(b)); if (m <= 0) continue; const y = e.o.y + 0.06 + e.W.h(a, b); return g + (y - g) * Math.min(1, m / 0.9); } return g; }
+  y(x, z, g) { for (const e of this.L) { const dx = x - e.o.x, dz = z - e.o.z; if (Math.abs(dx) > 40 || Math.abs(dz) > 40) continue; const a = dx * e.c - dz * e.s, b = dx * e.s + dz * e.c, m = Math.min(e.W.hw - Math.abs(a), e.W.hd - Math.abs(b)); if (m <= 0) continue; const y = e.o.y + 0.06 + e.W.h(a, b); return g + (y - g) * Math.min(1, m / 0.9); } return g; }
   // преграды: закрытые створки
   solids(put) { for (const e of this.L) for (const d of e.D) { const D = d.D, z = d.gate ? e.W.fz - 0.2 : D.z, y = e.o.y + (D.y || 0); d.solid = { x: e.o.x + D.x * e.c + z * e.s, z: e.o.z - D.x * e.s + z * e.c, hw: D.w / 2, hd: 0.1, c: e.c, n: e.s, y0: y - 0.4, y1: y + D.h, off: d.u > 0.6 }; put(d.solid, D.w / 2 + 0.2); } }
   // P — машина игрока: x, y, z, v, thr; без неё всё закрывается
   step(dt, P) {
     let dim = 0;
-    for (const e of this.L) { let a = 1e9, b = 1e9; if (P && Math.abs(P.x - e.o.x) < 60 && Math.abs(P.z - e.o.z) < 60 && Math.abs(P.y - e.o.y) < 5) { const dx = P.x - e.o.x, dz = P.z - e.o.z; a = dx * e.c - dz * e.s; b = dx * e.s + dz * e.c; }
+    for (const e of this.L) { if (e.W.open) continue; let a = 1e9, b = 1e9; if (P && Math.abs(P.x - e.o.x) < 60 && Math.abs(P.z - e.o.z) < 60 && Math.abs(P.y - e.o.y) < 5) { const dx = P.x - e.o.x, dz = P.z - e.o.z; a = dx * e.c - dz * e.s; b = dx * e.s + dz * e.c; }
       const W = e.W, r = W.room, inside = a > r[0] && a < r[2] && b > r[1] && b < r[3] - 1.9; if (a > r[0] && a < r[2] && b > r[1] && b < r[3] + 14) dim = Math.sqrt(Math.min(1, (r[3] + 14 - b) / 12)); e.rest = inside && Math.abs(P.v) < 0.4 && !P.go ? e.rest + dt : 0;
       for (const d of e.D) { const D = d.D; if (d.gate) d.w = Math.abs(a - D.x) < D.w / 2 + 3 && Math.abs(b - W.fz) < 12 ? 1 : 0; else d.w = inside ? (e.rest > 1.6 ? 0 : Math.abs(a - D.x) < D.w / 2 + 0.4 ? 1 : 0) : Math.abs(a - D.x) < D.w / 2 + 1.2 && b > r[1] && b < D.z + 9 ? 1 : 0;
         if (d.u === d.w) continue; d.u = d.w > d.u ? Math.min(1, d.u + dt * d.v) : Math.max(0, d.u - dt * d.v); const k = d.u * d.u * (3 - 2 * d.u); if (d.gate) d.L[0].position.x = D.x + D.dir * k * (D.w - 0.1); else for (const m of d.L) pose(m, D, m.userData.s + k * (D.h + 0.1)); if (d.solid) d.solid.off = d.u > 0.6; } }
@@ -122,7 +124,7 @@ export class Lots {
   }
   // камера, когда машина в гараже: не выходит за стены и потолок; p — где хочет стоять, c — машина. Возвращает 0…1: насколько тесно
   room(c, p) {
-    for (const e of this.L) { const dx = c.x - e.o.x, dz = c.z - e.o.z; if (Math.abs(dx) > 31 || Math.abs(dz) > 31 || Math.abs(c.y - e.o.y) > 4) continue; const r = e.W.room, a = dx * e.c - dz * e.s, b = dx * e.s + dz * e.c; if (a < r[0] || a > r[2] || b < r[1] || b > r[3]) continue;
+    for (const e of this.L) { const dx = c.x - e.o.x, dz = c.z - e.o.z; if (e.W.open || Math.abs(dx) > 31 || Math.abs(dz) > 31 || Math.abs(c.y - e.o.y) > 4) continue; const r = e.W.room, a = dx * e.c - dz * e.s, b = dx * e.s + dz * e.c; if (a < r[0] || a > r[2] || b < r[1] || b > r[3]) continue;
       const t = sst(r[3] - 0.4, r[3] - 2.2, b), q = 0.75 * t, X = p.x - c.x, Z = p.z - c.z, C = Math.cos(q), S = Math.sin(q), x = X * C + Z * S, z = Z * C - X * S; let u = a + x * e.c - z * e.s, v = b + x * e.s + z * e.c; const D = e.D.find(d => !d.gate && d.u > 0.85 && Math.abs(a - d.D.x) < d.D.w / 2);
       if (D && v > r[3] - 0.4) { const m = D.D.w / 2 - 0.35; u += (clamp(u, D.D.x - m, D.D.x + m) - u); p.y = Math.min(p.y, e.o.y + D.D.y + D.D.h - 0.35); } else { v = clamp(v, r[1] + 0.35, r[3] - 0.4); u = clamp(u, r[0] + 0.35, r[2] - 0.35); p.y = Math.min(p.y, e.o.y + e.W.top); }
       p.x = e.o.x + u * e.c + v * e.s; p.z = e.o.z - u * e.s + v * e.c; return t; }

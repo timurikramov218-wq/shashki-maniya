@@ -105,7 +105,7 @@ export function box(B, cx, cy, cz, ax, az, ha, hh, hb, c) {
 }
 
 // ---------- материалы ----------
-function asphaltTex(an) {
+export function asphaltTex(an) {
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), im = g.createImageData(S, S), d = im.data;
   let sd = 9157; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
   for (let i = 0; i < S * S; i++) { const r = rnd(); let v = 50 + (rnd() - 0.5) * 16; if (r < 0.06) v += 8 + rnd() * 22; else if (r < 0.1) v -= 9 + rnd() * 8; d[i * 4] = v; d[i * 4 + 1] = v + 1; d[i * 4 + 2] = v + 3; d[i * 4 + 3] = 255; }

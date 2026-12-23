@@ -85,6 +85,6 @@ export function signsUp(ed, tools) {
     if (hwy && L > 400) for (let s = 250; s < L - 50; s += 500) { km++; put('p_num', c, 1, s, { t: String(km), gap: 60 }); } }
 
   // ---------- у нужных мест ----------
-  const svc = { b_gas: 's_fuel', b_gast: 's_food', k_foot: 's_kids', k_swing: 's_kids', g_tower: 's_kids', g_pic: 's_food' }; for (const o of W.values()) { const k = svc[o.k] || (/^d_(park|lot)/.test(o.k) ? 's_park' : /^c_(bus|stop)/.test(o.k) ? 's_bus' : /^d_bump/.test(o.k) ? 's_bump' : null); if (!k) continue; const q = proj(o.x, o.z, 75); if (!q) continue; const L = len(q.c); for (const dir of k === 's_bump' ? [1, -1] : [q.u > 0 ? 1 : -1]) put(k, q.c, dir, Math.max(12, (dir > 0 ? q.s : L - q.s) - (k === 's_bus' || k === 's_park' ? 6 : 28)), { gap: 70 }); }
+  const svc = { e_azs: 's_fuel', b_gast: 's_food', k_foot: 's_kids', k_swing: 's_kids', g_tower: 's_kids', g_pic: 's_food' }; for (const o of W.values()) { const k = svc[o.k] || (/^d_(park|lot)/.test(o.k) ? 's_park' : /^c_(bus|stop)/.test(o.k) ? 's_bus' : /^d_bump/.test(o.k) ? 's_bump' : null); if (!k) continue; const q = proj(o.x, o.z, 75); if (!q) continue; const L = len(q.c); for (const dir of k === 's_bump' ? [1, -1] : [q.u > 0 ? 1 : -1]) put(k, q.c, dir, Math.max(12, (dir > 0 ? q.s : L - q.s) - (k === 's_bus' || k === 's_park' ? 6 : 28)), { gap: 70 }); }
   if (add.length < 3) return 0; ed.push(); for (const k of new Set(add.map(a => a.k))) if (!kitReady(PROP[k])) ed.needKit(kitOf(PROP[k])); for (const o of add) ed.objs.add({ i: ed.oid++, ...o }); ed.changed(); return add.length;
 }
