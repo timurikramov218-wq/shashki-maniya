@@ -10,6 +10,7 @@ import { gH, villageW, forestW } from './terrain.js';
 import { gkey } from './net.js';
 import { TEX, PHOTO, normalFrom } from '../textures.js';
 import { fogHook } from '../sky.js';
+import { NOISE, real } from '../me/real.js';
 import { NIGHT } from '../road.js';
 
 const PX = 80, BAY = 3.2, FH = 3.2, GH = 4.4;
@@ -65,7 +66,7 @@ function stucco(P, base) {
     const x = r() * w, y = r() * h, rad = 20 + r() * 110, dark = r() < 0.55, rgb = dark ? '105,95,80' : '255,253,246', a = dark ? 0.06 + r() * 0.05 : 0.05 + r() * 0.05;
     const gr = c.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(1, `rgba(${rgb},0)`); c.fillStyle = gr; c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
-  grain(hc, w, h, 26, r);
+  grain(hc, w, h, 5, r);
 }
 // подтёк под подоконником
 function streak(P, x, y, w, len, a = 0.14) { const gr = P.c.createLinearGradient(0, y, 0, y + len); gr.addColorStop(0, `rgba(70,62,50,${a})`); gr.addColorStop(1, 'rgba(70,62,50,0)'); P.c.fillStyle = gr; P.c.fillRect(x, y, w, len); }
@@ -107,10 +108,16 @@ function windowAt(P, xc, top, ow, oh, t, o = {}) {
   else if (t === 'h') { shutter(P, x, y, sw, oh); shutter(P, x + ow + 3, y, sw, oh); c.fillStyle = 'rgba(0,0,0,0.25)'; c.fillRect(x + ow + 3 + sw, y + 2, 3, oh); }
   else if (o.shut !== false) { shutter(P, x - sw - 3, y, sw, oh); shutter(P, x + ow + 3, y, sw, oh); c.fillStyle = 'rgba(0,0,0,0.25)'; c.fillRect(x + ow + 3 + sw, y + 2, 3, oh); }
 }
+// рельеф: нормали и в альфе — сама высота (по ней фасад становится объёмным)
+function relief(src, k) {
+  const w = src.width, h = src.height, d = src.getContext('2d').getImageData(0, 0, w, h).data, o = new Uint8Array(w * h * 4), L = (x, y) => d[(((y + h) % h) * w + (x + w) % w) * 4] / 255;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = (L(x + 1, y) - L(x - 1, y)) * k, b = (L(x, y + 1) - L(x, y - 1)) * k, l = Math.hypot(a, b, 1), i = ((h - 1 - y) * w + x) * 4; o[i] = (-a / l * 0.5 + 0.5) * 255; o[i + 1] = (b / l * 0.5 + 0.5) * 255; o[i + 2] = (1 / l * 0.5 + 0.5) * 255; o[i + 3] = d[(y * w + x) * 4]; }
+  const t = new THREE.DataTexture(o, w, h, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+}
 function finish(P, rows, aniso, ns = 2.4) {
   grain(P.c, P.w, P.h, 7, P.r);
   const t = (cv, srgb) => { const x = new THREE.CanvasTexture(cv); x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = aniso; x.minFilter = THREE.LinearMipmapLinearFilter; return x; };
-  return { map: t(P.Cc, true), nrm: normalFrom(P.Hc, ns), mask: t(P.Mc, false), rows };
+  return { map: t(P.Cc, true), nrm: Object.assign(relief(P.Hc, ns), { anisotropy: aniso }), mask: t(P.Mc, false), rows };
 }
 // жилые этажи: 4 × 4 пролёта по 3,2 м
 function resTex(aniso) {
@@ -123,6 +130,7 @@ function resTex(aniso) {
   }
   return finish(P, 4, aniso);
 }
+const SIGNS = ['КАФЕ', 'ПЕКАРНЯ', 'ЦВЕТЫ', 'КНИГИ', 'АПТЕКА', 'ОДЕЖДА', 'КОФЕ', 'ПРОДУКТЫ'];
 // первые этажи: 2 ряда по 4,4 м — руст, цоколь, витрины с вывесками, парадные, гаражи, кафе
 function gndTex(aniso) {
   const B = BAY * PX, R = GH * PX, P = painter(4 * B, 2 * R, 23), { c, hc } = P;
@@ -146,7 +154,7 @@ function gndTex(aniso) {
         P.rect(x, yt, w, 6, '#3a3d40', 92, [0, 0, 0]); P.rect(x, yt + h - 6, w, 6, '#3a3d40', 92, [0, 0, 0]); P.rect(x, yt + 58, w, 4, '#3a3d40', 92, [0, 0, 0]);
         // вывеска: фон цвета ставен, буквы ночью светятся
         const sy = yb - 318; P.rect(x - 4, sy, w + 8, 44, '#d6d6d6', 164, [0, 0, 255]);
-        let lx = x + 14 + P.r() * 20; while (lx < x + w - 26) { const lw = Math.round(8 + P.r() * 14); P.rect(Math.round(lx), sy + 12, lw, 20, '#f7f0e2', 176, [255, 0, 0]); lx += lw + 5 + (P.r() < 0.2 ? 13 : 0); }
+        const word = SIGNS[P.sg = ((P.sg ?? -1) + 1) % SIGNS.length]; for (const [g, col] of [[c, '#f7f0e2'], [P.m, 'rgb(105,0,0)'], [hc, 'rgb(178,178,178)']]) { g.fillStyle = col; g.font = '700 27px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(word, x + w / 2, sy + 23, w - 24); }
       } else if (t === 'e') {
         const w = 132, h = 300, x = Math.round(xc - w / 2), y = yb - 28 - h;
         P.rect(x - 18, y - 18, w + 36, h + 18, '#e8e1d3', 182, [0, 0, 0]); P.rect(Math.round(xc - 13), y - 26, 26, 36, '#f2ece0', 208, [0, 0, 0]);
@@ -167,20 +175,10 @@ function gndTex(aniso) {
   }
   return finish(P, 2, aniso);
 }
-// деревенский дом: ряд первого этажа, ряд второго, ряд гладкой стены (фронтоны, ограды); местами сбита штукатурка
+// деревенский дом: ряд первого этажа, ряд второго, ряд гладкой стены (фронтоны, ограды); сколы штукатурки до кирпича рисует шейдер
 function vilTex(aniso) {
   const B = BAY * PX, F = FH * PX, P = painter(4 * B, 3 * F, 37), { c, r } = P;
   stucco(P, '#ebe5da');
-  // сбитая штукатурка — видна каменная кладка
-  for (let k = 0; k < 9; k++) {
-    const cx = r() * P.w, cy = F + r() * 2 * F, rw = 30 + r() * 60, rh = 20 + r() * 40, pts = [];
-    for (let q = 0; q < 14; q++) { const a = q / 14 * Math.PI * 2, rr = 0.7 + r() * 0.4; pts.push([cx + Math.cos(a) * rw * rr, cy + Math.sin(a) * rh * rr]); }
-    P.poly(pts, '#b7aa92', 104, [0, 0, 0]);
-    for (const ctx of [c, P.hc]) { ctx.save(); ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.clip(); }
-    for (let s = 0; s < 40; s++) { const sx = cx - rw + r() * rw * 2, sy = cy - rh + r() * rh * 2, sw = 14 + r() * 22, sh = 9 + r() * 10, v = 150 + r() * 50 | 0;
-      c.fillStyle = `rgb(${v},${v - 10},${v - 28})`; c.beginPath(); c.ellipse(sx, sy, sw / 2, sh / 2, 0, 0, 7); c.fill(); P.hc.fillStyle = 'rgb(150,150,150)'; P.hc.beginPath(); P.hc.ellipse(sx, sy, sw / 2 - 1, sh / 2 - 1, 0, 0, 7); P.hc.fill(); }
-    c.restore(); P.hc.restore();
-  }
   for (let ri = 0; ri < 2; ri++) {
     const yb = (3 - ri) * F;
     if (ri === 0) P.rect(0, yb - 22, P.w, 22, '#b2a99a', 160, [0, 0, 0]);
@@ -253,18 +251,47 @@ function railTex(aniso) {
 function facadeMat(T, key, o = {}) {
   const ns = o.ns || 1.1;
   const m = new THREE.MeshStandardMaterial({ map: T.map, normalMap: T.nrm, normalScale: new THREE.Vector2(ns, ns), emissiveMap: T.mask, emissive: 0xffffff, vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 0.9 });
-  const U = { uEC: { value: new THREE.Color(o.ec ?? 0xffa860) }, uCells: { value: new THREE.Vector2(4, T.rows) }, uLitP: { value: o.lit ?? 0.35 }, uKd: { value: o.kd || 0 }, uNm: { value: o.nm ?? 1.8 } };
+  const U = { uEC: { value: new THREE.Color(o.ec ?? 0xffa860) }, uCells: { value: new THREE.Vector2(4, T.rows) }, uLitP: { value: o.lit ?? 0.35 }, uKd: { value: o.kd || 0 }, uNm: { value: o.nm ?? 1.8 }, uWd: { value: PHOTO.wplas_d }, uWn: { value: PHOTO.wplas_n }, uBd: { value: PHOTO.wbrick_d }, uBn: { value: PHOTO.wbrick_n }, uSz: { value: new THREE.Vector2(4 * BAY, T.rows * (o.fh || FH)) } };
+  const PLAIN = !!o.plain;
   m.onBeforeCompile = sh => {
     fogHook(sh); Object.assign(sh.uniforms, U); sh.uniforms.uNight = NIGHT;
     sh.vertexShader = 'attribute vec4 aShut;\nvarying vec4 vShut;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vShut = aShut;');
-    sh.fragmentShader = 'uniform float uNight, uLitP, uKd, uNm; uniform vec3 uEC; uniform vec2 uCells; varying vec4 vShut;\n' + sh.fragmentShader
-      .replace('#include <color_fragment>', `vec4 eT = texture2D(emissiveMap, vEmissiveMapUv); float glassK = smoothstep(0.05, 0.12, eT.r);
-        diffuseColor.rgb *= mix(vec3(1.0), vColor, eT.g) * mix(vec3(1.0), vShut.rgb, eT.b);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.1, glassK);')
-      .replace('#include <emissivemap_fragment>', `{ vec2 cl = floor(vMapUv * uCells); float hh = fract(sin(dot(cl, vec2(12.9898, 78.233)) + vShut.a * 61.7) * 43758.5453);
-        float lit = step(1.0 - uLitP, hh); vec2 fw = fwidth(vMapUv * uCells); lit = mix(lit, uLitP * 0.8, smoothstep(0.35, 1.2, max(fw.x, fw.y)));
+    sh.fragmentShader = 'uniform float uNight, uLitP, uKd, uNm; uniform vec3 uEC; uniform vec2 uCells, uSz; uniform sampler2D uWd, uWn, uBd, uBn; varying vec4 vShut; vec2 pU, pX, pY; vec3 rT, rB; float pSh = 1.0, glassK = 0.0, curt = 0.0, brk = 0.0, sid = 0.0; vec3 room = vec3(0.0); vec4 eT;\n' + NOISE + sh.fragmentShader
+      .replace('#include <map_fragment>', `
+        pU = vMapUv; pX = dFdx(pU); pY = dFdy(pU); vec3 rNv = normalize(vNormal); mat3 rM = getTangentFrame(-vViewPosition, rNv, vMapUv); rT = normalize(rM[0]); rB = normalize(rM[1]);
+        vec3 Vd = normalize(vViewPosition), vt = vec3(dot(Vd, rT), dot(Vd, rB), max(dot(Vd, rNv), 0.22)); float dist = length(vViewPosition), pk = 1.0 - smoothstep(30.0, 52.0, dist);
+        // объём: окна утоплены в стену, ставни, подоконники и карнизы выступают; высота — в альфе карты нормалей
+        if (pk > 0.0) { vec2 sl = vt.xy / vt.z / uSz * pk; const float DH = 0.44, Z0 = 0.15; float z = Z0, st = 0.036, h0 = 0.0, zp = z; vec2 q = pU + sl * Z0; bool hit = false;
+          for (int i = 0; i < 10; i++) { float hh = (textureGrad(normalMap, q, pX, pY).a - 0.5) * DH; if (hh >= z) { float a = hh - z, b = zp - h0; float f = a / max(a + b, 1e-4); z += st * f; q += sl * st * f; hit = true; break; } h0 = hh; zp = z; z -= st; q -= sl * st; }
+          pU = q;
+          #if NUM_DIR_LIGHTS > 0
+          if (dist < 38.0) { vec3 Ls = directionalLights[0].direction, lt = vec3(dot(Ls, rT), dot(Ls, rB), dot(Ls, rNv)); if (lt.z > 0.03) { vec2 ls = lt.xy / max(lt.z, 0.12) / uSz; float oc = 0.0; for (int i = 1; i < 6; i++) { float dz = float(i) * 0.055; float hh = (textureGrad(normalMap, pU + ls * dz, pX, pY).a - 0.5) * DH; oc = max(oc, (hh - z - dz) * 22.0); } pSh = 1.0 - clamp(oc, 0.0, 1.0) * (1.0 - smoothstep(26.0, 38.0, dist)); } }
+          #endif
+        }
+        diffuseColor *= textureGrad(map, pU, pX, pY);`)
+      .replace('#include <color_fragment>', `eT = textureGrad(emissiveMap, pU, pX, pY); glassK = smoothstep(0.05, 0.12, eT.r); curt = glassK * (1.0 - smoothstep(0.48, 0.56, eT.r));
+        sid = floor(vShut.a * 255.0 + 0.5) / 255.0; vec2 mM = pU * uSz, mS = mM + sid * vec2(37.0, 91.0); vec3 wc = vColor; float wl = dot(wc, vec3(0.3, 0.59, 0.11)); wc = mix(vec3(wl), wc, 0.72) * 0.84; vec3 sc = vShut.rgb; sc = mix(vec3(dot(sc, vec3(0.3, 0.59, 0.11))), sc, 0.72) * 1.12 + 0.012; float trimK = 1.0 - max(max(eT.g, eT.b), glassK);
+        diffuseColor.rgb *= mix(vec3(1.0), wc, eT.g) * mix(vec3(1.0), sc * (0.62 + 0.5 * rN(mS * vec2(5.0, 1.3))), eT.b);
+        ${PLAIN ? '' : 'vec3 pl = textureGrad(uWd, mM / 2.0, pX * uSz / 2.0, pY * uSz / 2.0).rgb / vec3(0.434, 0.392, 0.332); diffuseColor.rgb *= mix(vec3(1.0), pl, 0.9 * max(eT.g, trimK)); diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.71, 0.66), trimK);'}
+        ${o.chip ? 'brk = eT.g * smoothstep(0.735, 0.765, rN(mS * 0.42) * 0.72 + rN(mS * 1.7) * 0.2 + rN(mS * 6.0) * 0.08 + 0.1 * exp(-mM.y * 0.8)); if (brk > 0.0) { vec3 bc = textureGrad(uBd, mM / 1.4, pX * uSz / 1.4, pY * uSz / 1.4).rgb; diffuseColor.rgb = mix(diffuseColor.rgb, bc * 1.15, brk); }' : ''}
+        if (glassK < 0.5) diffuseColor.rgb = rDirt(diffuseColor.rgb, mS, 9.0, 0.35 + 0.65 * eT.g);
+        // комната за стеклом: луч взгляда упирается в стену, пол или потолок; днём внутри полумрак, вечером горит свет
+        if (glassK > 0.5 && curt < 0.5) { vec2 cU = pU * uCells, cl = floor(cU), f = cU - cl; vec2 cs = uSz / uCells; float hr = rH(cl + sid * 61.7); vec3 rd = vec3(-vt.xy / cs, vt.z / (2.6 + 2.0 * hr)); rd += vec3(1e-4); vec3 tt = (vec3(step(vec2(0.0), rd.xy), 1.0) - vec3(f, 0.0)) / rd; float t = min(tt.x, min(tt.y, tt.z)); vec3 p = vec3(f, 0.0) + rd * t;
+          vec3 wt = mix(vec3(0.62, 0.55, 0.45), vec3(0.5, 0.56, 0.58), fract(hr * 7.1)); vec3 cc = t == tt.y ? (rd.y > 0.0 ? vec3(0.72) : vec3(0.26, 0.17, 0.1)) : wt; if (t == tt.z) { vec2 a = abs(p.xy - vec2(0.3 + 0.4 * fract(hr * 3.7), 0.52)); if (a.x < 0.13 && a.y < 0.11) cc = mix(vec3(0.2, 0.26, 0.3), vec3(0.45, 0.3, 0.2), fract(hr * 13.0)); if (p.y < 0.3 && abs(p.x - fract(hr * 5.3)) < 0.28) cc = vec3(0.16, 0.12, 0.1); }
+          room = cc * (0.25 + 0.75 * exp(-p.z * 1.6)); vec3 g0 = diffuseColor.rgb; diffuseColor.rgb = mix(room * 0.16, g0 * 0.55, ${o.shop ? '0.6' : '0.12'}); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.045, glassK * (1.0 - curt * 0.6));')
+      .replace('#include <normal_fragment_maps>', `{ vec3 mN = textureGrad(normalMap, pU, pX, pY).xyz * 2.0 - 1.0; mN.xy *= normalScale * mix(1.0, 0.25, glassK);
+        ${PLAIN ? '' : 'vec3 dN = textureGrad(uWn, mM / 2.0, pX * uSz / 2.0, pY * uSz / 2.0).xyz * 2.0 - 1.0; mN.xy += dN.xy * 0.9 * max(eT.g, trimK) * (1.0 - brk);'}
+        ${o.chip ? 'if (brk > 0.0) mN.xy += (textureGrad(uBn, mM / 1.4, pX * uSz / 1.4, pY * uSz / 1.4).xy * 2.0 - 1.0) * brk * 1.3 + vec2(dFdx(brk), dFdy(brk)) * 0.0;' : ''}
+        if (glassK > 0.5) { vec2 pn = floor(pU * uCells * vec2(4.0, 6.0)); mN.xy += (vec2(rH(pn + sid * 13.0), rH(pn + 4.7)) - 0.5) * 0.05 + (rN(mM * 1.6) - 0.5) * 0.03; }   // каждое стекло стоит чуть по-своему
+        normal = normalize(rT * mN.x + rB * mN.y + rNv * mN.z); }`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor = mix(material.specularColor, vec3(0.075), glassK * (1.0 - curt));')
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n if (UNROLLED_LOOP_INDEX == 0) directLight.color *= pSh;'))
+      .replace('#include <emissivemap_fragment>', `{ vec2 cl = floor(pU * uCells); float hh = fract(sin(dot(cl, vec2(12.9898, 78.233)) + sid * 61.7) * 43758.5453);
+        float lit = step(1.0 - uLitP, hh); vec2 fw = fwidth(vMapUv * uCells); float fz = smoothstep(0.35, 1.2, max(fw.x, fw.y)); lit = mix(lit, uLitP * 0.8, fz);
         vec3 ec = uEC * mix(vec3(1.0), vec3(0.55, 0.72, 1.25), step(0.88, fract(hh * 17.31))) * (0.5 + 0.5 * fract(hh * 5.77));
-        totalEmissiveRadiance = ec * eT.r * glassK * lit * (uNight * uNm + uKd); }`);
+        vec3 rm = curt > 0.5 ? vec3(1.0) : mix(room * 2.3 + 0.12, vec3(1.0), max(fz, ${o.shop ? '0.6' : '0.0'}));
+        totalEmissiveRadiance = ec * eT.r * glassK * lit * rm * (uNight * uNm + uKd); }`);
   };
   m.customProgramCacheKey = () => 'sol-fac-' + key;
   return m;
@@ -273,11 +300,11 @@ function makeMats(W) {
   const an = Math.min(16, W.renderer ? W.renderer.capabilities.getMaxAnisotropy() : 8);
   const pv = paveTex(an), M = {
     res: facadeMat(resTex(an), 'res', { lit: 0.36, ec: 0xffa45a }),
-    gnd: facadeMat(gndTex(an), 'gnd', { lit: 0.82, kd: 0.22, ec: 0xffc08a, nm: 1.15 }),
-    vil: facadeMat(vilTex(an), 'vil', { lit: 0.42, ec: 0xff9c50 }),
-    stn: facadeMat(stoneTex(an), 'stn', { ns: 1.3 }),
-    trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, normalMap: TEX.noiseN, normalScale: new THREE.Vector2(0.3, 0.3) }),
-    roof: new THREE.MeshStandardMaterial({ vertexColors: true, map: TEX.tiles, normalMap: TEX.tilesN, roughness: 0.78 }),
+    gnd: facadeMat(gndTex(an), 'gnd', { fh: GH, shop: true, lit: 0.82, kd: 0.1, ec: 0xffc08a, nm: 1.15 }),
+    vil: facadeMat(vilTex(an), 'vil', { chip: true, lit: 0.42, ec: 0xff9c50 }),
+    stn: real(Object.assign(new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xcdbfa6 }), { name: 'stone' }), { wall: 'wstone' }),
+    trim: real(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 }), { det: 0.7, flat: true }),
+    roof: real(new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xb0a8a0, roughness: 0.8 }), { roof: 'wroof' }),
     rail: new THREE.MeshStandardMaterial({ map: railTex(an), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.5 }),
     pave: new THREE.MeshStandardMaterial({ vertexColors: true, map: pv.map, normalMap: pv.nrm, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.82 }),
     lamp: W.road.M.lampOn,

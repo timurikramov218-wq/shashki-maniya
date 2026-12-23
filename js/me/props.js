@@ -2,6 +2,7 @@
 // готовые модели зданий и природы. Всё рисуется экземплярами (одна модель — сколько угодно копий), мелочь вдали не
 // рисуется. Модели предметов (models/w_*.glb, trackkit) качаются, когда понадобились; общие наборы игры — при запуске.
 import * as THREE from 'three';
+import { real } from './real.js';
 import { lighter, welded, tris, seen, turned, shadowFirst, shadowOnly } from './lod.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MODELS, MODEL_ERR, loadModels, prefetchModel, buildNPC } from '../cars.js';
@@ -118,6 +119,7 @@ function flatten(node, keep) {
     let L = by.get(m.uuid); if (!L) by.set(m.uuid, L = [m, []]); L[1].push(g); });
   return [...by.values()].map(([m, L]) => [L.length > 1 ? mergeGeometries(L) : L[0], m]);
 }
+const OWN = new Map(), own = m => { let c = OWN.get(m); if (!c) { c = m.clone(); c.userData = { ...m.userData }; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; OWN.set(m, c); } return c; };   // краска зданий, собранных кодом: своя, чтобы штукатурка не легла на скамейки и фонари
 const boxOf = parts => { const b = new THREE.Box3(); for (const [g] of parts) { g.computeBoundingBox(); b.union(g.boundingBox); } return b; };
 function wk(parts) { for (const [, m] of parts) if (!m.userData.wk) { m.userData.wk = 1; m.envMapIntensity = 0.55; if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = 0.35; } if (!m.map && m.color.r > 0.75 && m.color.g > 0.75 && m.color.b > 0.75) m.color.multiplyScalar(0.68);   // белые крыши не слепят
       if (m.map) m.map.anisotropy = 8; if (m.alphaTest > 0 || (m.transparent && !/glass/i.test(m.name))) { m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide; } } return parts; }
@@ -253,7 +255,7 @@ export class PropLayer {
   get(o) {
     const key = this.key(o); let k = this.K.get(key); if (k) return k;
     const P = PROP[o.k], v = P.v ? (o.v || 0) % P.v : 0; if (!kitReady(P)) return null;
-    let parts = null; try { parts = P.field ? this.field(P, v) : P.sign ? signParts(o.k, v) : P.make ? MAKE[P.make]({ v, up: o.up, w: o.w, t: o.t ?? P.txt ?? P.poly }) : model(this.ed.road, srcOf(P, v), P.rot || 0); if (parts && P.kitR) parts = fuse(parts, key); if (parts && P.dip) for (const [g] of parts) g.translate(0, -P.dip, 0); if (parts && P.src) for (const [, m] of parts) { if (P.live) live(m, P.live[0], [0, 0, 0], P.live[1]); if (P.glow) glow(m, P.glow); } } catch (e) { console.warn('prop', o.k, e); }
+    let parts = null; try { parts = P.field ? this.field(P, v) : P.sign ? signParts(o.k, v) : P.make ? MAKE[P.make]({ v, up: o.up, w: o.w, t: o.t ?? P.txt ?? P.poly }) : model(this.ed.road, srcOf(P, v), P.rot || 0); if (parts && P.kitR) parts = fuse(parts, key); if (parts && P.dip) for (const [g] of parts) g.translate(0, -P.dip, 0); if (parts && P.src) for (const [, m] of parts) { if (P.live) live(m, P.live[0], [0, 0, 0], P.live[1]); if (P.glow) glow(m, P.glow); } if (parts && P.bld) parts = parts.map(([g, m]) => [g, P.src ? real(m, P, /^bld:/.test(srcOf(P, v))) : m.userData.nl || m.transparent ? m : real(own(m), P)]); } catch (e) { console.warn('prop', o.k, e); }
     if (!parts) return null;
     const box = boxOf(parts), size = P.reach ? P.reach * 2 : box.getSize(new THREE.Vector3()).length(); for (const [g] of parts) g.computeBoundingSphere();
     this.K.set(key, k = { key, parts, box, size, fb: P.foot ? new THREE.Box3(new THREE.Vector3(-P.foot[0], box.min.y, -P.foot[1]), new THREE.Vector3(P.foot[0], box.max.y, P.foot[1])) : box, far: P.lim ? P.lim : P.near ? clamp(size * 75, 85, 200) : clamp(size * 130, 170, 9000), items: [], im: null, cap: 0, txt: !!(P.txt || P.poly) }); return k;

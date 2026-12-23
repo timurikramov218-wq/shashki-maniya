@@ -4,8 +4,9 @@ const DB = 'sm-maps', KEEP = 14, GAP = 6 * 60e3;
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 
 export class Vault {
+  constructor(db = DB) { this.db = db; }
   open() {
-    return this.p ||= new Promise((ok, no) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => { r.result.createObjectStore('meta', { keyPath: 'k' }); r.result.createObjectStore('data'); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); setTimeout(() => no(new Error('idb')), 6000); }).catch(e => { this.p = null; console.warn('vault', e); return null; });
+    return this.p ||= new Promise((ok, no) => { const r = indexedDB.open(this.db, 1); r.onupgradeneeded = () => { r.result.createObjectStore('meta', { keyPath: 'k' }); r.result.createObjectStore('data'); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); setTimeout(() => no(new Error('idb')), 6000); }).catch(e => { this.p = null; console.warn('vault', e); return null; });
   }
   async list() { const db = await this.open(); if (!db) return []; try { return (await req(db.transaction('meta').objectStore('meta').getAll())).sort((a, b) => b.t - a.t); } catch (e) { return []; } }
   async get(k) { const db = await this.open(); if (!db) return null; return req(db.transaction('data').objectStore('data').get(k)); }
@@ -31,6 +32,21 @@ export class Vault {
     return Promise.race([go().catch(() => null), new Promise(r => setTimeout(() => r(null), 9000))]);
   }
 }
+// Чей это экран. Город игры меняет только автор; у остальных он открыт для поездок, а в конструкторе у них своя карта.
+// Автор — это: устройство, на котором уже стоят его проспекты с парком и виллой; ссылка с кодом (#author=…, здесь только отпечаток кода); своя страница в Claude.
+const AUTHOR = '9d2b0f8c4f8225bf1b74039f8d1fb0c5abe047d6ef12cf0afba995fa2a2aa52b', FLAG = 'sm-owner';
+let own = null;
+export const isAuthor = () => own ||= (async () => {
+  const yes = () => { try { localStorage.setItem(FLAG, '1'); } catch (e) {} return true; };
+  try { if (localStorage.getItem(FLAG) === '1') return true; } catch (e) {}
+  const code = /[#&]author=([\w-]+)/.exec(location.hash)?.[1];
+  if (code) { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)).then(b => [...new Uint8Array(b)].map(v => v.toString(16).padStart(2, '0')).join('')).catch(() => ''); if (h === AUTHOR) return yes(); }
+  if (window.claude?.use) { const u = await Promise.race([window.claude.use('user').then(u => u?.isOwner()).catch(() => false), new Promise(r => setTimeout(() => r(false), 6000))]); if (u) return yes(); }
+  const mine = s => { for (const m of (s || '').matchAll(/"(?:g_park|e_itvil)",(-?[\d.]+),(-?[\d.]+)/g)) if (Math.hypot(m[1] - 842, m[2] - 112) < 260) return true; return false; };
+  try { if (mine(localStorage.getItem('sm-map-v1'))) return yes(); } catch (e) {}
+  const v = new Vault(); for (const m of await v.list()) if (mine(await v.get(m.k).catch(() => null))) return yes();
+  return false;
+})();
 // город, который лежит в самой игре
 export async function bundled() {
   const x = window.__EXT?.mycity, r = await fetch(x || 'maps/my-city.json'); if (!r.ok) throw new Error('нет сети'); if (!x) return r.text();

@@ -27,7 +27,7 @@ export class City {
   enter() {
     const e = this.ed; e.select(null); e.endChain(); if (e.roads.dirty) e.update(0, this.t || 0);
     for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) this.scene.add(g);
-    e.ter.U.uGrid.value = 0; e.ter.U.uBrush.value.w = 0; e.roads.tun.path.visible = false; this.title[0] = e.name; e.traffic.closed(); this.index(); this.clearRoad(); this.solids(); this.findSpawn(); (this.play ||= new Play(this)).enter(); this.on = true; this.age = 0; this.lastOK = null;
+    e.ter.U.uGrid.value = 0; e.ter.U.uBrush.value.w = 0; e.roads.tun.path.visible = false; this.title[0] = e.name; this.title[1] = (e.locked ? 'Город автора' : 'Твой город') + ' · светофоры, поворотники, живой поток'; this.liveT = 0; e.traffic.closed(); this.index(); this.clearRoad(); this.solids(); this.findSpawn(); (this.play ||= new Play(this)).enter(); this.on = true; this.age = 0; this.lastOK = null;
   }
   leave() { if (!this.on) return; this.on = false; this.play?.leave(); const e = this.ed; for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) e.scene.add(g); e.ter.U.uGrid.value = 1; if (e.objs.hid) { e.objs.hid = null; e.objs.treesDirty = e.objs.propsDirty = true; } }
   // ---------- дороги: сетка отрезков и перекрёстков ----------
@@ -137,6 +137,11 @@ export class City {
   travel(P, p) { this.put(P, p); Object.assign(P, { vx: 0, vy: 0, v: 0, r: 0, sink: 0 }); }
   nearestSample(x, z) { let b = null, bd = 1e18; for (const L of this.ed.traffic.lanes) { if (L.i !== L.n - 1) continue; for (let s = Math.min(6, L.len / 2); s < L.len; s += 6) { const k = L.p[L.find(L.dir > 0 ? s : L.len - s)]; if (k.tu) continue; const q = L.pos(s, 0, {}), d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < bd) { bd = d; b = [L, s]; } } } return b ? this.lanePt(...b) : this.spawnPt; }
   mapMode(on) { this.mapOn = on; }
+  // автор поменял город: прохожесть, заезды и предметы — заново; машина остаётся на месте, если там не вырос дом
+  fresh(P) {
+    const ok = this.lastOK, age = this.age; this.play?.leave(); this.enter(); this.age = age; this.lastOK = ok; const x = -P.u, z = P.s, s = this.surf(x, z, P._y, {});
+    if (!s.tu && (s.y < 0.2 || !s.road && this.ed.blocked(x, z, 1.2))) this.travel(P, this.nearestSample(x, z)); else if (P._y < s.y) P._y = this.lastY = s.y;
+  }
   // ---------- кадр ----------
   update(dt, t, x, z, P) {
     this.t = t; this.age = (this.age || 0) + dt; const e = this.ed, cam = this.camera.position, E = P ? { x, y: P._y + 2, z } : cam;
@@ -145,6 +150,7 @@ export class City {
     if (MODELS.size !== e.modN) { e.modN = MODELS.size; if (e.objs.trees.build()) { e.objs.treesDirty = true; } }
     if (this.miss && (this.mT = (this.mT || 0) + dt) > 3) { this.mT = 0; this.solids(); }
     if (e.graphDirty) { e.graphDirty = false; e.traffic.closed(); }   // догрузились дома и предметы — уточнить, какие заезды перекрыты
+    if (P && e.locked && (this.liveT += dt) > 120) { this.liveT = 0; e.live().then(q => { if (q && this.on) { this.fresh(P); e.toast('Город обновился: автор его поменял'); } }); }
     if (dt > 0) this.clock.update(dt); const nt = this.clock.L.night || 0;
     if (P) this.play.update(dt, x, z, P);
     if (P) { const fx = Math.sin(P.psi), fz = Math.cos(P.psi); e.traffic.update(dt, E, { x, y: P._y, z, fx, fz, v: P.vx, len: 4.7, wid: 1.95 }, nt); e.objs.props.lots.step(dt, { x, y: P._y, z, v: P.vx, go: P.thr > 0.05 || P.brk > 0.05 }); } else e.traffic.update(dt, E, null, nt);

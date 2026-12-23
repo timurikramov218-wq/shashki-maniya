@@ -20,11 +20,13 @@ import { PROP, CATS, kitOf, kitReady, kitErr, loadKit, prefetchKits } from './pr
 import { signIcon } from './signs.js';
 import { wedge } from './lod.js';
 import { CityTraffic } from './traffic.js';
-import { Vault, bundled } from './vault.js';
+import { loadWalls } from '../textures.js';
+import { Vault, bundled, isAuthor } from './vault.js';
+import { Share, core, TOKEN_URL, REPO_NAME } from './share.js';
 import { BST, stepH } from './bridge.js';
 import { HM, NV, N2, clamp, lerp } from './common.js';
 
-const KEY = 'sm-map-v1';
+const KEYS = { city: 'sm-map-v1', own: 'sm-own-v1' }, DBS = { city: 'sm-maps', own: 'sm-own' };
 const KINDS = [...Object.keys(BLD), ...Object.keys(NAT), ...Object.keys(PROP)], KI = Object.fromEntries(KINDS.map((k, i) => [k, i]));
 const BSIZE = { S: 14, M: 32, L: 70, XL: 150 };
 const TER = [['up', 'Поднять'], ['down', 'Опустить'], ['flat', 'Выровнять'], ['smooth', 'Сгладить'], ['water', 'Вода'], ['sand', 'Песок'], ['rock', 'Камень'], ['dry', 'Сухая трава'], ['grass', 'Трава']];
@@ -70,11 +72,12 @@ export class MapEditor {
     sc.mapSize.set(2048, 2048); sc.bias = -0.0004; sc.normalBias = 0.6; sc.camera.near = 10; sc.camera.far = 5000;
     this.hemi = new THREE.HemisphereLight(0xbcd3e8, 0x6a6048, 1); S.add(this.sun, this.sun.target, this.hemi);
     this.sunDir = new THREE.Vector3(0, 1, 0); this.clock = new Clock(); this.clock.lock = true; this.timeI = 0; this.clock.set(TIMES[0][1], 'clear');
+    this.walls = loadWalls(o.renderer.capabilities.getMaxAnisotropy());   // фото стен и крыш
     this.ter = new EdTerrain(o.road); S.add(this.ter.group);
     this.objs = new EdObjects(this); S.add(this.objs.group, this.objs.selGroup);
     this.roads = new EdRoads(this); S.add(this.roads.group);
     this.traffic = new CityTraffic(this); S.add(this.traffic.group); this.graphDirty = true;   // машины города: ездят и здесь, и в поездке
-    this.vault = new Vault();
+    this.share = new Share(); this.share.on = () => this.shareSt(); this.slot = null; this.author = false;   // city — город игры, own — своя карта гостя
     // подсветки: выбранное, узлы дорог, рисуемая дорога
     const lm = c => new THREE.LineBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.95 });
     this.selLine = new THREE.LineLoop(new THREE.BufferGeometry(), lm(0xffd24a)); this.selLine.renderOrder = 20; this.selLine.frustumCulled = false; S.add(this.selLine);
@@ -88,8 +91,14 @@ export class MapEditor {
     this.sel = null; this.oid = 1; this.undoS = []; this.redoS = []; this.name = 'Мой город'; this.dirtyT = 0; this.saved = true;
     this.pts = new Map(); this.g = null;
     this.ui();
-    this.ready = this.loadLocal();
+    this.ready = this.use(o.slot || 'city');
   }
+  // какая карта открыта: у автора всегда город; у гостя город — только для поездок, а строит он на своей карте
+  get locked() { return !this.author && this.slot === 'city'; }
+  use(slot) { return this.ready = (this.ready || Promise.resolve()).then(async () => {
+    this.author = await isAuthor(); if (this.author) slot = 'city'; if (this.slot === slot) return; if (this.slot && !this.locked && !this.saved) await this.saveLocal();
+    this.busy(slot === 'own' ? 'Открываю твою карту…' : 'Открываю город…'); try { this.slot = slot; this.vault = new Vault(DBS[slot]); await this.walls; await this.loadLocal(); } finally { this.busy(null); }
+  }); }
   // ---------- вход и выход ----------
   open() {
     this.on = true; this.root.hidden = false; this.resize(); this.applyCam();
@@ -98,7 +107,7 @@ export class MapEditor {
     this.onResize = () => this.resize(); addEventListener('resize', this.onResize);
     this.onKey = e => this.key(e); addEventListener('keydown', this.onKey); this.keys = new Set(); this.onKeyU = e => this.keys.delete(e.key.toLowerCase()); addEventListener('keyup', this.onKeyU);
   }
-  close() { this.on = false; this.root.hidden = true; if (!this.saved) this.saveLocal().then(() => this.vault.cloud(this.last)); removeEventListener('resize', this.onResize); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyU); this.pts.clear(); this.g = null; }
+  close() { this.on = false; this.root.hidden = true; if (!this.saved && !this.locked) this.saveLocal().then(() => this.author && this.vault.cloud(this.last)); removeEventListener('resize', this.onResize); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyU); this.pts.clear(); this.g = null; }
   resize() { this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); }
   // ---------- кадр ----------
   update(dt, t) {
@@ -794,21 +803,50 @@ export class MapEditor {
   }
   // автосохранение: в хранилище браузера (последняя карта и прошлые версии) и, если влезает, ещё и в localStorage
   async saveLocal(keep) {
-    if (this.loading) return; const d = await this.serialize(), s = this.last = JSON.stringify(d); let a = false, b = false;
-    try { localStorage.setItem(KEY, s); a = true; } catch (e) { console.warn('save', e); }
+    if (this.loading || this.locked || !this.slot) return; const d = await this.serialize(), s = this.last = JSON.stringify(d); let a = false, b = false;
+    try { localStorage.setItem(KEYS[this.slot], s); a = true; } catch (e) { console.warn('save', e); }
     b = await this.vault.save(s, { name: this.name, n: this.objs.list.size, r: this.roads.edges.size }, keep);
-    if (a || b) this.saved = true; else if (!this.saveWarned) { this.saveWarned = true; this.toast('Автосохранение не влезло в память браузера — скачай файл макета (кнопка «Макет»)'); }
+    if (this.author) this.share.queue(s); if (a || b) this.saved = true; else if (!this.saveWarned) { this.saveWarned = true; this.toast('Автосохранение не влезло в память браузера — скачай файл макета (кнопка «Макет»)'); }
   }
   // при запуске: самая свежая из копий на устройстве; если их нет — копия из облака страницы; если и её нет — город из игры
   async loadLocal() {
-    let s = null; try { s = localStorage.getItem(KEY); } catch (e) {}
+    if (this.locked) { try { let s = null; try { s = await this.share.pull(); } catch (e) { console.warn('share', e.message); } s ||= this.share.text; try { if (!s) throw 0; await this.apply(JSON.parse(s)); } catch (e) { s = await bundled(); await this.apply(JSON.parse(s)); } this.shown = JSON.parse(s); } catch (e) { console.warn('load', e); this.toast('Город не загрузился — проверь интернет'); this.slot = null; } this.parkN = this.medN = this.sgnN = this.resN = this.strN = this.farmN = this.oakN = this.litN = 0; this.saved = true; this.dirtyT = 0; return; }
+    let s = null; try { s = localStorage.getItem(KEYS[this.slot]); } catch (e) {}
     const L = []; if (s) try { L.push(JSON.parse(s)); } catch (e) {}
     const v = await this.vault.last(); if (v) try { L.push(JSON.parse(v)); } catch (e) {}
     L.sort((a, b) => (a.saved < b.saved ? 1 : -1));
-    for (const d of L) try { await this.apply(d); this.lit(); return; } catch (e) { console.warn('load', e); }
+    // город правили на другом устройстве автора позже, чем здесь: здешний уходит в «Сохранённые версии», открывается свежий
+    if (this.author && this.share.token) try { const q = await this.share.pull(), d = q && JSON.parse(q), c = L[0]; if (d && (!c || d.saved > c.saved && core(q) !== core(JSON.stringify(c)))) { if (c) await this.vault.save(JSON.stringify(c), { name: c.name, n: c.objs.length, r: c.edges.length }, true); L.unshift(d); if (c) setTimeout(() => this.toast('Открыт свежий город с другого твоего устройства'), 1500); } } catch (e) { console.warn('share', e.message); }
+    for (const d of L) try { await this.apply(d); this.lit(); if (this.author) this.share.queue(JSON.stringify(d)); return; } catch (e) { console.warn('load', e); }
+    if (this.slot === 'own') {   // первая своя карта: ровная земля; то, что гость раньше поменял в городе, лежит в «Сохранённых версиях»
+      const old = await new Vault(DBS.city).last(); if (old) await this.vault.save(old, { name: 'Прошлая карта', n: (old.match(/\],\[/g) || []).length, r: 0 }, true);
+      await this.newMap('plain', true); this.name = 'Мой город'; await this.saveLocal(); this.toast('Это твоя карта — строй что хочешь. Острова и горы: «Макет» → «Новая карта»'); return; }
     for (const get of [() => this.vault.fromCloud(), bundled]) try { const q = await get(); if (q) { await this.apply(JSON.parse(q)); this.lit(); return; } } catch (e) { console.warn('load', e); }
     this.changed(); this.saved = true; this.dirtyT = 0;
   }
+  // ---------- общий город ----------
+  // гость едет по городу, а автор его поменял: новое встаёт на место без перезагрузки. true — что-то изменилось
+  async live() {
+    if (!this.locked || this.liveB || !this.shown) return false; this.liveB = true;
+    try {
+      const s = await this.share.pull(); if (!s) return false; const d = JSON.parse(s), o = this.shown, T = this.ter, land = d.h !== o.h || d.p !== o.p, road = JSON.stringify([d.nodes, d.edges]) !== JSON.stringify([o.nodes, o.edges]); if (d.app !== 'shashki-mania-map') return false;
+      const add = [], id = new Map(o.objs.map(q => [q[0], JSON.stringify(q)])); for (const q of d.objs) { if (id.get(q[0]) === JSON.stringify(q)) id.delete(q[0]); else if (BLD[q[1]] || NAT[q[1]] || PROP[q[1]]) add.push(q); }
+      for (const q of add) { const D = PROP[q[1]] || NAT[q[1]]; if (D && !kitReady(D)) this.needKit(kitOf(D)); }
+      this.loading = true;
+      for (const i of id.keys()) this.objs.remove(i);
+      if (land) { const D = new Int16Array((await unpack(d.h)).buffer), H = new Int16Array(N2), P = await unpack(d.p); for (let j = 0; j < NV; j++) { let prev = 0; for (let i = 0; i < NV; i++) { const k = j * NV + i; H[k] = prev + D[k]; prev = H[k]; } } T.unpackH(H); T.P.set(P.subarray(0, N2 * 4)); }
+      if (road) this.roads.unpack(d);
+      for (const [i, k, x, z, r, s, w, dd, f, sc, v, t] of add) this.objs.add({ i, k, x, z, r, s, w, d: dd, f, sc, v, ...(t != null ? { t } : {}) });
+      if (land || road) { this.roads.dirty = true; const r = this.roads.rebuild(); if (land) { T.rebuildAll(); for (const o of this.objs.list.values()) this.objs.place(o); this.objs.touchAll(); } else if (r) this.terrainChanged(r, true); this.roads.after(); this.traffic.graph(); }
+      this.shown = d; this.saved = true; this.dirtyT = 0; return true;
+    } catch (e) { console.warn('live', e.message); return false; } finally { this.loading = this.liveB = false; }
+  }
+  shareUI() {
+    const S = this.share; if (!this.author) return ''; if (S.token) return `<span class="me-lab">Город для всех</span><small class="me-sh"></small><div class="me-row"><button class="me-chip" data-a="m:shnow">Отправить сейчас</button><button class="me-chip" data-a="m:shoff">Отключить</button></div><div class="me-sep"></div>`;
+    return `<span class="me-lab">Показать город всем</span><small>Один раз подключи ключ GitHub — и все твои правки сами будут появляться у других игроков.<br>1. Нажми «Создать ключ» и войди в GitHub.<br>2. Repository access → Only select repositories → <b>${REPO_NAME}</b>.<br>3. Проверь: Contents — Read and write. Нажми Generate token и скопируй ключ.<br>4. Вставь его сюда. Ключ останется только на этом устройстве, никому его не показывай.</small>
+      <div class="me-row"><a class="me-chip" href="${TOKEN_URL}" target="_blank" rel="noopener">Создать ключ</a></div><input class="me-in me-tok" type="password" autocomplete="off" placeholder="github_pat_…"><button class="me-big" data-a="m:shon">Подключить</button><small class="me-sh"></small><div class="me-sep"></div>`;
+  }
+  shareSt(m) { const e = this.$('.me-sh'), S = this.share; if (e) e.textContent = m || (!S.token ? '' : S.err ? 'Пока не отправилось: ' + S.err + '. Попробую ещё раз через минуту' : S.busy || S.next ? 'Отправляю…' : S.at ? 'Все видят твой город. Отправлен в ' + new Date(S.at).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' }) : 'Подключено: правки отправляются сами'); if (S.err && !this.shWarn) { this.shWarn = true; this.toast('Правки пока не видны другим: ' + S.err); } if (!S.err) this.shWarn = false; }
   lit() { if (this.parkN || this.medN || this.sgnN) { this.toast((this.parkN ? 'Парк построен между новыми проспектами. ' : '') + (this.medN ? 'Деревьев между дорог посажено: ' + this.medN + '. ' : '') + (this.sgnN ? 'Знаков и щитов на дорогах: ' + this.sgnN : '')); this.parkN = this.medN = this.sgnN = 0; this.saveLocal(); }
     if (this.resN || this.strN) { this.toast((this.resN ? 'Курорт на восточном берегу убран. ' : '') + (this.strN ? 'На улицах новые скамейки, гидранты и другие мелочи' : '')); this.resN = this.strN = this.farmN = 0; this.saveLocal(); return; }
     if (this.farmN) { this.toast('Ферма на острове достроена: дорожки, двор, ровные поля'); this.farmN = 0; this.saveLocal(); }
@@ -831,6 +869,7 @@ export class MapEditor {
       <button class="me-big" data-a="m:copy">Скопировать код макета</button>
       <small>${hasDb ? 'Или пришли файл (или код) в чат.' : 'Пришли этот файл (или код) в чат Claude — по нему я построю открытый мир.'}</small>
       <div class="me-sep"></div>
+      ${this.shareUI()}
       <div class="me-row"><button class="me-chip" data-a="m:open">Открыть файл</button><button class="me-chip" data-a="m:paste">Вставить код</button></div>
       <textarea class="me-in me-code" placeholder="Вставь сюда код макета (SM1:…)" hidden></textarea>
       <div class="me-sep"></div>
@@ -842,7 +881,7 @@ export class MapEditor {
       <small class="me-msg"></small>
       <input type="file" accept=".json,application/json,text/plain" hidden>
     </div>`;
-    M.hidden = false; this.versions();
+    M.hidden = false; this.versions(); this.shareSt();
     const inp = M.querySelector('.me-in'); inp.onchange = () => { this.name = inp.value.trim() || 'Мой город'; this.changed(); };
     M.querySelector('input[type=file]').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const q = await f.text(); await this.saveLocal(true); await this.fromCode(q); this.litN = 0; await this.saveLocal(); this.msg('Макет открыт'); M.hidden = true; } catch (err) { this.msg('Не получилось открыть: ' + err.message); } };
     const ta = M.querySelector('.me-code'); ta.oninput = async () => { const s = ta.value.trim(); if (s.length < 20) return; try { await this.saveLocal(true); await this.fromCode(s); this.litN = 0; await this.saveLocal(); this.msg('Макет открыт'); M.hidden = true; } catch (err) { this.msg('Код не подходит: ' + err.message); } };
@@ -850,14 +889,18 @@ export class MapEditor {
   // список копий: можно вернуть любую
   async versions() {
     const L = await this.vault.list(), e = this.$('.me-vers'); if (!e) return; const dt = t => new Date(t).toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-    e.innerHTML = L.map(v => `<button class="me-ver" data-a="m:ver-${v.k}"><b>${esc(v.name)}</b><span>${dt(v.t)} · дорог ${v.r}, предметов ${v.n}</span></button>`).join('') + '<button class="me-ver" data-a="m:ver-game"><b>Мой город</b><span>копия внутри игры, от 22 декабря</span></button>';
+    e.innerHTML = L.map(v => `<button class="me-ver" data-a="m:ver-${v.k}"><b>${esc(v.name)}</b><span>${dt(v.t)} · дорог ${v.r}, предметов ${v.n}</span></button>`).join('') + (this.author ? '<button class="me-ver" data-a="m:ver-game"><b>Мой город</b><span>копия внутри игры, от 22 декабря</span></button>' : '');
   }
   msg(m) { const e = this.$('.me-msg'); if (e) e.textContent = m; this.toast(m); }
   async modalAct(v) {
     const M = this.$('.me-modal');
     if (v === 'close') { M.hidden = true; return; }
+    if (v === 'shon') { const q = M.querySelector('.me-tok').value.trim(); if (!q) { this.shareSt('Сначала вставь ключ'); return; } this.shareSt('Проверяю ключ…'); try { await this.share.connect(q); } catch (e) { this.shareSt('Не получилось: ' + e.message); return; } this.share.next = JSON.stringify(await this.serialize()); this.fileUI(); await this.share.flush(); if (!this.share.err) this.toast('Готово: твой город видят все'); return; }
+    if (v === 'shnow') { this.share.next = JSON.stringify(await this.serialize()); this.shareSt('Отправляю…'); await this.share.flush(); return; }
+    if (v === 'shoff') { this.share.forget(); this.fileUI(); return; }
     if (v === 'open') { M.querySelector('input[type=file]').click(); return; }
     if (v === 'paste') { const ta = M.querySelector('.me-code'); ta.hidden = false; ta.focus(); return; }
+    if (v === 'ver-game' && !this.author) return;
     if (v.startsWith('ver-')) { const b = M.querySelector(`[data-a="m:${v}"]`); if (this.armed !== v) { this.armed = v; const s = b.querySelector('span'), old = s.textContent; s.textContent = 'Нажми ещё раз — открою эту версию'; clearTimeout(this.armT); this.armT = setTimeout(() => { this.armed = null; s.textContent = old; }, 4000); return; }
       this.armed = null; try { const s = v === 'ver-game' ? await bundled() : await this.vault.get(+v.slice(4)); if (!s) throw new Error('копия не нашлась'); await this.saveLocal(true); await this.apply(JSON.parse(s)); this.litN = 0; await this.saveLocal(); M.hidden = true; this.toast('Версия открыта'); } catch (e) { this.msg('Не получилось: ' + e.message); } return; }
     if (v.startsWith('new-')) { const b = M.querySelector(`[data-a="m:${v}"]`);

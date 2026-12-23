@@ -23,6 +23,7 @@ import { DEM } from './dem.js';
 import { PHOTO } from './textures.js';
 import { makeTuner, prepTune, applyLook, stageBay, RIMS, CALS, FINISH } from './tuning.js';
 import { MapEditor } from './me/editor.js';
+import { isAuthor } from './me/vault.js';
 import { City } from './me/city.js';
 import { moonlight } from './w/clock.js';
 
@@ -709,14 +710,14 @@ function setRoadVis(v) { for (const g of road.chunks.values()) g.visible = v; tr
 function leaveWorld() { pickPropsClear(); dragClear(); closeWorldMap(); zone = null; setC('zn', 'on', false); $('score').parentElement.hidden = false; $('hud').classList.remove('track'); $('lap-hud').hidden = true; lap = null; if (!WM) return; if (WM.isCity) WM.leave(); $('btn-edit').hidden = true; WM = null; world.show(false); track?.show(false); setRoadVis(true); lastBiome = ''; }
 // конструктор карты: своя сцена (пустой макет), меню прячется; открытый мир пока не открывается из меню
 let med = null, medNow = false;
-function getMed() { return med || (med = new MapEditor({ renderer, road, traffic, root: $('med'), onExit: closeMapEditor, onDrive: () => startCity(), toast: note })); }
+function getMed(slot) { return med || (med = new MapEditor({ slot, renderer, road, traffic, root: $('med'), onExit: closeMapEditor, onDrive: () => startCity(), toast: note })); }
 // поездка по городу из конструктора: светофоры, поток машин, свой старт
 let city = null, cityBusy = false;
 // правка города прямо во время поездки: конструктор открывается над машиной, «Ехать дальше» возвращает на то же место — всё новое уже стоит
 let resume = null;
 const goText = () => { const b = $('med').querySelector('[data-a="drive"]'); if (b) b.textContent = resume ? 'Ехать дальше' : 'Поездить'; };
 function editHere() {
-  if (!playing || !WM?.isCity || cityBusy || P.crashed) return;
+  if (!playing || !WM?.isCity || cityBusy || P.crashed) return; if (med?.locked) { note('Этот город строит автор игры. Свой можно построить в меню'); return; }
   const x = -P.u, z = P.s, sn = Math.sin(P.psi), cs = Math.cos(P.psi); resume = { x, z, y: P._y, tx: sn, tz: cs, run, at: runAt, t: performance.now() };
   leaveWorld(); playing = false; paused = false; for (const k of ['pause', 'over', 'hud', 'touch']) $(k).hidden = true;
   const m = getMed(); Object.assign(m.cam, { x: x + sn * 12, z: z + cs * 12, y: resume.y, dist: 95, yaw: P.psi + Math.PI, pitch: 0.72, p3: 0.72, top: false, k: 0 }); m.anim = null; Object.assign(m.vel, { x: 0, z: 0, yaw: 0 }); m.viewBtn();
@@ -726,11 +727,11 @@ function editHere() {
 function slimShadow() { car.traverse(o => { if (o.isMesh && o.castShadow && /interior|light|badge|engine|seat|steer|dash|cabin|grill|caliper|brake|disc/i.test(o.name + ' ' + (o.material?.name || ''))) o.castShadow = false; }); }
 // на то же место; если там теперь вода или дом — на ближайшую дорогу
 function backTo(r) { const m = med, h = city.surf(r.x, r.z, r.y, {}), bad = !h.tu && (h.y < 0.2 || !h.road && m.blocked(r.x, r.z, 1.2)); city.put(P, bad ? city.nearestSample(r.x, r.z) : { ...r, y: h.y }); }
-async function startCity() {
+async function startCity(slot) {
   if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; }
   cityBusy = true; tuneSnap(); audio.init(); dragClear(); const fromEd = !!med?.on; $('fade').classList.add('on'); note(med ? 'Готовлю поездку…' : 'Строю твой город…');
   try {
-    await new Promise(r => setTimeout(r, 90)); const m = getMed(); await m.ready; if (fromEd) { m.close(); scene.add(sky); } if (WM) leaveWorld();
+    await new Promise(r => setTimeout(r, 90)); const m = getMed(slot); if (slot) m.use(slot); await m.ready; if (!m.slot) throw new Error('нет интернета'); if (fromEd) { m.close(); scene.add(sky); } if (WM) leaveWorld();
     if (!m.traffic.lanes.length || m.graphDirty) { if (m.roads.dirty) m.update(0, t); m.graphDirty = false; m.traffic.graph(); }
     if (!m.traffic.lanes.length) { resume = null; goText(); garage.scene.add(car); $('menu').hidden = false; $('fade').classList.remove('on'); note('В городе пока нет дорог — нарисуй хотя бы одну'); return; }
     for (let i = 0; i < 24 && m.kitsLeft(); i++) await new Promise(r => setTimeout(r, 250));   // докачиваются модели предметов
@@ -740,7 +741,7 @@ async function startCity() {
     skids.reset(); smoke.reset(); resetOrbit(); placePlayer.g = placePlayer.r = undefined;
     run = { s0: P.s, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0, odo: 0 };
     runAt = performance.now(); if (resume) { run = resume.run; run.s0 += P.s - resume.z; runAt = resume.at + performance.now() - resume.t; }
-    const back = !!resume; resume = null; goText(); $('btn-edit').hidden = false;
+    const back = !!resume; resume = null; goText(); $('btn-edit').hidden = m.locked;
     playing = true; paused = false; if (!back) lastBiome = ''; scene.add(car);
     $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
     slimShadow(); camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); setTimeout(() => $('fade').classList.remove('on'), 250);
@@ -748,7 +749,7 @@ async function startCity() {
 }
 function openMapEditor() {
   if (!garage || !worldReady || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; }
-  getMed();
+  getMed('own').use(med.slot && resume ? med.slot : 'own');   // автору use() всегда открывает город
   $('menu').hidden = true; audio.update(null, false);
   med.scene.add(sky); if (envRT) med.scene.environment = envRT.texture;
   med.open();
@@ -823,7 +824,9 @@ function updSnd() { const b = $('btn-snd'); if (!b) return; const off = audio.mu
 $('btn-snd').onclick = e => { e.stopPropagation(); audio.init(); const c = audio.ctx; if (c && c.state !== 'running') { audio.unlock(); if (audio.muted) audio.setMute(false); } else audio.setMute(!audio.muted); setTimeout(updSnd, 300); updSnd(); };
 setInterval(updSnd, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && audio.ctx) audio.unlock(); });
-$('btn-run').onclick = openPicker; $('btn-world').onclick = () => openMapEditor(); $('btn-city').onclick = () => startCity(); $('btn-again').onclick = () => drag ? startDrag() : startRun(); $('btn-restart').onclick = () => drag ? startDrag() : WM && WM === track ? startTrack(track.def, lap?.mode === 'race' ? 'hot' : lap?.mode, { test: lap?.test }) : WM?.isCity ? startCity() : WM ? startWorld() : startRun();
+$('btn-run').onclick = openPicker; $('btn-world').onclick = () => openMapEditor(); $('btn-city').onclick = () => startCity('city');
+isAuthor().then(a => { if (location.hash.includes('author=')) { history.replaceState(null, '', location.pathname + location.search); note(a ? 'Готово: на этом устройстве город можно менять' : 'Код не подошёл'); } if (!a) { $('btn-city').textContent = 'Город'; $('btn-world').textContent = 'Построить свой город'; } });
+ $('btn-again').onclick = () => drag ? startDrag() : startRun(); $('btn-restart').onclick = () => drag ? startDrag() : WM && WM === track ? startTrack(track.def, lap?.mode === 'race' ? 'hot' : lap?.mode, { test: lap?.test }) : WM?.isCity ? startCity() : WM ? startWorld() : startRun();
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
 $('btn-gfx').onclick = () => { save.gfx = { high: 'ultra', ultra: '4k' }[save.gfx] || 'high'; persist(); applyGfx(); };
 
