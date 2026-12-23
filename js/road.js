@@ -797,6 +797,9 @@ export class Road {
       const lm = leaf.material; lm.roughness = 0.78; lm.envMapIntensity = 0.45; lm.side = THREE.DoubleSide; sway(lm);
       bark.material.envMapIntensity = 0.4;
       const im = imp.material; im.envMapIntensity = 0.35; im.roughness = 0.9;
+      // у картинки свои лицо и изнанка с одинаковыми нормалями: с DoubleSide изнанка светилась «снизу» и дальние деревья с половины сторон были чёрными
+      { const g = imp.geometry, n = g.attributes.position.count, I = g.index ? [...g.index.array] : Array.from({ length: n }, (_, i) => i), J = I.slice(); for (let i = 0; i < I.length; i += 3) J.push(I[i] + n, I[i + 2] + n, I[i + 1] + n);
+        for (const [k, a] of Object.entries(g.attributes)) { const q = new Float32Array(a.array.length * 2); q.set(a.array); q.set(a.array, a.array.length); g.setAttribute(k, new THREE.BufferAttribute(q, a.itemSize)); } g.setIndex(J); im.side = THREE.FrontSide; }
       // заснеженный вариант: светлая хвоя
       const ls = lm.clone(); sway(ls, true);
       const is = im.clone(); is.color = new THREE.Color(0xdde4ec);

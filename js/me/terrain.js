@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { fogHook } from '../sky.js';
 import { TEX, PHOTO, normalFrom } from '../textures.js';
 import { BIOMES } from '../biomes.js';
-import { MEADOW, meadowUni } from '../grass.js';
+import { MEADOW, DRY, meadowUni } from '../grass.js';
 import { fbm, ridged } from '../w/map.js';
 import { MAPW, HM, RES, NV, N2, clamp, lerp, sst } from './common.js';
 
@@ -51,7 +51,11 @@ export class EdTerrain {
       bob.call(m, sh, r); Object.assign(sh.uniforms, U, meadowUni());
       // слой травы — луг, снятый сверху; оттенок травы, который ниже даёт общий шейдер, здесь снимается заранее
       const TT = BIOMES.sol.tintL.map(v => (1 / (v + (1 - v) * 0.12)).toFixed(4)).join(', '), rep = (a, b) => { if (!sh.fragmentShader.includes(a)) console.warn('земля: нет строки', a); sh.fragmentShader = sh.fragmentShader.replace(a, b); };
-      rep('void main() {', MEADOW + 'void main() {'); rep('float wL = vExt.y * (1.0 - wC) * (1.0 - wR), wS', 'const float wL = 0.0; float wS'); rep('if (wB < 0.996) gc = anti(map, uS.x);', `if (wB < 0.996) gc = gMead(vWP.xz, pX.xz, pY.xz) * vec3(${TT});`); rep('if (wB < 0.996) av = textureLod(map, G * uS.x, 9.0).rgb;', `if (wB < 0.996) av = vec3(0.076, 0.108, 0.023) * gTone(vWP.xz) * vec3(${TT});`); rep('if (wB < 0.996) mapN = tx(normalMap, uS.x);', 'if (wB < 0.996) mapN = textureGrad(gMn, vWP.xz / 2.2, pX.xz / 2.2, pY.xz / 2.2).rgb;');
+      rep('void main() {', MEADOW + DRY + 'void main() {'); rep('float wL = vExt.y * (1.0 - wC) * (1.0 - wR), wS', 'const float wL = 0.0; float wS'); rep('if (wB < 0.996) gc = anti(map, uS.x);', `if (wB < 0.996) gc = gMead(vWP.xz, pX.xz, pY.xz) * vec3(${TT});`); rep('if (wB < 0.996) av = textureLod(map, G * uS.x, 9.0).rgb;', `if (wB < 0.996) av = vec3(0.076, 0.108, 0.023) * gTone(vWP.xz) * vec3(${TT});`); rep('if (wB < 0.996) mapN = tx(normalMap, uS.x);', 'mapN = textureGrad(gMn, vWP.xz / 2.2, pX.xz / 2.2, pY.xz / 2.2).rgb;');
+      // «сухая трава» — тот же луг, выгоревший до соломы, с проплешинами земли; край рваный, а не ровный переход
+      rep('if (wB > 0.004) mapN = mix(mapN, tx(nB, uS.y), wB);', ''); rep('float eR = 1.0 - wR', `if (wB > 0.004) wB = smoothstep(0.12, 0.82, wB + (texture2D(macro, vWP.xz * 0.043 + 0.7).r - 0.5) * 0.9 * (1.0 - abs(wB * 2.0 - 1.0)));\n          float eR = 1.0 - wR`);
+      rep('if (wB > 0.004) gc = mix(gc, anti(tB, uS.y), wB);', `if (wB > 0.004) { vec3 dm = gMead(vWP.xz * 1.07 + 3.7, pX.xz, pY.xz), ds = gDry(dm, vWP.xz); float dp = smoothstep(0.56, 0.74, textureLod(macro, vWP.xz * 0.061 + 0.13, 0.0).r); if (dp > 0.01) ds = mix(ds, vec3(dot(anti(tB, uS.y), vec3(0.4, 0.45, 0.15))) * vec3(1.02, 0.8, 0.55), dp * 0.5); gc = mix(gc, ds * vec3(${TT}), wB); }`);
+      rep('if (wB > 0.004) av = mix(av, textureLod(tB, G * uS.y, 9.0).rgb, wB);', `if (wB > 0.004) av = mix(av, gDry(vec3(0.076, 0.108, 0.023) * gTone(vWP.xz), vWP.xz) * vec3(${TT}), wB);`);
       sh.fragmentShader = 'uniform float uGrid; uniform vec3 uGridC; uniform vec4 uBrush; uniform vec3 uBrushC;\n' + sh.fragmentShader.replace('#include <fog_fragment>', `{
         vec2 q = vWP.xz / 8.0, fq = max(fwidth(q), vec2(1e-4)), a = abs(fract(q - 0.5) - 0.5) / fq; float l1 = 1.0 - min(min(a.x, a.y), 1.0);
         vec2 q2 = vWP.xz / 64.0, f2 = max(fwidth(q2), vec2(1e-5)), b = abs(fract(q2 - 0.5) - 0.5) / (f2 * 1.6); float l2 = 1.0 - min(min(b.x, b.y), 1.0);

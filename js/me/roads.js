@@ -116,7 +116,7 @@ export function asphaltTex(an) {
   for (let i = 0; i < S * S; i++) { const r = rnd(); let v = 50 + (rnd() - 0.5) * 16; if (r < 0.06) v += 8 + rnd() * 22; else if (r < 0.1) v -= 9 + rnd() * 8; d[i * 4] = v; d[i * 4 + 1] = v + 1; d[i * 4 + 2] = v + 3; d[i * 4 + 3] = 255; }
   g.putImageData(im, 0, 0);
   for (let k = 0; k < 40; k++) { const x = rnd() * S, y = rnd() * S, r = 30 + rnd() * 110, gr = g.createRadialGradient(x, y, 0, x, y, r), a = rnd() < 0.5 ? 'rgba(10,10,12,' : 'rgba(92,90,86,';
-    gr.addColorStop(0, a + (0.05 + rnd() * 0.07) + ')'); gr.addColorStop(1, a + '0)'); g.fillStyle = gr; for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) g.fillRect(x - r + ox, y - r + oy, r * 2, r * 2); }
+    gr.addColorStop(0, a + (0.05 + rnd() * 0.07) + ')'); gr.addColorStop(1, a + '0)'); g.fillStyle = gr; for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { g.save(); g.translate(ox, oy); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); } }   // пятно, вышедшее за край, продолжается с другой стороны — стыков плитки не видно
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = an;
   return t;
 }
@@ -139,6 +139,15 @@ function paintMat() {
         { float a = texture2D(macroMap, vWxz * 0.11).r, b = texture2D(macroMap, vWxz * 0.73 + 0.4).r, w = smoothstep(0.52, 0.86, a * 0.55 + b * 0.6); diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.86, 1.0, b), vec3(0.05, 0.052, 0.056), w * 0.42); }`);
   };
   m.customProgramCacheKey = () => 'med-paint'; return m;
+}
+// щебень обочин: с пылью у асфальта и пятнами по длине, чтобы рисунок не повторялся
+function gravelMat(map, normalMap) {
+  const m = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 0.95, vertexColors: false });
+  m.onBeforeCompile = sh => { fogHook(sh); sh.uniforms.macroMap = { value: TEX.macro };
+    sh.vertexShader = 'varying vec2 vWxz;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWxz = (modelMatrix * vec4(position, 1.0)).xz;');
+    sh.fragmentShader = 'uniform sampler2D macroMap; varying vec2 vWxz;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        { float a = texture2D(macroMap, vWxz * 0.031).r, b = texture2D(macroMap, vWxz * 0.23 + 0.3).r; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.18, 0.145), smoothstep(0.5, 0.85, a * 0.6 + b * 0.5) * 0.55) * mix(0.82, 1.12, a); }`); };
+  m.customProgramCacheKey = () => 'med-gravel'; return m;
 }
 function roadMat(map, key) {
   const m = new THREE.MeshStandardMaterial({ map, roughness: 0.9, normalMap: TEX.noiseN, normalScale: new THREE.Vector2(0.3, 0.3) });
@@ -179,7 +188,7 @@ export class EdRoads {
       dirt: new THREE.MeshStandardMaterial({ map: ph('dryground'), normalMap: pn('dryground'), color: 0xd8c4a4, roughness: 0.97 }),
       mark: paintMat(),
       grass: lawnMat(),
-      gravel: new THREE.MeshStandardMaterial({ map: ph('rocks') || ph('dryground'), normalMap: pn('rocks') || pn('dryground'), color: 0xc9c0b0, roughness: 0.96 }),
+      gravel: gravelMat(ph('gravel') || ph('rocks'), pn('gravel') || pn('rocks')),
       conc: new THREE.MeshStandardMaterial({ map: ph('concrete'), normalMap: pn('concrete'), color: 0xe8e4dc, roughness: 0.9 }),
       pole: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.6 }),
       steel: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 }),
@@ -465,7 +474,7 @@ export class EdRoads {
     // тротуары: бордюр (лицом к дороге), плитка; или обочины
     for (const sd of [-1, 1]) {
       if (R.sw > 0) { rib(G.trim, p, sd * hw, 0, sd * hw, top, { vy: true, c: CURB, f: -sd }); rib(G.trim, p, sd * hw, top, sd * (hw + 0.25), top, { c: CURB, f: 'u' }); rib(G.pave, p, sd * (hw + 0.25), top, sd * ho, top, { f: 'u' }); }
-      else if (R.sh > 0) rib(G.gravel, p, sd * hw, -0.03, sd * ho, -0.03, { us: 3, f: 'u' });
+      else if (R.sh > 0) rib(G.gravel, p, sd * hw, -0.03, sd * ho, -0.03, { us: 1.3, f: 'u' });
     }
     // разделитель: газон на бордюре (проспект), бетонный отбойник (автострада)
     if (R.city && md > 0) { { for (let a = 0; a + 1 < p.length;) { const cv = p[a].tu > 0; let b = a + 1; while (b + 1 < p.length && (p[b].tu > 0) === cv) b++; if (this.ed.tc && !cv) this.ed.tc.med.push([p.slice(a, b + 1), md]); else { if (!cv) this.medL.push([p.slice(a, b + 1), md]); rib(cv ? G.pave : G.grass, p.slice(a, b + 1), -md, 0.15, md, 0.15, { world: true, us: 3, f: 'u' }); } a = b; } }   // в туннеле посередине плитка, а не газон

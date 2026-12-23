@@ -7,7 +7,7 @@ import { TEX, PHOTO } from './textures.js';
 import { WIND } from './road.js';
 import { seen, turned } from './me/lod.js';
 
-const AVG = { lawn_d: '#4a5b29', meadow_d: '#4e5c29', lawn_n: '#8080ff', meadow_n: '#8080ff', tuft_d: '#000' }; let load = null;
+const AVG = { lawn_d: '#4a5b29', meadow_d: '#4e5c29', lawn_n: '#8080ff', meadow_n: '#8080ff', tuft_d: '#000', gravel_d: '#7f7b72', gravel_n: '#8080ff' }; let load = null;
 export const loadGrass = (aniso = 8) => load ||= Promise.all(Object.keys(AVG).map(async id => {
   const b64 = window.__TEX?.[id], c = document.createElement('canvas'); c.width = c.height = 4; const g = c.getContext('2d'); g.fillStyle = AVG[id]; g.fillRect(0, 0, 4, 4);
   const t = PHOTO[id] = new THREE.Texture(c); t.wrapS = t.wrapT = id === 'tuft_d' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = Math.min(id === 'tuft_d' ? 4 : 8, aniso); t.colorSpace = id.endsWith('_d') ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true;
@@ -23,6 +23,8 @@ const TILE = `vec3 gTile(sampler2D t, vec2 p, vec2 dx, vec2 dy, float W) { mat2 
 `, LAWN = TONE + TILE + 'uniform sampler2D gLd, gLn; vec3 gLawn(vec2 p) { return gTile(gLd, p, dFdx(p), dFdy(p), 1.24) * gTone(p); }\n';
 // луг для общего шейдера рельефа: крупные пятна там уже есть (macro) — вторая такая же текстура не занимается (на iPad их не больше 16 на материал)
 export const MEADOW = (TONE + TILE).replace('uniform sampler2D gMac;', '').replaceAll('gMac', 'macro') + 'uniform sampler2D gMd, gMn; vec3 gMead(vec2 p, vec2 dx, vec2 dy) { return gTile(gMd, p, dx, dy, 2.2) * gTone(p); }\n';
+// сухая трава: зелень выгорает до соломы, кое-где остаётся живой
+export const DRY = 'vec3 gDry(vec3 c, vec2 p) { float l = dot(c, vec3(0.32, 0.58, 0.1)); return mix(l * vec3(2.5, 1.98, 1.0), c * vec3(1.5, 1.15, 0.95), smoothstep(0.42, 0.7, 0.5 * (sin(p.x * 0.31 + sin(p.y * 0.23) * 1.7) * sin(p.y * 0.27 + 1.3) + 1.0)) * 0.35); }\n';
 export const meadowUni = () => ({ gMd: { value: PHOTO.meadow_d }, gMn: { value: PHOTO.meadow_n } });
 
 // газон: дворы, парк, разделительные полосы
@@ -56,7 +58,7 @@ export class Tufts {
   mat() {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.94, side: THREE.DoubleSide, alphaToCoverage: true }), o = this.o;
     m.onBeforeCompile = sh => { fogHook(sh); Object.assign(sh.uniforms, this.U);
-      sh.vertexShader = `uniform float uWind; uniform vec3 uEye; uniform vec4 uBox, uCar; attribute vec4 aI; varying vec4 vA; varying vec3 vT, vWp; varying vec2 vGu;\n${o.tone || TONE + 'vec3 gBase(vec2 p) { return gTone(p) * vec3(0.074, 0.108, 0.023); }\n'}
+      sh.vertexShader = `uniform float uWind; uniform vec3 uEye; uniform vec4 uBox, uCar; attribute vec4 aI; varying vec4 vA; varying vec3 vT, vWp; varying vec2 vGu;\n${o.tone || TONE + 'vec3 gBase(vec2 p) { return gTone(p) * vec3(0.074, 0.108, 0.023); }\n' + (o.dry ? DRY : '')}
         float gh(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }\n` + sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
           vec3 gO = vec3(uBox.x + aI.x * uBox.z, uBox.w + aI.y * ${YS}, uBox.y + aI.z * uBox.z); float gK = mod(aI.w, 8.0), gHt = mod(floor(aI.w / 8.0), 64.0) / 63.0, gR = floor(aI.w / 512.0) / 127.0, h1 = gh(aI.xz * 0.37), h2 = fract(h1 * 57.31), h3 = fract(h1 * 131.7), h4 = fract(h1 * 293.1), dE = distance(gO, uEye), ti = floor(position.z * 0.5), cr = position.z - ti * 2.0; bool gL = gK < 3.5;
           if (ti > 0.5) { float a = h1 * 6.2832 + ti * 2.2; gO.xz += vec2(cos(a), sin(a)) * (gL ? 0.1 : 0.15) * (0.75 + 0.5 * h2); h3 = fract(h3 + ti * 0.37); h4 = fract(h4 + ti * 0.61); h1 = fract(h1 + ti * 0.29); h2 = fract(h2 + ti * 0.43); gK = (gL ? 0.0 : 4.0) + step(0.5, h4); }   // соседи пучка — простая трава
@@ -67,7 +69,7 @@ export class Tufts {
           { vec2 d = gO.xz - uCar.xy; float u = abs(d.x * uCar.w - d.y * uCar.z), v = abs(d.x * uCar.z + d.y * uCar.w); gS *= 1.0 - 0.85 * (1.0 - smoothstep(0.85, 1.2, u)) * (1.0 - smoothstep(2.2, 2.7, v)); }   // под машиной трава примята
           float ga = h1 * 6.2832 + cr * 1.5708, gs = gS * (0.3 + gHt) * (0.8 + 0.4 * h3); if (cr > 0.5 && dE > 15.0) gs = 0.0; vec2 cw = gL ? vec2(0.085, 0.17) : vec2(0.22, 0.44); float y = position.y * cw.y * gs, wx = position.x * cw.x * gs * (1.0 + min(dE, 48.0) / 26.0);
           float sw = (sin(uWind * 1.9 + gO.x * 0.35 + gO.z * 0.22) + 0.5 * sin(uWind * 4.1 + gO.x * 1.7 + gO.z)) * 0.13; vec3 transformed = gO + vec3(cos(ga) * wx + ((h3 - 0.5) * 0.7 + sw) * y, y - 0.008, sin(ga) * wx + ((h4 - 0.5) * 0.7 + sw * 0.5) * y);
-          vA = vec4(position.y, h2, gL ? 1.0 : 0.0, dE); vT = gBase(gO.xz); vWp = transformed;`);
+          vA = vec4(position.y, h2, gL ? 1.0 : 0.0, dE); vT = gBase(gO.xz);${o.dry ? ' if (mod(floor(aI.w / 8.0), 2.0) > 0.5) vT = gDry(vT, gO.xz);' : ''} vWp = transformed;`);
       sh.fragmentShader = `uniform sampler2D gTf; varying vec4 vA; varying vec3 vT, vWp; varying vec2 vGu;\n${o.head || ''}\n` + sh.fragmentShader.replace('#include <map_fragment>', `
           float al = texture2D(gTf, vGu - vec2(0.0, 0.5)).g; { vec2 dx = dFdx(vGu) * 1024.0, dy = dFdy(vGu) * 1024.0; al *= 1.0 + 0.3 * max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)) + 1e-9)); al = clamp((al - 0.4) / max(fwidth(al), 0.02) + 0.5, 0.0, 1.0); } if (al < 0.04) discard;
           vec3 tx = texture2D(gTf, vGu).rgb; float fl = smoothstep(0.3, 0.45, max(tx.r, tx.g)); vec3 gc = vT * min(tx / vec3(0.094, 0.143, 0.03), vec3(2.6)) * mix(0.8, 1.16, smoothstep(0.0, 0.7, vA.x)) * mix(vec3(0.95, 0.99, 0.95), vec3(1.1, 1.04, 0.96), vA.y);
@@ -79,7 +81,7 @@ export class Tufts {
           { float b = max(0.0, dot(-normalize(vViewPosition), directionalLights[0].direction)); reflectedLight.directDiffuse *= 1.0 + 1.2 * b * b * b * vA.x; }   // против солнца травинки просвечивают
           #endif
           ${o.end || ''}`); };
-    m.customProgramCacheKey = () => 'grass-tufts' + (o.key || ''); return m;
+    m.customProgramCacheKey = () => 'grass-tufts' + (o.key || '') + (o.dry ? 'd' : ''); return m;
   }
   clear() { this.M.clear(); this.x = 1e9; }
   // пучки клетки: места по равномерной последовательности — любая первая часть списка покрывает клетку ровно

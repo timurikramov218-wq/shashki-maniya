@@ -23,7 +23,7 @@ function mask(k) {
 export class CityGrass {
   constructor(city) { this.city = city; this.ed = city.ed; this.o = {}; }
   enter() {
-    const e = this.ed; this.T ||= new Tufts({ x0: -HM, z0: -HM, size: MAPW, open: (x, z) => this.open(x, z), get Y() { return Y; } }); this.city.scene.add(this.T.group); this.T.clear();
+    const e = this.ed; this.T ||= new Tufts({ x0: -HM, z0: -HM, size: MAPW, dry: true, open: (x, z) => this.open(x, z), get Y() { return Y; } }); this.city.scene.add(this.T.group); this.T.clear();
     // пятна домов, площадок и полей; дворы и парк — отдельно
     const F = this.F = new Map(), L = this.L = new Map(), put = (M, v, x, z, r) => { for (let j = H8(z - r); j <= H8(z + r); j++) for (let i = H8(x - r); i <= H8(x + r); i++) { const k = j * 256 + i; let q = M.get(k); if (!q) M.set(k, q = []); q.push(v); } };
     for (const o of e.objs.list.values()) { const P = PROP[o.k], B = BLD[o.k]; if (e.objs.hid?.has(o.i) || !(B ? o.k !== 'lamp' : P && (P.bld || P.pad || P.field || P.lot || P.park))) continue; const c = Math.cos(o.r), s = Math.sin(o.r);
@@ -38,13 +38,14 @@ export class CityGrass {
     let bd = 1e9, hi = -1e9, gr = 0; for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) { const k = clamp(j0 + j, 0, NV - 1) * NV + clamp(i0 + i, 0, NV - 1); bd = Math.min(bd, T.Bd[k]); if (i >= 0 && j >= 0 && i < 2 && j < 2) { hi = Math.max(hi, T.D[k]); gr = Math.max(gr, 255 - Math.max(T.P[k * 4], T.P[k * 4 + 3])); } }
     if (!L && !M && (hi < 1.2 || gr < 60 || bd < -5)) return null; const q = roads.nearestEdge(cx, cz, 34), town = q && RT[q.e.t].city, o = this.o, near = bd < 6, W = (x, z, c) => { const fx = clamp((x + HM) / RES, 0, NV - 1.001), fz = clamp((z + HM) / RES, 0, NV - 1.001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = (j * NV + i) * 4 + c, A = T.P; return ((A[k] * (1 - u) + A[k + 4] * u) * (1 - v) + (A[k + NV * 4] * (1 - u) + A[k + NV * 4 + 4] * u) * v) / 255; };
     return (x, z, r) => {
-      if (L) for (const e of L) { const dx = x - e.x, dz = z - e.z, a = dx * e.c - dz * e.s, b = dx * e.s + dz * e.c; if (Math.abs(a) > e.hw + 0.3 || Math.abs(b) > e.hd + 0.3 || e.L && !e.L.inside(a, b)) continue; const k = this.ed.objs.props.get(e.o), m = k && mask(k); if (!m) return -1; const h = m(a, b); if (!(h === h && m(a + 0.28, b) === m(a + 0.28, b) && m(a - 0.28, b) === m(a - 0.28, b) && m(a, b + 0.28) === m(a, b + 0.28) && m(a, b - 0.28) === m(a, b - 0.28))) return -1; Y = e.y + h; return lawn(r); }
-      if (M) for (const { a, b, md } of M) { const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1e-6, t = ((x - a.x) * dx + (z - a.z) * dz) / l2; if (t < 0 || t > 1 || Math.abs((x - a.x) * -dz + (z - a.z) * dx) > md * Math.sqrt(l2)) continue; Y = a.y + (b.y - a.y) * t + 0.15; return lawn(r); }
+      if (L) for (const e of L) { const dx = x - e.x, dz = z - e.z, a = dx * e.c - dz * e.s, b = dx * e.s + dz * e.c; if (Math.abs(a) > e.hw + 0.3 || Math.abs(b) > e.hd + 0.3 || e.L && !e.L.inside(a, b)) continue; const k = this.ed.objs.props.get(e.o), m = k && mask(k); if (!m) return -1; const h = m(a, b); if (!(h === h && m(a + 0.28, b) === m(a + 0.28, b) && m(a - 0.28, b) === m(a - 0.28, b) && m(a, b + 0.28) === m(a, b + 0.28) && m(a, b - 0.28) === m(a, b - 0.28))) return -1; Y = e.y + h; return lawn(r) & ~8; }
+      if (M) for (const { a, b, md } of M) { const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1e-6, t = ((x - a.x) * dx + (z - a.z) * dz) / l2; if (t < 0 || t > 1 || Math.abs((x - a.x) * -dz + (z - a.z) * dx) > md * Math.sqrt(l2)) continue; Y = a.y + (b.y - a.y) * t + 0.15; return lawn(r) & ~8; }
       const g = city.ground0(x, z); if (g < 0.9) return -1; let d = 1e9; if (near) { d = T.sample(T.Bd, x, z); if (d < 5 && city.road(x, z, undefined, o) && !(o.br && o.y > g + 3)) return -1; }
       if (F) for (const e of F) { const dx = x - e.x, dz = z - e.z; if (Math.abs(dx * e.c - dz * e.s) < e.hw && Math.abs(dx * e.s + dz * e.c) < e.hd) return -1; }
-      const bare = Math.max(W(x, z, 0) * 1.2, W(x, z, 1) * 0.55, W(x, z, 2) * 0.8, W(x, z, 3) * 1.6); if (r < bare) return -1; Y = g; const r2 = (r * 71.3) % 1, r3 = (r * 193.7) % 1; if (town && (q.d < 13 || r2 < clamp((24 - q.d) / 14, 0, 1))) return lawn(r2);
-      const n = noise(x * 0.055 + 3.1, z * 0.055), f = noise(x * 0.09 - 8.2, z * 0.09 + 4.4); if (r2 > 0.36 + 0.24 * n) return r3 < 0.5 ? -1 : (r3 < 0.9 ? r3 * 9 & 1 : 2) | (26 + r3 * 16 | 0) << 3;
-      return (f > 0.62 ? r3 < 0.22 ? 6 : r3 < 0.42 ? 7 : r3 < 0.7 ? 4 : 5 : r3 < 0.62 ? 4 : r3 < 0.93 ? 5 : r3 < 0.965 ? 6 : 7) | clamp(12 + n * 26 + r3 * 8 | 0, 0, 63) << 3;
+      const bare = Math.max(W(x, z, 0) * 1.2, W(x, z, 1) * 0.55, W(x, z, 2) * 0.3, W(x, z, 3) * 1.6); if (r < bare) return -1; const dr = W(x, z, 2), dry = dr > 0.02 && (r * 411.3) % 1 < dr * 1.25 ? 8 : 0, H = k => k & ~8 | dry;   // младший бит высоты — сухой пучок
+      Y = g; const r2 = (r * 71.3) % 1, r3 = (r * 193.7) % 1; if (town && (q.d < 13 || r2 < clamp((24 - q.d) / 14, 0, 1))) return H(lawn(r2));
+      const n = noise(x * 0.055 + 3.1, z * 0.055), f = noise(x * 0.09 - 8.2, z * 0.09 + 4.4); if (r2 > 0.36 + 0.24 * n) return r3 < 0.5 ? -1 : H((r3 < 0.9 ? r3 * 9 & 1 : 2) | (26 + r3 * 16 | 0) << 3);
+      return H((f > 0.62 ? r3 < 0.22 ? 6 : r3 < 0.42 ? 7 : r3 < 0.7 ? 4 : 5 : r3 < 0.62 ? 4 : r3 < 0.93 ? 5 : r3 < 0.965 ? 6 : 7) | clamp(12 + n * 26 + r3 * 8 | 0, 0, 63) << 3);
     };
   }
   refresh(p, w, P) { this.T.refresh(p, p.y - Math.max(0, this.city.ground0(p.x, p.z)), w, P && { x: -P.u, z: P.s, s: Math.sin(P.psi), c: Math.cos(P.psi) }); }

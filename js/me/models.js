@@ -313,7 +313,7 @@ class TreeLayer {
         if (n === 'oakA' || n === 'oakB') { const q = n === 'oakA' ? 'sakura' : 'sakuraB', p = i => tinted(i, n === 'oakA' ? PINK : PINK2, q); kind(q, [[[T.bark, [T.leaf[0], p(T.leaf[1])]], 150, 48]], [[T.imp[0], p(T.imp[1])], top && [top[0], p(top[1])]]); } }
       const B = !H.bush && TK.bush; if (B) kind('bush', [[[B.bark, B.leaf], 110, 140]], [B.imp, bakeTop([B.bark, B.leaf], rd)]);
       const T = !H.olive && TK.oakA; if (T) { const top = H.oakA.far[1];
-        kind('olive', [[[T.bark, [T.leaf[0], tinted(T.leaf[1], OLIVE, 'olive')]], 150, 48]], [[T.imp[0], tinted(T.imp[1], OLIVE, 'olive-imp')], top && [top[0], tinted(top[1], OLIVE, 'olive-top')]]); }
+        kind('olive', [[[T.bark, [T.leaf[0], tinted(T.leaf[1], OLIVE, 'olive')]], 150, 48]], [[T.imp[0], tinted(T.imp[1], OLIVE + ' diffuseColor.rgb *= vec3(0.85, 1.0, 1.1);', 'olive-imp')], top && [top[0], tinted(top[1], OLIVE, 'olive-top')]]); }
     }
     for (const [n, q] of [['linden', 'oakA'], ['lindenB', 'ash']]) if (!H[n] && TK?.[q]) { const T = TK[q], P = linden([T.bark, T.leaf]), I = R.bakePalm(P); kind(n, [[P, 150, 48]], [I, bakeTop(P, rd)]); }
     if (PK) { const P = PK.map(([g, m]) => { const o = g.clone(), a = o.attributes.position; for (let i = 0; i < a.count; i++) a.setY(i, a.getY(i) + 2.6 * Math.min(1, a.getY(i) / 3)); o.boundingBox = null; o.computeBoundingSphere(); return [o, m]; }); kind('palmhi', [[P, 170, 48]], [R.bakePalm(P), bakeTop(P, rd)]); }

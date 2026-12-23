@@ -97,6 +97,8 @@ export class District {
   lightMap() {
     const w = 1024, h = 1116, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), W = NX * Q, D = NZ * Q; g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'lighter';
     for (const [x, z, r, col, k] of this.lights) { const u = (x - X0) / W * w, v = (z - Z0) / D * h, R = r / W * w, q = g.createRadialGradient(u, v, 0, u, v, R); for (const [s, a] of [[0, 1], [0.25, 0.72], [0.5, 0.33], [0.75, 0.1], [1, 0]]) q.addColorStop(s, `rgba(${col},${(a * k).toFixed(3)})`); g.fillStyle = q; g.fillRect(u - R, v - R, R * 2, R * 2); }
+    // где пятна света сходятся, светлая стена не должна выгорать добела: яркие места прижимаю, слабый свет не меняется
+    { const im = g.getImageData(0, 0, w, h), a = im.data, T = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) { const v = i / 255, l = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4, q = l / (1 + 0.95 * l * l + 0.25 * l); T[i] = 255 * (q <= 0.0031308 ? q * 12.92 : 1.055 * q ** (1 / 2.4) - 0.055); } for (let i = 0; i < a.length; i += 4) { a[i] = T[a[i]]; a[i + 1] = T[a[i + 1]]; a[i + 2] = T[a[i + 2]]; } g.putImageData(im, 0, 0); }
     const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; LM.uLM.value = t; LM.uLMr.value.set(X0, Z0, 1 / W, 1 / D); this.lmT = t;
   }
 

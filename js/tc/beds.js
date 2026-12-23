@@ -90,7 +90,7 @@ export class Beds {
   tufts() {
     const D = this.D, o = { x0: -700, z0: -700, size: 1400, key: 'tc', Y: 0, uniforms: { mac: { value: this.X.TEX.macro }, gd: { value: this.X.PHOTO.grass_d }, uNt: NT, ...LM },
       tone: `uniform sampler2D mac, gd;\n${LAWN}\nvec3 gBase(vec2 p) { return lawn(p, vec3(0.067, 0.107, 0.0237)); }\n`, head: 'uniform float uNt; uniform sampler2D uLM; uniform vec4 uLMr;',
-      end: 'reflectedLight.indirectDiffuse *= 1.0 - 0.42 * uNt; reflectedLight.directDiffuse *= 1.0 - 0.3 * uNt; { vec3 l2 = texture2D(uLM, (vWp.xz - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += l2 * diffuseColor.rgb * uNt * 2.3 * ao; }',
+      end: 'reflectedLight.indirectDiffuse *= 1.0 + 1.7 * uNt; reflectedLight.directDiffuse *= 1.0 + 0.9 * uNt; { vec3 l2 = texture2D(uLM, (vWp.xz - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += l2 * diffuseColor.rgb * uNt * 2.3 * ao; }',
       open: (x0, z0) => { let g = false; for (let i = 0; i < 5 && !g; i++) for (let j = 0; j < 5; j++) if (D.cls(x0 + i, z0 + j) === 1) { g = true; break; } if (!g) return null;
         return (x, z, r) => { if (D.cls(x, z) !== 1 || D.cls(x + 0.2, z) !== 1 || D.cls(x - 0.2, z) !== 1 || D.cls(x, z + 0.2) !== 1 || D.cls(x, z - 0.2) !== 1) return -1; o.Y = D.y(x, z); return (r < 0.47 ? 0 : r < 0.93 ? 1 : r < 0.985 ? 2 : 3) | (9 + ((r * 97) % 1) * 8 | 0) << 3; }; } };
     return new this.X.Tufts(o);

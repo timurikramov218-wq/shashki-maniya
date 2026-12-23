@@ -42,7 +42,7 @@ export class Play {
   }
   // удар по лёгкому предмету: он улетает, машина почти не теряет ход
   hit(s, nx, nz, v) {
-    const o = s.o, e = this.c.ed, k = e.objs.props.get(o); s.off = true; if (!k || !e.objs.props.drop(o)) return; const g = new THREE.Group(); for (const [q, m] of k.parts) { const a = new THREE.Mesh(q, m); a.castShadow = !m.transparent; g.add(a); } const sc = PROP[o.k].sc ? o.sc || 1 : 1, h = (k.box.max.y - Math.max(0, k.box.min.y)) * sc; g.scale.setScalar(sc); g.position.set(o.x, o.y, o.z); g.rotation.y = o.r; this.c.scene.add(g);
+    const o = s.o, e = this.c.ed, k = e.objs.props.get(o); s.off = true; if (!k || !e.objs.props.drop(o)) return; const g = new THREE.Group(); const pal = PROP[o.k].pal; for (const [q, m0] of k.parts) { let m = m0; if (pal && o.v && m.name === 'paint') { m = m0.clone(); m.color.multiply(pal[o.v % pal.length]); } const a = new THREE.Mesh(q, m); a.castShadow = !m.transparent; g.add(a); } const sc = PROP[o.k].sc ? o.sc || 1 : 1, h = (k.box.max.y - Math.max(0, k.box.min.y)) * sc; g.scale.setScalar(sc); g.position.set(o.x, o.y, o.z); g.rotation.y = o.r; this.c.scene.add(g);
     const a = Math.min(26, v); this.fly.push({ g, s, o, y: o.y, r: Math.min(h * 0.35, 0.5), v: new THREE.Vector3(nx * a * 0.75, Math.min(7, 1.2 + a * 0.22), nz * a * 0.75), ax: new THREE.Vector3(nz, 0.3 * (Math.random() - 0.5), -nx).normalize(), w: Math.min(11, 2 + a * 0.45), t: 0 });
     if (o.k === 'c_hydr') this.jet(o); if (this.fly.length > 24) { const f = this.fly.shift(); this.c.scene.remove(f.g); this.back(f); }
   }

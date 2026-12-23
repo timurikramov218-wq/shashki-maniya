@@ -88,7 +88,7 @@ export class Flora {
         .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 mN = texture2D(uNr, vMapUv).xyz * 2.0 - 1.0; vec3 normal = normalize(normalize(vNormal) + (normalize(vS) * mN.x + normalize(vD) * mN.y) * (LODK == 0 ? 1.35 : 1.0)); vec3 nonPerturbedNormal = normal;')
         .replace('#include <lights_physical_pars_fragment>', LEAFLIGHT)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          float ao = vA.x; reflectedLight.indirectDiffuse *= (0.3 + 0.8 * ao) * (1.0 - 0.52 * uNt); reflectedLight.indirectSpecular *= ao * ao * 0.6; reflectedLight.directDiffuse *= (0.48 + 0.52 * ao) * (1.0 - 0.45 * uNt); reflectedLight.directSpecular *= ao * 0.7;
+          float ao = vA.x; reflectedLight.indirectDiffuse *= (0.3 + 0.8 * ao) * (1.0 + 0.35 * uNt); reflectedLight.indirectSpecular *= ao * ao * 0.6; reflectedLight.directDiffuse *= (0.48 + 0.52 * ao) * (1.0 - 0.45 * uNt); reflectedLight.directSpecular *= ao * 0.7;
           { vec3 lm = texture2D(uLM, (vWp.xz - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += lm * diffuseColor.rgb * uNt * 1.5 * exp(-max(vWp.y - 4.2, 0.0) * 0.3) * (0.3 + 0.7 * ao); }`); };
     m.customProgramCacheKey = () => 'flora-leaf' + lod; return m;
   }
@@ -118,7 +118,7 @@ export class Flora {
           ${FADEF} vec2 tl = ign(gl_FragCoord.xy + 31.0) < smoothstep(0.3, 0.7, vMx) ? vT.zw : vT.xy, q = clamp(vQ, 0.01, 0.99), fu = (tl + q) / uGrid.xy; vec2 dx = dFdx(vQ / uGrid.xy), dy = dFdy(vQ / uGrid.xy); vec4 tx = textureGrad(map, fu, dx, dy); vec2 sz = uGrid.xy * uGrid.zw; float lv = max(0.0, 0.5 * log2(max(dot(dx * sz, dx * sz), dot(dy * sz, dy * sz)))), al = tx.a * (1.0 + lv * 0.25); if (al < 0.05) discard; vec3 cl = tx.rgb / max(tx.a, 0.05); al = clamp((al - 0.4) * 2.2 + 0.5, 0.0, 1.0); if (al < 0.05) discard; diffuseColor.rgb = cl * cl * vTn; diffuseColor.a = al; vec4 nn = textureGrad(uFn, fu, dx, dy); vec3 fn = nn.xyz / max(nn.a, 0.05) * 2.0 - 1.0; float fao = nn.a > 0.05 ? 1.0 : 1.0;`)
         .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 uy = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz); vec3 normal = normalize(vR * fn.x + uy * fn.y + vF * fn.z); vec3 nonPerturbedNormal = normal;')
         .replace('#include <lights_physical_pars_fragment>', LEAFLIGHT)
-        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse *= 0.86 * (1.0 - 0.52 * uNt); reflectedLight.indirectSpecular *= 0.3; reflectedLight.directDiffuse *= 0.9 * (1.0 - 0.45 * uNt); reflectedLight.directSpecular *= 0.4;'); };
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse *= 0.86 * (1.0 + 0.35 * uNt); reflectedLight.indirectSpecular *= 0.3; reflectedLight.directDiffuse *= 0.9 * (1.0 - 0.45 * uNt); reflectedLight.directSpecular *= 0.4;'); };
     m.customProgramCacheKey = () => 'flora-far'; return m;
   }
   // вид дерева: сетки обоих уровней и тень

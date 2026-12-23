@@ -328,6 +328,62 @@ for (t, l) in lines:
             pk.add(min(eds, key=lambda e: e[1].distance(Point(m.x, m.y)))[0][0])
 print('у обочин', curb_cars, 'улиц с парковкой', len(pk))
 
+# ---------- уличная мелочь: велостоянки, самокаты, гидранты, ещё скамейки ----------
+SL = [Point(p).buffer(.45) for p in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lamps.json')))]      # уличные фонари: их ставит игра (js/me/roads.js), точки выписаны из неё
+Q = random.Random(31); TP = [(t[1] / 10, t[2] / 10) for t in trees]
+OBS = [Point(p).buffer(.45) for p in TP] + [Point(l[0], l[1]).buffer(.35) for l in lamps] + [Point(b[0], b[1]).buffer(1.15) for b in bench] + [a.buffer(1.2) for a in shel] + [Point(i[0], i[1]).buffer(.9) for i in info + bins] + SL; OT = STRtree(OBS); NEW = []
+OPEN = unary_union([pave.buffer(.05), walk.intersection(RING).difference(asph.buffer(.3)).difference(base)]).difference(unary_union([CROSS, YD, base.buffer(.5)])); prepare(OPEN)
+def rect(x, z, r, w, d):                                  # прямоугольник w × d с поворотом модели r
+    c, s = math.cos(r), math.sin(r); return Polygon([(x + c * u + s * v, z - s * u + c * v) for u, v in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2))])
+def free(q): return OPEN.contains(q) and not any(OBS[i].intersects(q) for i in OT.query(q)) and not any(n.intersects(q) for n in NEW)
+def along(x, z):                                         # поворот «лицом к ближайшей улице»
+    q, l = min(((l.distance(Point(x, z)), l) for _, l in lines), key=lambda a: a[0]); p = l.interpolate(l.project(Point(x, z))); return math.atan2(p.x - x, p.y - z)
+def fit(x, z, w, d, r=None, R=9.0):                       # ближайшее к точке свободное место
+    r = along(x, z) if r is None else r
+    for k in range(int(R / .5) + 1):
+        for a in range(max(1, k * 4)):
+            t = a / max(1, k * 4) * 6.2832; u, v = x + math.cos(t) * k * .5, z + math.sin(t) * k * .5; q = rect(u, v, r, w + .7, d + .5)
+            if free(q): NEW.append(q); return u, v, r
+    print('  нет места:', x, z)
+rack = []; bikes = 0
+for x, z, n in ((-172, -201, 6), (-196, 178, 6), (246, -163, 6), (234, 30, 5), (300, -158, 7), (291, -20, 6), (291, 92, 5), (-96, 197, 5), (-152, 258, 6), (-128, 428, 5), (-48, 358, 5), (3, 268, 6), (152, 282, 5), (-214, -24, 5), (-212, 62, 5), (-300, -12, 5), (-318, 96, 4), (-50, -40, 5), (60, 200, 5), (390, -140, 5)):
+    f = fit(x, z, n * .95 + .9, 2.1)
+    if not f: continue
+    x, z, r = f; rack.append([x, z, r, n]); c, s = math.cos(r), math.sin(r); last = -1
+    for i in range(n):
+        for k in (-1, 1):
+            if Q.random() > .6: continue
+            v = Q.choice([j for j in (0, 1, 1, 2, 3, 4, 5, 6, 7) if j != last]); last = v; u, w = (i - (n - 1) / 2) * .95 + k * .2, (Q.random() - .5) * .16 + k * .06; put('c_bike1', x + c * u + s * w, z - s * u + c * w, r + (0 if k > 0 else math.pi) + (Q.random() - .5) * .06, 1, v); bikes += 1
+sct = 0
+for x, z, n, v in ((-166, -204, 5, 0), (-190, 170, 6, 1), (238, -158, 5, 0), (236, 42, 4, 1), (290, -152, 5, 1), (-146, 263, 6, 0), (-122, 420, 4, 1), (-212, -12, 5, 0), (10, 268, 5, 1), (-88, 198, 4, 0), (-42, 356, 4, 0), (291, -8, 4, 0), (-298, 4, 4, 1), (-214, 74, 4, 0), (160, 282, 4, 1)):
+    f = fit(x, z, n * .55, 1.5)
+    if not f: continue
+    x, z, r = f; c, s = math.cos(r), math.sin(r)
+    for i in range(n):
+        if Q.random() < .12: continue
+        u = (i - (n - 1) / 2) * .55; put('c_scoot', x + c * u, z - s * u, r + .35 + (Q.random() - .5) * .16, 1, v if Q.random() < .9 else 2); sct += 1
+# гидранты: у бордюра, лицом к дороге, через 110–140 м, по очереди с двух сторон
+hyd = 0; LINES = unary_union([l for _, l in lines])
+for (t, l) in lines:
+    a, sd = 24 + Q.random() * 30, 1
+    while a < l.length - 18:
+        for da in (0, 4, -4, 8, -8, 12):
+            m = l.interpolate(a + da); p, q = l.interpolate(a + da - .5), l.interpolate(a + da + .5); e = math.hypot(q.x - p.x, q.y - p.y) or 1; dx, dz = (q.x - p.x) / e * sd, (q.y - p.y) / e * sd; o = CW[t] + .72; x, z = m.x - dz * o, m.y + dx * o; pt = Point(x, z)
+            if any(math.hypot(m.x - u, m.y - v) < CW[t] + 11 for u, v in JP) or contains_xy(CROSS, x, z) or contains_xy(YD, x, z) or asph.contains(pt) or any(OBS[i].distance(pt) < .5 for i in OT.query(pt.buffer(.5))) or any(n.distance(pt) < .6 for n in NEW): continue
+            put('c_hydr', x, z, math.atan2(dz, -dx)); NEW.append(pt.buffer(.4)); hyd += 1; break
+        a += 88 + Q.random() * 24; sd = -sd
+# скамейки: у фонарей площадей, аллей «Бульвара» и дорожек парка, где рядом ещё нет ни одной
+BG = Grid(16); [BG.add(b[0], b[1]) for b in bench]; n0 = len(bench)
+for i, (x, z, r) in enumerate(lamps):
+    gap = 33 if Park.contains(Point(x, z)) else 25
+    if BG.near(x, z, gap): continue
+    for sd in ((1, -1) if i % 2 else (-1, 1)):
+        for back in (0, .35, .7, -.4):
+            u, v = x + math.cos(r) * 1.75 * sd - math.sin(r) * back, z - math.sin(r) * 1.75 * sd - math.cos(r) * back; q = rect(u, v, r, 2.1, .85)
+            if free(q): break
+        else: continue
+        bench.append([u, v, r]); BG.add(u, v); NEW.append(q.buffer(.3)); break
+print('велостоянок', len(rack), 'велосипедов', bikes, 'самокатов', sct, 'гидрантов', hyd, 'скамеек стало', n0, '→', len(bench))
 # ---------- запись ----------
 def enc(r, k=100):                                      # кольцо: сантиметры, разности
     o = []; px = pz = 0
@@ -375,7 +431,7 @@ for w in ways:
 r1 = lambda q: [round(v, 2) for v in q]
 tc = {'src': '© участники OpenStreetMap (ODbL)', 'sp': SP, 'trees': [v for t in trees for v in t], 'pk': sorted(pk), 'ground': ground, 'curbs': curbs, 'lake': rings(lake.simplify(.05)), 'lakeIn': [rings(p) for p in polys(lake.buffer(-5).simplify(.15))], 'pool': [rings(p) for p in polys(pool)], 'reg': [rings(p.simplify(.4)) for p in polys(REG)], 'park': rings(Park.simplify(.2)),
       'b': B, 'part': Pt, 'outer': outer, 'bridge': [[i, rings(a) if a else 0, [r1(q) for q in P], w] for i, a, P, w in bridges], 'stairs': [[[r1(q) for q in P], w] for P, w in stairs], 'shel': [rings(a) for a in shel],
-      'bench': [r1(q) for q in bench], 'lamp': [r1(q) for q in lamps], 'bins': [r1(q) for q in bins], 'info': [r1(q) for q in info], 'marks': [r1(q) for q in marks],
+      'bench': [r1(q) for q in bench], 'rack': [r1(q) for q in rack], 'lamp': [r1(q) for q in lamps], 'bins': [r1(q) for q in bins], 'info': [r1(q) for q in info], 'marks': [r1(q) for q in marks],
       'cyc': [[r1(q) for q in pts(w)] for w in ways if T(w).get('highway') == 'cycleway'], 'trk': [[r1(q) for q in l.coords] for l in trk], 'hedge': [rings(p) for p in polys(hedge)], 'play': [rings(a) for a in L['play']], 'court': [rings(a) for a in L['court']]}
 def pack(b): c = zlib.compressobj(9, zlib.DEFLATED, -15); return 'z:' + base64.b64encode(c.compress(b) + c.flush()).decode()
 NV = 513; H = bytearray()
