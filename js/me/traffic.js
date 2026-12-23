@@ -58,12 +58,12 @@ export class CityTraffic {
 
   // ---------- сеть полос из дорог конструктора ----------
   graph() {
-    const R = this.ed.roads, old = this.cars; this.lanes = []; this.nodes = []; const arms = new Map(), key = (n, e, end) => n + ':' + e + ':' + end;
+    const R = this.ed.roads, old = this.cars, pk = this.ed.tc?.d.pk && new Set(this.ed.tc.d.pk); this.lanes = []; this.nodes = []; const arms = new Map(), key = (n, e, end) => n + ':' + e + ':' + end;
     for (const c of R.CH) {
       const P = c.p, n = P.length; if (n < 2 || P[n - 1].s < 0.5) { c.L = null; continue; }
       const lim = new Float32Array(n); for (let i = 0; i < n; i++) { let a = i, b = i; while (a > 0 && P[i].s - P[a].s < 8) a--; while (b < n - 1 && P[b].s - P[i].s < 8) b++; const g = Math.abs(Math.atan2(P[a].dx * P[b].dz - P[a].dz * P[b].dx, P[a].dx * P[b].dx + P[a].dz * P[b].dz)); lim[i] = clamp(Math.sqrt(2.7 * Math.max(3, P[b].s - P[a].s) / Math.max(g, 1e-3)), 3, 60); }
       const f = lim.slice(), g = lim.slice(); for (let i = n - 2; i >= 0; i--) f[i] = Math.min(f[i], Math.sqrt(f[i + 1] ** 2 + 4.4 * (P[i + 1].s - P[i].s))); for (let i = 1; i < n; i++) g[i] = Math.min(g[i], Math.sqrt(g[i - 1] ** 2 + 4.4 * (P[i].s - P[i - 1].s)));
-      const m = LANES[c.t].length; c.L = { 1: [], '-1': [] };
+      const m = Math.max(1, LANES[c.t].length - (pk && c.edges.some(e => pk.has(e.id)) ? 1 : 0)); c.L = { 1: [], '-1': [] };   // у обочин стоят машины — крайняя полоса закрыта
       for (const d of [1, -1]) for (let i = 0; i < m; i++) { const L = new Lane(c, d, i, m); L.vs = d > 0 ? f : g; L.id = this.lanes.length; this.lanes.push(L); c.L[d].push(L); }
       if (c.loop) { for (const L of [...c.L[1], ...c.L[-1]]) { const T = new Turn(L, L, { id: -1, k: 2, box: [], T: [], appr: [] }, null, null); L.out.push(T); } continue; }
       const ea = c.edges[0], eb = c.edges[c.edges.length - 1]; arms.set(key(c.na, ea.id, ea.a === c.na ? 'a' : 'b'), { c, end: 0 });

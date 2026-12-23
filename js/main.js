@@ -211,9 +211,26 @@ let ring, ringAmp = 1;
 // ---------- игрок ----------
 const input = { left: false, right: false, up: false, down: false, nitro: false, hand: false };
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyN: 'nitro', Space: 'hand' };
-addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'KeyM' && !e.repeat) { if (mapOpen) closeWorldMap(); else openWorldMap(); } if ((e.code === 'Escape' || e.code === 'KeyP') && !picking) { if (mapOpen) closeWorldMap(); else togglePause(); } if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'KeyL' && !e.repeat) flashLights(); if (e.code === 'KeyB' && !e.repeat) toggleBounce(); if (e.code === 'Enter' && !playing && !$('menu').hidden) openPicker(); else if (picking && !pickBusy && !$('dragm').hidden) { if (e.code === 'Enter') startDrag(); if (e.code === 'Escape') $('dg-back').click(); } else if (picking && !pickBusy) { if (e.code === 'Enter') pickOk(); if (e.code === 'ArrowLeft') pickStep(-1); if (e.code === 'ArrowRight') pickStep(1); if (e.code === 'Escape') closePicker(); } });
+addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'KeyM' && !e.repeat) { if (mapOpen) closeWorldMap(); else openWorldMap(); } if (e.code === 'Escape' && !picking) { if (mapOpen) closeWorldMap(); else togglePause(); } if (e.code === 'KeyP' && !e.repeat && playing && !paused && !drag && !picking && !mapOpen) parkKey(); if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'KeyL' && !e.repeat) flashLights(); if (e.code === 'KeyB' && !e.repeat) toggleBounce(); if (e.code === 'Enter' && !playing && !$('menu').hidden) openPicker(); else if (picking && !pickBusy && !$('dragm').hidden) { if (e.code === 'Enter') startDrag(); if (e.code === 'Escape') $('dg-back').click(); } else if (picking && !pickBusy) { if (e.code === 'Enter') pickOk(); if (e.code === 'ArrowLeft') pickStep(-1); if (e.code === 'ArrowRight') pickStep(1); if (e.code === 'Escape') closePicker(); } });
 addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
 addEventListener('blur', () => Object.keys(input).forEach(k => (input[k] = false)));
+// ---------- режим «P»: машина стоит на месте, пока не нажмут газ ----------
+// включается клавишей P (на ходу — сначала сама тормозит) или если после остановки держать тормоз; снимается газом или повторной P; задний ход — новым нажатием тормоза
+const PARK = { stop: false, held: false, t: 0, inp: { left: false, right: false, up: false, down: false, nitro: false, hand: false } };
+function parkKey() { if (P.park || P.pReq) { P.park = P.pReq = false; PARK.t = 0; } else P.pReq = true; }
+function parkOn(held) { P.park = true; P.pReq = false; PARK.held = held; toast('Парковка · газ — поехать'); }
+function parkInput(dt) {
+  const v = Math.hypot(P.vx, P.vy), I = PARK.inp;
+  if (P.crashed || P.fly || P.air) { P.park = P.noRev = P.pReq = PARK.stop = false; PARK.t = 0; return input; }
+  if (!input.down) { PARK.stop = PARK.held = false; PARK.t = 0; } else if (P.vx > 1.2) PARK.stop = true;
+  if (P.pReq && input.up) P.pReq = false;
+  if (P.pReq && v < 0.6) parkOn(input.down);
+  if (P.park && (input.up || (input.down && !PARK.held))) P.park = PARK.stop = false;
+  if (P.park || P.pReq) { P.noRev = true; if (P.park) P.vx = P.vy = P.v = P.r = 0; I.up = I.nitro = I.hand = false; I.down = !P.park; I.left = input.left; I.right = input.right; return I; }
+  P.noRev = !input.down || (PARK.stop && !input.up);
+  if (P.noRev && input.down && v < 0.6) { P.vx = P.vy = P.v = P.r = 0; if ((PARK.t += dt) > 0.9) parkOn(true); }
+  return input;
+}
 const isTouch = matchMedia('(pointer: coarse)').matches;
 document.querySelectorAll('#touch button').forEach(b => {
   const k = b.dataset.k, on = e => { e.preventDefault(); b.classList.add('on'); input[k] = true; }, off = e => { e.preventDefault(); b.classList.remove('on'); input[k] = false; };
@@ -1773,7 +1790,8 @@ function physics(dt) {
   const f = PF(fr), L = curL;
   const mu = (WM && !f.road ? (f.sand > 0.5 ? 0.76 : 0.9) : 1.06) * (1 - 0.16 * L.wet) * (1 - 0.25 * L.snow);
   P.nitroOK = P.nitro > 0.02;
-  step(P, drag ? drag.inp : input, { k: drag ? 0 : f.k, grade: WM && SUS.on ? SUS.p.x : f.grade, mu, ow: WM ? OPEN : null, air: !!WM && P.air }, dt);   // драг: машина идёт по своей полосе
+  const pIn = drag ? drag.inp : parkInput(dt), p0 = P.park && !drag ? [P.s, P.u, P.psi] : null; step(P, pIn, { k: drag ? 0 : f.k, grade: WM && SUS.on ? SUS.p.x : f.grade, mu, ow: WM ? OPEN : null, air: !!WM && P.air }, dt);   // драг: машина идёт по своей полосе
+  if (p0) { P.s = p0[0]; P.u = p0[1]; P.psi = p0[2]; P.vx = P.vy = P.v = P.r = 0; }   // на парковке машина не катится и на уклоне
   const nitroOn = input.nitro && P.nitroOK && P.thr > 0.5;
   P.nitro = Math.max(0, Math.min(1, P.nitro + (nitroOn ? -dt / 4 : dt / 22)));
   if (WM) { worldPhys(dt, f); P.yaw = P.psi; return; }
@@ -2408,7 +2426,7 @@ function tachoBase() {
 function drawTacho() {
   const g = tc, { W, c, cy, R, red } = TAC;
   const rpm = playing ? P.rpm : 900; needle += (rpm - needle) * 0.35;
-  const v = Math.min(999, Math.round(P.v * 3.6)), gear = !playing ? 'N' : P.vx < -0.3 ? 'R' : String(P.gear);
+  const v = Math.min(999, Math.round(P.v * 3.6)), gear = !playing ? 'N' : P.park ? 'P' : P.vx < -0.3 ? 'R' : String(P.gear);
   const tcs = playing && (Math.abs(P.slideR || 0) > 0.15), abs = playing && input.down && P.v > 3;
   const key = `${Math.round(needle / 25)}|${v}|${gear}|${Math.round(P.nitro * 80)}|${+tcs}${+abs}`;
   if (key === TAC.key) return; TAC.key = key;   // ничего не изменилось — не перерисовываем
@@ -2419,7 +2437,7 @@ function drawTacho() {
   const na = tacAng(needle), nx = Math.cos(na), ny = Math.sin(na), hot = needle > red;
   const seg = (w, col) => { g.beginPath(); g.moveTo(c + nx * (R - 46), cy + ny * (R - 46)); g.lineTo(c + nx * (R + 8), cy + ny * (R + 8)); g.strokeStyle = col; g.lineWidth = w; g.stroke(); };
   seg(11, 'rgba(0,0,0,0.45)'); seg(7, hot ? '#ff2d55' : '#ffffff');
-  g.fillStyle = '#fff'; g.font = '600 italic 58px "Barlow Condensed", sans-serif'; g.fillText(gear, c, cy + 2);
+  g.fillStyle = P.park && playing ? '#ffb020' : '#fff'; g.font = '600 italic 58px "Barlow Condensed", sans-serif'; g.fillText(gear, c, cy + 2);
   g.font = '700 15px Barlow, sans-serif'; g.textAlign = 'right';
   [['ABS', abs], ['TCS', tcs], ['ESP', false]].forEach(([t, on], i) => { g.fillStyle = on ? '#ffffff' : 'rgba(255,255,255,0.32)'; g.fillText(t, c - 62, cy - 20 + i * 20); });
   // скорость: три цифры, ведущие нули приглушены; тень — та же цифра со сдвигом

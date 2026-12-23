@@ -7,6 +7,10 @@ import { TEX, PHOTO } from '../textures.js';
 import { fogHook } from '../sky.js';
 import { buildAll } from './build.js';
 import { Signs } from './sign.js';
+import { Flora, loadFlora } from './flora.js';
+import { prefetchModel } from '../cars.js';
+import { WIND } from '../road.js';
+import { seen, turned } from '../me/lod.js';
 
 const Q = 0.5, X0 = -565, Z0 = -615, NX = 2260, NZ = 2470, TILE = 150;
 const CL = { grass: 1, flower: 2, pave: 3, asph: 4, cyc: 5, play: 6, court: 7, bld: 8, lake: 9, pool: 10, deck: 11 }, LIFT = [0, 0.17, 0.2, 0.12, 0.07, 0.12, 0.12, 0.12, 0.12, -6, -0.1, 0.36], KIND = { grass: 0, flower: 1, asph: 3, cyc: 4, play: 5, court: 6 };
@@ -14,7 +18,7 @@ export const LV = Object.fromEntries(Object.keys(CL).map(k => [k, H0 + LIFT[CL[k
 export const dec = (r, k = 100) => { const o = []; let x = 0, z = 0; for (let i = 0; i < r.length; i += 2) { x += r[i]; z += r[i + 1]; o.push([x / k, z / k]); } return o; };
 
 export class District {
-  static X = { fogHook, PHOTO, TEX };
+  static X = { fogHook, PHOTO, TEX, prefetchModel, WIND, seen, turned };
   constructor(ed, d) {
     this.ed = ed; this.d = d; this.group = new THREE.Group(); this.near = []; this.K = new Uint8Array(NX * NZ); this.S = new Uint8Array(NX * NZ); this.lights = []; this.circ = []; this.med = []; this.inst = []; this.tickers = []; this.signs = new Signs(); this.led = new Geo(512);
     const G = d.ground, F = (R, v, A = this.K) => this.fill(R.map(r => dec(r)), v, A);
@@ -100,12 +104,18 @@ export class District {
     const T = new Map(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), g = geo.geo ? geo.geo() : geo; if (!g) return; for (const o of L) { const k = Math.floor((o[0] + 600) / TILE) * 100 + Math.floor((o[2] + 600) / TILE); let l = T.get(k); if (!l) T.set(k, l = []); l.push(o); }
     for (const l of T.values()) { const I = new THREE.InstancedMesh(g, m, l.length), b = new THREE.Box3(); l.forEach((o, i) => { M.compose(new THREE.Vector3(o[0], o[1], o[2]), q.setFromAxisAngle(Y, o[3] || 0), new THREE.Vector3().setScalar(o[4] || 1)); I.setMatrixAt(i, M); b.expandByPoint(new THREE.Vector3(o[0], o[1], o[2])); }); I.castShadow = shadow; I.receiveShadow = true; I.computeBoundingSphere(); I.matrixAutoUpdate = false; I.visible = false; this.group.add(I); this.near.push([I, b.expandByScalar(4), r]); }
   }
+  // деревья: высота места, где стоит ствол, — по покрытию под ним
+  async green() {
+    const P = await loadFlora(prefetchModel), T = this.d.trees, L = this.trees = []; for (let i = 0; i < T.length; i += 5) { const n = this.d.sp[T[i]], x = T[i + 1] / 10, z = T[i + 2] / 10, h = T[i + 4] / 100, t = P.J.trees[n]; if (!t) continue; L.push([n, x, (this.y(x, z) ?? H0) - 0.02, z, T[i + 3] / 100, h]); this.circ.push([x, z, 0.08 + 0.014 * h, H0 - 1, h + 1]); }
+    this.flora = new Flora(this, P, District.X, this.ed.renderer); this.flora.set(L); this.group.add(this.flora.group);
+  }
   async build() {
     this.fm = facMat(); this.cm = facMat(true); this.gl = glsMat(); const t0 = performance.now(); let last = t0; const step = async (s) => { if (performance.now() - last > 60) { this.flush(); if (s) this.ed.busy(s); await new Promise(r => setTimeout(r, 0)); last = performance.now(); } };
-    this.groundMeshes(); await step('Строю Ташкент-Сити: улицы и парк…'); this.water(); this.horizon(); await buildAll(this, step); this.flush(); this.ledM = this.mesh(this.led, this.fm, false); if (this.ledM) this.ledM.name = 'led'; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); this.ed.scene.add(this.group); this.ms = Math.round(performance.now() - t0);
+    this.groundMeshes(); await step('Строю Ташкент-Сити: улицы и парк…'); this.water(); this.horizon(); await buildAll(this, step); this.flush(); this.ed.busy('Сажаю деревья…'); await this.green(); this.ledM = this.mesh(this.led, this.fm, false); if (this.ledM) this.ledM.name = 'led'; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); this.ed.scene.add(this.group); this.ms = Math.round(performance.now() - t0);
   }
   refresh(E, cam, w, night, t) {
+    this.flora?.frame(cam); this.flora?.refresh(cam, w, seen, turned);
     NT.value = night; TM.value = t; if (this.fount) this.fount.material.userData.sun.value = 0.35 + 0.65 * (1 - night); if (this.ledM) this.ledM.visible = night > 0.03; if (this.hz) { this.hz.visible = night > 0.03; this.hz.material.uniforms.uR.value = Math.max(1, (typeof innerHeight === 'number' ? innerHeight : 800) * Math.min(2, globalThis.devicePixelRatio || 1) / 900); } const c = cam.position; for (const [m, b, r] of this.near) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), d2 = dx * dx + dy * dy + dz * dz, q = m.visible ? r * 1.06 : r; m.visible = d2 < q * q; } for (const f of this.tickers) f(t, night, E);
   }
-  dispose() { if (this.ed.ter.over === this) this.ed.ter.over = null; this.group.parent?.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); for (const m of [this.fm, this.cm, this.gl, this.gm, this.wm, this.fount?.material]) m?.dispose(); this.signs.dispose(); this.lmT?.dispose(); LM.uLM.value = null; this.near = []; }
+  dispose() { this.flora?.dispose(); if (this.ed.ter.over === this) this.ed.ter.over = null; this.group.parent?.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); for (const m of [this.fm, this.cm, this.gl, this.gm, this.wm, this.fount?.material]) m?.dispose(); this.signs.dispose(); this.lmT?.dispose(); LM.uLM.value = null; this.near = []; }
 }

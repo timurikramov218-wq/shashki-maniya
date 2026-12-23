@@ -82,7 +82,7 @@ export function torque(rpm) {
 const pac = (a, B = 14, C = 1.6, E = 0.3) => { const x = B * a; return Math.sin(C * Math.atan(x - E * (x - Math.atan(x)))); };
 
 export function newState() {
-  return { s: 0, u: 5.25, psi: 0, vx: 0, vy: 0, r: 0, steer: 0, gear: 1, rpm: SPEC.idle, shiftT: 0, ax: 0, ay: 0, slideF: 0, slideR: 0, spin: 0, lock: 0, v: 0, thr: 0, brk: 0 };
+  return { s: 0, u: 5.25, psi: 0, vx: 0, vy: 0, r: 0, steer: 0, gear: 1, rpm: SPEC.idle, shiftT: 0, ax: 0, ay: 0, slideF: 0, slideR: 0, spin: 0, lock: 0, v: 0, thr: 0, brk: 0, park: false, pReq: false, noRev: false };
 }
 
 // один шаг; inp: { up, down, left, right, nitro, hand }, env: { k (кривизна дороги), grade, mu }
@@ -140,7 +140,7 @@ function sub(P, inp, env, h) {
   else if (P.gear > 1 && wheelW * S.gears[P.gear - 2] * S.fd * 60 / (2 * Math.PI) < S.up - 900 && (P.rpm < S.down || (P.thr > 0.9 && P.rpm < 4200))) { P.gear--; P.shiftT = 0.1; }
   P.rpm = Math.min(S.red, P.rpm);
   // продольные силы
-  const reverse = P.brk > 0.5 && vx < 0.6 && !inp.up;
+  const reverse = P.brk > 0.5 && vx < 0.6 && !inp.up && !P.noRev;   // после торможения до нуля задний ход включается только новым нажатием
   let Fdrive = 0;
   if (reverse) Fdrive = vx > -7 ? -4200 * P.brk : 0;
   else if (P.shiftT <= 0) {

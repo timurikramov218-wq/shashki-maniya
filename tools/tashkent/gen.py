@@ -195,21 +195,32 @@ from shapely.prepared import prep
 from shapely import contains_xy, prepare
 TG = Grid(8); hard = unary_union([asph.buffer(0.7), asphY.buffer(0.6), base.buffer(1.6), water.buffer(0.8), cyc.buffer(0.5), play.buffer(0.6), hedge, beds.buffer(.8), Point(65, 203).buffer(17)]); ped4 = ped.buffer(-0.4); base1 = base.buffer(1)
 for q in (REG, hard, ped4, base1): prepare(q)
-PARKMIX = [('linden', .38, .42, .66), ('birch', .18, .42, .64), ('oak', .1, .4, .56), ('n_fir', .1, .24, .44), ('pine', .05, .3, .46), ('cypress', .06, 3.6, 6), ('autumn', .08, .38, .54), ('sakura', .05, .34, .48)]
-def tree(x, z, mix=PARKMIX, big=1.0):
-    q, a = R(), 0
-    for k, w, lo, hi in mix:
-        a += w
-        if q <= a: break
-    put(k, x, z, R() * 6.28, (lo + (hi - lo) * R()) * big, int(R() * 6)); TG.add(x, z)
-for x, z, k in ((43.2, 195.4, .34), (51.4, 192.2, .36), (62.1, 190.9, .34), (71.6, 191.9, .36), (70.6, 199.4, .3), (81.9, 193.9, .34), (80.3, 201.8, .3), (91.9, 199.4, .34), (88.8, 207.6, .3), (47.9, 201.8, .3), (58.6, 203.2, .28)): put('linden', x, z, R() * 6.28, k, int(R() * 6)); TG.add(x, z)
+# деревья: [вид, x·10, z·10, поворот·100, высота·100]; виды — из tools/flora. Соседние деревья одной породы, как сажают в парках:
+# участки по ~30 м со своей главной породой; у каждой улицы — своя
+SP = ['lindenA', 'lindenB', 'elmA', 'elmB', 'planeA', 'planeB', 'oakA', 'oakB', 'birchA', 'birchB', 'plumA', 'blossomA', 'globeA', 'thujaA', 'thujaB', 'spruceA', 'spruceB', 'pineA', 'pineB', 'boxS', 'barberS', 'privetS']; trees = []
+def plant(k, x, z, h): L = [q for q in SP if q.startswith(k)]; trees.append([SP.index(L[int(R() * len(L))]), round(x * 10), round(z * 10), int(R() * 628), round(h * 100)]); TG.add(x, z)
+def hsh(*a): return ((math.sin(sum(v * k for v, k in zip(a, (127.1, 311.7, 74.7)))) * 43758.5453) % 1 + 1) % 1
+def pick(mix, q):
+    for m in mix:
+        q -= m[1]
+        if q <= 0: return m
+    return mix[0]
+def tree(x, z, mix, cell=30, seed=0):
+    b = None
+    for i in range(int(x // cell) - 1, int(x // cell) + 2):
+        for j in range(int(z // cell) - 1, int(z // cell) + 2):
+            d = math.hypot((i + hsh(i, j, seed)) * cell - x, (j + hsh(j, i, seed + 5)) * cell - z)
+            if b is None or d < b[0]: b = (d, i, j)
+    q = R(); m = pick(mix, hsh(b[1], b[2], seed + 9)) if q < .7 else pick(mix, hsh(b[1], b[2], seed + 13)) if q < .9 else pick(mix, R()); plant(m[0], x, z, m[2] + (m[3] - m[2]) * R())
+PARKMIX = [('linden', .23, 4.6, 6.8), ('plane', .17, 5.2, 8), ('elm', .14, 4.2, 6.2), ('birch', .09, 5, 7.6), ('oak', .07, 4.8, 7), ('pine', .11, 4, 6.6), ('spruce', .05, 3.4, 6), ('thuja', .05, 2.4, 3.8), ('plum', .05, 3.2, 4.6), ('blossom', .04, 2.6, 3.8)]
+for x, z in ((43.2, 195.4), (51.4, 192.2), (62.1, 190.9), (71.6, 191.9), (70.6, 199.4), (81.9, 193.9), (80.3, 201.8), (91.9, 199.4), (88.8, 207.6), (47.9, 201.8), (58.6, 203.2)): plant('globe', x, z, 3 + R() * .5)
 n0 = 0
 for e in N.values():
     if T(e).get('natural') != 'tree': continue
     x, z = G(e['id'])
     if not contains_xy(REG, x, z) or contains_xy(hard, x, z) or TG.near(x, z, 2.2): continue
-    tree(x, z); n0 += 1
-STREET = [('linden', .72, .58, .8), ('oak', .28, .5, .66)]
+    tree(x, z, PARKMIX); n0 += 1
+STREET = [('plane', 6.4, 9), ('linden', 6, 8), ('elm', 6, 7.6), ('linden', 6, 8), ('oak', 6.2, 8.4), ('elm', 6, 7.6)]; ROW = [None]
 def along(line, step, off, fn, a=6):
     n = max(1, int((line.length - 2 * a) // step))
     for i in range(n + 1):
@@ -217,24 +228,26 @@ def along(line, step, off, fn, a=6):
         if s < 0 or s > line.length: continue
         p, q = line.interpolate(max(0, s - .5)), line.interpolate(min(line.length, s + .5)); l = math.hypot(q.x - p.x, q.y - p.y) or 1; dx, dz = (q.x - p.x) / l, (q.y - p.y) / l
         for sd in (-1, 1): fn(line.interpolate(s).x - dz * sd * off, line.interpolate(s).y + dx * sd * off, dx, dz, sd)
+def row(x, z, k=1): m = ROW[0]; plant(m[0], x, z, (m[1] + (m[2] - m[1]) * R()) * k)
 def street_tree(x, z, dx, dz, sd):                        # аллеи вдоль тротуаров
     if contains_xy(hard, x, z) or TG.near(x, z, 6.2) or contains_xy(ped4, x, z) and R() < .5: return
-    tree(x, z, STREET, .62 if Park.distance(Point(x, z)) < 9 else 1)        # у парка деревья молодые
-n1 = len(objs)
-for t, l in lines: along(l, 9.5, CW[t] + SW[t] + 1.3, street_tree, 16)
+    row(x, z, .68 if Park.distance(Point(x, z)) < 9 else 1)        # у парка деревья молодые
+n1 = len(trees)
+for i, (t, l) in enumerate(lines): c = l.interpolate(.5, normalized=True); ROW[0] = STREET[int(hsh(round(c.x / 90), round(c.y / 90), 3) * 6)] if t != 'bul' else STREET[1]; along(l, 9.5, CW[t] + SW[t] + 1.3, street_tree, 16)
 def median(x, z, dx, dz, sd):
-    if sd > 0 and not TG.near(x, z, 7) and all(Point(x, z).distance(Point(*g(*J[p]))) > 24 for p in J): tree(x, z, STREET)
+    if sd > 0 and not TG.near(x, z, 7) and all(Point(x, z).distance(Point(*g(*J[p]))) > 24 for p in J): row(x, z, .85)
+ROW[0] = STREET[2]
 for t, l in lines:
     if t == 'bul': along(l, 12, 0, median, 14)
-n2 = len(objs); GP = grass.difference(Park).difference(base.buffer(4.5)).difference(ped.buffer(1)).difference(hard).buffer(-1.2)
-YARD = [('linden', .4, .6, .85), ('birch', .16, .55, .8), ('oak', .12, .5, .7), ('n_fir', .16, .6, 1), ('autumn', .06, .5, .65), ('sakura', .1, .4, .55)]
+n2 = len(trees); GP = grass.difference(Park).difference(base.buffer(4.5)).difference(ped.buffer(1)).difference(hard).buffer(-1.2)
+YARD = [('linden', .28, 5.6, 8.4), ('elm', .18, 5, 7.6), ('birch', .12, 6, 9), ('oak', .07, 6, 8.4), ('spruce', .1, 4.4, 8), ('pine', .07, 5, 8), ('plum', .09, 3.4, 5), ('blossom', .09, 2.8, 4.2)]
 for q in (GP.geoms if hasattr(GP, 'geoms') else [GP]):
     if q.is_empty: continue
     a = q.bounds; prepare(q)
     for _ in range(int(q.area / 95 * 3)):
         x, z = a[0] + R() * (a[2] - a[0]), a[1] + R() * (a[3] - a[1])
-        if R() * 3 < 3 and contains_xy(q, x, z) and not TG.near(x, z, 6.5): tree(x, z, YARD)
-print('деревья: на карте', n0, 'улицы', n2 - n1, 'дворы', len(objs) - n2)
+        if R() * 3 < 3 and contains_xy(q, x, z) and not TG.near(x, z, 6.5): tree(x, z, YARD, 24, 40)
+print('деревья: на карте', n0, 'улицы', n2 - n1, 'дворы', len(trees) - n2, {k: sum(1 for t in trees if SP[t[0]] == k) for k in SP})
 # скамейки: лицом к ближайшей дорожке
 PL = [l for l, w, h in foot]; TR = STRtree(PL); bench = []
 def facing(x, z):
@@ -262,6 +275,20 @@ for l, w, h in sorted(foot, key=lambda q: -q[1] * 100 - q[0].length):
         for sd in ([1, -1] if h == 'pedestrian' else [1 if i % 2 else -1]):
             o = w / 2 + .45; x, z = l.interpolate(s).x - dz * sd * o, l.interpolate(s).y + dx * sd * o; lampAt(x, z, math.atan2(dz * sd, -dx * sd))
 print('скамеек', len(bench), 'фонарей', len(lamps), 'урн', len(bins), 'указателей', len(info))
+LIGHTC = {'m_ceed', 'm_octa', 'm_bmw4', 'm_e150', 'm_spri', 'm_f150'}      # светлые модели игра красит в любой из 8 цветов (вариант)
+CARS = {'m_ceed': 5, 'm_octa': 5, 'm_bmw4': 4, 'm_cruze': 4, 'm_golf': 3, 'm_clio': 3, 'm_maz2': 3, 'm_maz3': 3, 'm_free': 3, 'm_tran': 2, 'm_e150': 1, 'm_spri': 1.5, 'm_f150': 1, 'm_chev': 1, 'm_amar': 1.5, 'm_excu': 1, 'm_sedan': 1.5, 'm_suv': 1.5, 'm_hatch': 1.5, 'm_wagon': 1.5, 'm_compact': 1.5, 'm_mini': 1, 'm_coupe': 1, 'm_off': 1, 'm_sport': .6, 'm_taxi': 1.2}
+SEEN = []                                               # где уже стоит какая модель: рядом такой же не будет
+def car_kind(x, z, rad=80):
+    near = {}; col = set()
+    for u, w, k, v in SEEN:
+        d = abs(u - x) + abs(w - z)
+        if d < rad * 1.4: near[k] = min(near.get(k, 1e9), math.hypot(u - x, w - z)); d < 14 and col.add(v)
+    C = [(k, q) for k, q in CARS.items() if near.get(k, 1e9) > (rad * .55 if k in LIGHTC else rad)] or [max(((k, near.get(k, 1e9)) for k in CARS), key=lambda a: a[1])]
+    q = R() * sum(c[1] for c in C)
+    for k, w in C:
+        q -= w
+        if q <= 0: break
+    v = 0 if k not in LIGHTC else next((c for c in (int(R() * 11) for _ in range(12)) if c not in col), 0); v = v if v < 8 else 0; SEEN.append((x, z, k, v if k in LIGHTC else -1)); return k, v
 # парковки: разметка мест и машины
 marks, cars = [], 0; MODEL = ['m_sedan', 'm_suv', 'm_hatch', 'm_compact', 'm_wagon', 'm_mini', 'm_coupe', 'm_off', 'm_sedan', 'm_suv']
 clear = unary_union([l.buffer(2.6) for l in [LineString(pts(w)) for w in ways if T(w).get('highway') == 'service' and len(pts(w)) > 1]])
@@ -281,8 +308,25 @@ for a in lots:
             ax = (v if per else u); q = Polygon([(x + ax[0] * hl * p + ax[1] * hw * r, z + ax[1] * hl * p - ax[0] * hw * r) for p, r in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
             if not a6.contains(q) or clear.intersects(q) or base1.intersects(q): continue
             marks.append([x, z, math.atan2(ax[0], ax[1]), 1 if per else 0])
-            if R() < .42: put(MODEL[int(R() * len(MODEL))], x + R() * .3 - .15, z + R() * .3 - .15, math.atan2(ax[0], ax[1]) + (math.pi if R() < .5 else 0) + (R() - .5) * .04, 1, int(R() * 8)); cars += 1
+            if R() < .42: kk, vv = car_kind(x, z, 34); put(kk, x + R() * .3 - .15, z + R() * .3 - .15, math.atan2(ax[0], ax[1]) + (math.pi if R() < .5 else 0) + (R() - .5) * .04, 1, vv); cars += 1
 print('мест', len(marks), 'машин', cars)
+# машины у обочин: стоят вдоль бордюра по обе стороны улиц, носом по ходу движения; группами, с просветами. Не ближе 27 м от перекрёстков, не у выездов и переходов.
+# Крайняя полоса таких улиц для потока закрыта (список pk): едут по внутренним
+CROSS = unary_union([LineString(pts(w)).buffer(5.5) for w in ways if T(w).get('footway') == 'crossing' and len(pts(w)) > 1] + [Point(G(e['id'])).buffer(6) for e in N.values() if T(e).get('highway') == 'crossing']); YD = asphY.buffer(3.6); JP = [g(*J[p]) for p in J] + [(n[1], n[2]) for n in nodes if sum(1 for e in edges if n[0] in e[1:3]) > 2]; prepare(CROSS); prepare(YD); pk, curb_cars = set(), 0; NEARR = RING.buffer(-0.1); prepare(NEARR)
+for (t, l) in lines:
+    if t == 'street': continue
+    eds = [(e, LineString([(nodes[e[1] - 1][1], nodes[e[1] - 1][2]), (nodes[e[2] - 1][1], nodes[e[2] - 1][2])])) for e in edges if e[3] == t]; off = CW[t] - 1.28
+    for sd in (1, -1):
+        a = 12.0
+        while a < l.length - 12:
+            blk = hsh(int(a // 46), sd, round(l.coords[0][0]) % 97, 7) if True else 0; dens = 0 if blk < .46 else .26 if blk < .8 else .5
+            a += 6.5; m = l.interpolate(a); p, q = l.interpolate(a - .5), l.interpolate(a + .5); d = math.hypot(q.x - p.x, q.y - p.y) or 1; dx, dz = (q.x - p.x) / d * sd, (q.y - p.y) / d * sd; x, z = m.x - dz * off, m.y + dx * off; o = CW[t] + 1.6
+            if R() > dens or any(math.hypot(m.x - u, m.y - v) < (36 if t == 'bul' else 28) for u, v in JP): continue
+            if any(contains_xy(YD, m.x - dz * o + dx * k, m.y + dx * o + dz * k) for k in (-4, 0, 4)) or contains_xy(CROSS, x, z): continue
+            if t == 'bul' and not contains_xy(NEARR, m.x - dz * (CW[t] + 5), m.y + dx * (CW[t] + 5)) and hsh(int(a // 46), 3) < .45: continue      # за кольцом — реже
+            kk, vv = car_kind(x, z); put(kk, x + (R() - .5) * .16, z + (R() - .5) * .16, math.atan2(dx, dz) + (R() - .5) * .035, 1, vv); curb_cars += 1
+            pk.add(min(eds, key=lambda e: e[1].distance(Point(m.x, m.y)))[0][0])
+print('у обочин', curb_cars, 'улиц с парковкой', len(pk))
 
 # ---------- запись ----------
 def enc(r, k=100):                                      # кольцо: сантиметры, разности
@@ -329,7 +373,7 @@ for w in ways:
     if p is None or p.area < 90 or RING.buffer(18).intersects(p) or walk.intersects(p): continue
     lv = float(str(t.get('building:levels') or 0).split(';')[0] or 0) or (4 if p.area > 900 else 2); outer.append([enc(cw(list(p.simplify(.5).exterior.coords)), 10), lv])
 r1 = lambda q: [round(v, 2) for v in q]
-tc = {'src': '© участники OpenStreetMap (ODbL)', 'ground': ground, 'curbs': curbs, 'lake': rings(lake.simplify(.05)), 'lakeIn': [rings(p) for p in polys(lake.buffer(-5).simplify(.15))], 'pool': [rings(p) for p in polys(pool)], 'reg': [rings(p.simplify(.4)) for p in polys(REG)], 'park': rings(Park.simplify(.2)),
+tc = {'src': '© участники OpenStreetMap (ODbL)', 'sp': SP, 'trees': [v for t in trees for v in t], 'pk': sorted(pk), 'ground': ground, 'curbs': curbs, 'lake': rings(lake.simplify(.05)), 'lakeIn': [rings(p) for p in polys(lake.buffer(-5).simplify(.15))], 'pool': [rings(p) for p in polys(pool)], 'reg': [rings(p.simplify(.4)) for p in polys(REG)], 'park': rings(Park.simplify(.2)),
       'b': B, 'part': Pt, 'outer': outer, 'bridge': [[i, rings(a) if a else 0, [r1(q) for q in P], w] for i, a, P, w in bridges], 'stairs': [[[r1(q) for q in P], w] for P, w in stairs], 'shel': [rings(a) for a in shel],
       'bench': [r1(q) for q in bench], 'lamp': [r1(q) for q in lamps], 'bins': [r1(q) for q in bins], 'info': [r1(q) for q in info], 'marks': [r1(q) for q in marks],
       'cyc': [[r1(q) for q in pts(w)] for w in ways if T(w).get('highway') == 'cycleway'], 'trk': [[r1(q) for q in l.coords] for l in trk], 'hedge': [rings(p) for p in polys(hedge)], 'play': [rings(a) for a in L['play']], 'court': [rings(a) for a in L['court']]}
