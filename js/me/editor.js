@@ -756,7 +756,7 @@ export class MapEditor {
     return { v: 1, app: 'shashki-mania-map', name: this.name, saved: new Date().toISOString(), map: { size: 2048, grid: 4, n: NV, water: 0, heightUnit: 0.1, h: 'deflate-raw int16, row deltas', p: 'deflate-raw uint8 x4: rock, grassrock, dry, sand' },
       legend: { objs: '[id, kind, x, z, rotY, seed, w, d, floors, scale, variant, text?]; fields (kinds a_*): w, d — full size in units of 4 m', nodes: '[id, x, z, trafficLight]', edges: '[id, nodeA, nodeB, type, lamps, tunnel?, bridgeStyle? (1 beam, 2 arch, 3 suspension, 4 cable-stayed, 5 truss, 6 stone viaduct), bridgeHeight?]', kinds: Object.fromEntries([...Object.entries(BLD).map(([k, b]) => [k, b.name]), ...Object.entries(NAT).map(([k, b]) => [k, b.name]), ...Object.entries(PROP).map(([k, b]) => [k, b.n]), ...Object.entries(RT).map(([k, b]) => [k, b.name])]) },
       stats: this.stats(), cam: [Math.round(this.cam.x), Math.round(this.cam.z), Math.round(this.cam.dist), +this.cam.yaw.toFixed(2), +this.cam.pitch.toFixed(2), this.cam.top ? 1 : 0, +this.cam.p3.toFixed(2)],
-      lights: 1, oaks: 2, farm: 1, resort: 2, street: 1, park: 1, signs: 2, ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
+      lights: 1, oaks: 2, farm: 1, resort: 2, street: 1, park: 1, signs: 3, ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
   }
   async apply(d) {
     if (!d || d.app !== 'shashki-mania-map') throw new Error('не тот файл');
@@ -775,14 +775,14 @@ export class MapEditor {
     this.undoS.length = 0; this.redoS.length = 0; this.select(null); this.marksUpd(); this.changed(); this.saved = true; this.dirtyT = 0;
     this.oakN = d.oaks > 1 ? 0 : d.oaks ? this.medianSwap() : this.medianOaks(); this.farmN = d.farm ? 0 : farmUp(this, { PROP, NAT, kitReady, kitOf, dims });
     const K = { PROP, NAT, BLD, kitReady, kitOf, dims }; this.resN = d.resort === 1 ? resortDown(this, K) : 0; if (this.resN && this.roads.dirty) { const r = this.roads.rebuild(); if (r) this.terrainChanged(r, true); this.roads.after(); } if (!d.street || !d.park || !d.signs) await this.sizes();
-    this.strN = d.street ? 0 : streetUp(this, K); this.medN = d.park ? 0 : this.medianOaks(true); this.parkN = d.park ? 0 : parkUp(this, K); this.sgnN = d.signs ? 0 : signsUp(this, K); this.chvN = d.signs === 1 ? this.fewerChev(K) : 0;
+    this.strN = d.street ? 0 : streetUp(this, K); this.medN = d.park ? 0 : this.medianOaks(true); this.parkN = d.park ? 0 : parkUp(this, K); this.sgnN = d.signs ? 0 : signsUp(this, K); this.chvN = d.signs && d.signs < 3 && this.slot === 'city' ? this.noChev() : 0;
   }
   // размеры домов известны только по загруженной модели: прежде чем что-то пристраивать рядом, ждём их (не дольше полуминуты)
   async sizes() { const S = new Set(); for (const o of this.objs.list.values()) { const P = PROP[o.k]; if (P?.bld && !kitReady(P)) S.add(kitOf(P)); } if (!S.size) return; for (const k of S) this.needKit(k); const t = performance.now(), wait = () => [...S].some(k => !this.kitX?.[k] && !MODELS.has(k)); while (wait() && performance.now() - t < 30000) await new Promise(r => setTimeout(r, 60)); }
   // какое дерево посадить на газоне между полосами: среди песка — высокая пальма, в зелёных кварталах — липа (крона выше машин)
   alley(x, z, dx, dz, w) { const T = this.ter; let n = 0, s = 0; for (const a of [-14, 0, 14]) for (const b of [-w - 9, -w - 4, w + 4, w + 9]) { const i = Math.round((x + dx * a - dz * b + HM) / 4), j = Math.round((z + dz * a + dx * b + HM) / 4); if (i < 0 || j < 0 || i >= NV || j >= NV) continue; n++; if (T.P[(j * NV + i) * 4 + 3] > 120) s++; } return n && s / n > 0.34 ? 'palmhi' : 'linden'; }
-  // раньше на каждом повороте стояло до 12 щитов со стрелками — остаётся по одному на направление, и только на крутых
-  fewerChev(K) { const L = [...this.objs.list.values()].filter(o => o.k === 'p_chev'); if (!L.length) return 0; for (const o of L) this.objs.remove(o.i); this.changed(); return L.length - signsUp(this, K, 'p_chev', L); }
+  // щиты со стрелками на поворотах игра больше не ставит; те, что она успела расставить по городу, убираются
+  noChev() { const L = [...this.objs.list.values()].filter(o => o.k === 'p_chev'); for (const o of L) this.objs.remove(o.i); if (L.length) this.changed(); return L.length; }
   // карта, где игра уже посадила дубы: они заменяются на месте, посаженное руками остаётся
   medianSwap() {
     const S = []; for (const c of this.roads.CH) { const R = RT[c.t]; if (R.city && R.med > 0) for (let i = 0; i + 1 < c.p.length; i++) S.push([c.p[i], c.p[i + 1], R]); } const L = [];

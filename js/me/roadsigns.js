@@ -17,8 +17,7 @@ function places(W) {
   box('Посёлок', 110, 180, 230, 6); box('Старая деревня', 800, -760, 170, 4); mid('Перевал', o => o.k === 'p_wood' && /перевал/i.test(o.t || '')); mid('Озеро', o => o.k === 'r_pier' && Math.hypot(o.x + 80, o.z - 370) < 90); return P;
 }
 
-// only — ставить только один вид; near — только рядом с этими точками
-export function signsUp(ed, tools, only, near) {
+export function signsUp(ed, tools) {
   const { PROP, NAT, BLD, kitReady, kitOf, dims } = tools, R = ed.roads, W = ed.objs.list, CH = R.CH.filter(c => c.p.length > 1 && RT[c.t]); if (!CH.length) return 0;
   const len = c => c.p[c.p.length - 1].s, C0 = 12, cell = (x, z) => Math.floor(x / C0) + ':' + Math.floor(z / C0), J = id => R.isJ(id);
   // точка на дороге: сторона dir = 1 — по ходу цепочки, −1 — навстречу; s считается от начала пути водителя
@@ -34,12 +33,12 @@ export function signsUp(ed, tools, only, near) {
   const tree = (x, z, r) => (TG.get(cell(x, z)) || []).some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < r * r), same = (k, x, z, hx, hz, r) => KG.some(([q, a, b, c, d]) => q === k && Math.abs(a - x) < r && Math.abs(b - z) < r && c * hx + d * hz > 0.6);
   const add = [], TRY = [0, 2, -2, 4, -4, 6, -6, 9, -9];
   // знак справа (или слева, sd = −1) от водителя; места нет — чуть дальше или ближе
-  const put = (k, c, dir, s, o = {}) => { if (only && k !== only) return false; const P = PROP[k], T = RT[c.t], L = len(c), sd = o.sd || 1, hw = P.make ? Math.min(3, { p_dir: 1.65, p_town: 1.3, p_street: 1.2, p_wood: 1.1, p_chev: 0.6, p_num: 0.3, p_board: 3 }[k] || 0.8) : 0.4;
-    for (const t of o.fix ? TRY.slice(0, 3) : TRY) { const S = s + t; if (S < 1.5 || S > L - 1.5) continue; const q = at(c, dir, S); if (q.bad || near && !near.some(p => Math.hypot(p.x - q.x, p.z - q.z) < 45)) continue; const u = (T.sw > 0 ? T.hwC + 0.55 + (P.make ? hw * 0.5 : 0) : T.hwO + 0.5 + hw) * sd, x = q.x - q.hz * u, z = q.z + q.hx * u;
+  const put = (k, c, dir, s, o = {}) => { const P = PROP[k], T = RT[c.t], L = len(c), sd = o.sd || 1, hw = P.make ? Math.min(3, { p_dir: 1.65, p_town: 1.3, p_street: 1.2, p_wood: 1.1, p_chev: 0.6, p_num: 0.3, p_board: 3 }[k] || 0.8) : 0.4;
+    for (const t of o.fix ? TRY.slice(0, 3) : TRY) { const S = s + t; if (S < 1.5 || S > L - 1.5) continue; const q = at(c, dir, S); if (q.bad) continue; const u = (T.sw > 0 ? T.hwC + 0.55 + (P.make ? hw * 0.5 : 0) : T.hwO + 0.5 + hw) * sd, x = q.x - q.hz * u, z = q.z + q.hx * u;
       if (same(k, q.x, q.z, q.hx, q.hz, o.gap || 30)) return false; if (!free(x, z, hw + 0.3) || inBox(x, z, 0.4) || other(x, z, c, q.y) || k !== 'p_chev' && add.some(a => a.k !== 's_zebra' && a.k !== 'p_chev' && Math.abs(a.x - x) < 6 && Math.abs(a.z - z) < 6 && Math.hypot(a.x - x, a.z - z) < 6) || ed.ter.h(x, z) < 0.15) continue;
       mark(x, z, Math.max(0.5, Math.min(1.6, hw))); KG.push([k, x, z, q.hx, q.hz]); add.push({ k, x, z, r: Math.atan2(-q.hx, -q.hz), s: 0, w: 0, d: 0, f: 0, sc: 1, v: o.v || 0, ...(o.t ? { t: o.t } : {}) }); return true; } return false; };
   // рамка над дорогой: ноги за тротуаром, крона дерева не должна закрывать щиты
-  const over = (k, c, dir, s, t, v = 0, gap = 90) => { if (only) return false; const T = RT[c.t], L = len(c), w = clamp(Math.ceil(T.hwO + 0.4) * 2, 8, 44); for (const d of [0, 3, -3, 6, -6, 9, -9, 12, 16, 20, 25]) { const S = s - d; if (S < 24 || S > L - 14) continue; const q = at(c, dir, S); if (q.bad || same(k, q.x, q.z, q.hx, q.hz, gap)) continue; let ok = 1; for (const e of [-1, 1]) { const x = q.x - q.hz * e * w / 2, z = q.z + q.hx * e * w / 2; if (!free(x, z, 0.5) || inBox(x, z, 0.4) || other(x, z, c, q.y, 1) || ed.ter.h(x, z) < 0.15 || Math.abs(ed.ter.h(x, z) - q.y) > 2.2) { ok = 0; break; } }
+  const over = (k, c, dir, s, t, v = 0, gap = 90) => { const T = RT[c.t], L = len(c), w = clamp(Math.ceil(T.hwO + 0.4) * 2, 8, 44); for (const d of [0, 3, -3, 6, -6, 9, -9, 12, 16, 20, 25]) { const S = s - d; if (S < 24 || S > L - 14) continue; const q = at(c, dir, S); if (q.bad || same(k, q.x, q.z, q.hx, q.hz, gap)) continue; let ok = 1; for (const e of [-1, 1]) { const x = q.x - q.hz * e * w / 2, z = q.z + q.hx * e * w / 2; if (!free(x, z, 0.5) || inBox(x, z, 0.4) || other(x, z, c, q.y, 1) || ed.ter.h(x, z) < 0.15 || Math.abs(ed.ter.h(x, z) - q.y) > 2.2) { ok = 0; break; } }
       for (let e = -w / 2; ok && e <= w / 2; e += 2) if (tree(q.x - q.hz * e, q.z + q.hx * e, 3)) ok = 0; if (!ok) continue;
       for (const e of [-1, 1]) mark(q.x - q.hz * e * w / 2, q.z + q.hx * e * w / 2, 0.7); KG.push([k, q.x, q.z, q.hx, q.hz]); add.push({ k, x: q.x, z: q.z, r: Math.atan2(-q.hx, -q.hz), s: 0, w, d: 0, f: 0, sc: 1, v, t }); return true; } return false; };
   const proj = (x, z, r) => { let b = null, bd = r * r; for (const c of CH) for (const p of c.p) { if (p.tu) continue; const d = (p.x - x) ** 2 + (p.z - z) ** 2; if (d < bd) { bd = d; b = { c, p }; } } if (!b) return null; const l = Math.hypot(b.p.dx, b.p.dz) || 1; return { c: b.c, s: b.p.s, d: Math.sqrt(bd), u: (-(x - b.p.x) * b.p.dz + (z - b.p.z) * b.p.dx) / l }; };
@@ -76,8 +75,7 @@ export function signsUp(ed, tools, only, near) {
       // повороты
       const B = [], st = 5, lim = { hwy: 150, road: 75, avenue: 60, street: 30, dirt: 34 }[c.t], hd = s => { const q = at(c, dir, s); return Math.atan2(q.hz, q.hx); }; let cur = null; for (let s = 10; s < L - 10; s += st) { const t = wr(hd(s + st) - hd(s - st)) / (2 * st), sg = Math.abs(t) > 1 / lim ? Math.sign(t) : 0; if (sg && cur && cur.sg === sg && s - cur.b < 16) { cur.b = s; cur.t += wr(hd(s + st / 2) - hd(s - st / 2)); } else if (sg) { cur = { sg, a: s, b: s, t: wr(hd(s + st / 2) - hd(s - st / 2)) }; B.push(cur); } }
       const V = B.filter(b => Math.abs(wr(hd(b.b + 6) - hd(b.a - 6))) > (T.city ? 0.75 : 0.5)); let skip = -1; V.forEach((b, i) => { const w = hwy ? 70 : T.city ? 32 : 42; if (b.a > skip) { let n = i; while (n + 1 < V.length && V[n + 1].a - V[n].b < 90) n++; if (n - i >= 2) { put('s_wind', c, dir, b.a - w, { gap: 60 }); skip = V[n].b; } else put(b.sg > 0 ? 's_curver' : 's_curvel', c, dir, b.a - w, { gap: 30 }); }
-        // стрелки — только на крутом повороте: одна на направление, на развороте — две
-        if (Math.abs(b.t) > (T.city ? 1.15 : 0.95) && (b.b - b.a) / Math.abs(b.t) < 75 && c.t !== 'dirt' && c.t !== 'street') for (const f of Math.abs(b.t) > 2.2 ? [0.3, 0.7] : [0.5]) put('p_chev', c, dir, b.a + (b.b - b.a) * f + (dir < 0 ? 4 : 0), { sd: -b.sg, v: b.sg > 0 ? 0 : 1, gap: 30 }); });
+      });
       // крутой спуск, туннель, скала над дорогой
       let dn = 0; for (let s = 10; s + 40 < L; s += 10) { const g = (at(c, dir, s).y - at(c, dir, s + 40).y) / 40; if (g > 0.075) { if (!dn) put('s_steep', c, dir, Math.max(6, s - 20), { gap: 120 }); dn = 1; } else if (g < 0.03) dn = 0; }
       let tu = false; for (let s = 5; s < L; s += 5) { const q = at(c, dir, s).tu; if (q && !tu) put('s_tun', c, dir, Math.max(4, s - 38), { gap: 80 }); tu = q; }
@@ -88,5 +86,5 @@ export function signsUp(ed, tools, only, near) {
 
   // ---------- у нужных мест ----------
   const svc = { b_gas: 's_fuel', b_gast: 's_food', k_foot: 's_kids', k_swing: 's_kids', g_tower: 's_kids', g_pic: 's_food' }; for (const o of W.values()) { const k = svc[o.k] || (/^d_(park|lot)/.test(o.k) ? 's_park' : /^c_(bus|stop)/.test(o.k) ? 's_bus' : /^d_bump/.test(o.k) ? 's_bump' : null); if (!k) continue; const q = proj(o.x, o.z, 75); if (!q) continue; const L = len(q.c); for (const dir of k === 's_bump' ? [1, -1] : [q.u > 0 ? 1 : -1]) put(k, q.c, dir, Math.max(12, (dir > 0 ? q.s : L - q.s) - (k === 's_bus' || k === 's_park' ? 6 : 28)), { gap: 70 }); }
-  if (!add.length || !only && add.length < 3) return 0; if (!only) ed.push(); for (const k of new Set(add.map(a => a.k))) if (!kitReady(PROP[k])) ed.needKit(kitOf(PROP[k])); for (const o of add) ed.objs.add({ i: ed.oid++, ...o }); ed.changed(); return add.length;
+  if (add.length < 3) return 0; ed.push(); for (const k of new Set(add.map(a => a.k))) if (!kitReady(PROP[k])) ed.needKit(kitOf(PROP[k])); for (const o of add) ed.objs.add({ i: ed.oid++, ...o }); ed.changed(); return add.length;
 }

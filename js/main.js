@@ -717,7 +717,7 @@ let city = null, cityBusy = false;
 let resume = null;
 const goText = () => { const b = $('med').querySelector('[data-a="drive"]'); if (b) b.textContent = resume ? 'Ехать дальше' : 'Поездить'; };
 function editHere() {
-  if (!playing || !WM?.isCity || cityBusy || P.crashed) return; if (med?.locked) { note('Этот город строит автор игры. Свой можно построить в меню'); return; }
+  if (!playing || !WM?.isCity || cityBusy || P.crashed) return; if (med?.locked) { return; }
   const x = -P.u, z = P.s, sn = Math.sin(P.psi), cs = Math.cos(P.psi); resume = { x, z, y: P._y, tx: sn, tz: cs, run, at: runAt, t: performance.now() };
   leaveWorld(); playing = false; paused = false; for (const k of ['pause', 'over', 'hud', 'touch']) $(k).hidden = true;
   const m = getMed(); Object.assign(m.cam, { x: x + sn * 12, z: z + cs * 12, y: resume.y, dist: 95, yaw: P.psi + Math.PI, pitch: 0.72, p3: 0.72, top: false, k: 0 }); m.anim = null; Object.assign(m.vel, { x: 0, z: 0, yaw: 0 }); m.viewBtn();
@@ -747,7 +747,9 @@ async function startCity(slot) {
     slimShadow(); camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); setTimeout(() => $('fade').classList.remove('on'), 250);
   } catch (e) { console.error('city', e); $('menu').hidden = false; $('fade').classList.remove('on'); note('Не получилось открыть город: ' + e.message); } finally { cityBusy = false; }
 }
+let author = false;   // конструктор есть только у автора города
 function openMapEditor() {
+  if (!author) return;
   if (!garage || !worldReady || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; }
   getMed('own').use(med.slot && resume ? med.slot : 'own');   // автору use() всегда открывает город
   $('menu').hidden = true; audio.update(null, false);
@@ -825,7 +827,7 @@ $('btn-snd').onclick = e => { e.stopPropagation(); audio.init(); const c = audio
 setInterval(updSnd, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && audio.ctx) audio.unlock(); });
 $('btn-run').onclick = openPicker; $('btn-world').onclick = () => openMapEditor(); $('btn-city').onclick = () => startCity('city');
-isAuthor().then(a => { if (location.hash.includes('author=')) { history.replaceState(null, '', location.pathname + location.search); note(a ? 'Готово: на этом устройстве город можно менять' : 'Код не подошёл'); } if (!a) { $('btn-city').textContent = 'Город'; $('btn-world').textContent = 'Построить свой город'; } });
+isAuthor().then(a => { if (location.hash.includes('author=')) { history.replaceState(null, '', location.pathname + location.search); note(a ? 'Готово: на этом устройстве город можно менять' : 'Код не подошёл'); } author = a; $('btn-world').hidden = !a; $('btn-city').textContent = a ? 'Мой город' : 'Город'; });
  $('btn-again').onclick = () => drag ? startDrag() : startRun(); $('btn-restart').onclick = () => drag ? startDrag() : WM && WM === track ? startTrack(track.def, lap?.mode === 'race' ? 'hot' : lap?.mode, { test: lap?.test }) : WM?.isCity ? startCity() : WM ? startWorld() : startRun();
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
 $('btn-gfx').onclick = () => { save.gfx = { high: 'ultra', ultra: '4k' }[save.gfx] || 'high'; persist(); applyGfx(); };
