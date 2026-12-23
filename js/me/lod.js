@@ -17,6 +17,13 @@ export function welded(g, ratio, err) {
   const I = [], G = g.index?.array, n = G ? G.length : P.count; for (let i = 0; i < n; i += 3) { const [a, b, c] = [0, 1, 2].map(k => id[G ? G[i + k] : i + k]); if (a !== b && b !== c && a !== c) I.push(a, b, c); }
   const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); o.setIndex(I); const r = lighter(o, ratio, err); if (r === o) return g; const q = r.toNonIndexed(); q.computeVertexNormals(); q.computeBoundingSphere(); return q;
 }
+// дальняя копия: вершины собираются по клеткам (остаётся самая внешняя — силуэт не худеет), у каждого треугольника своя развёртка
+export function blocky(g, cell) {
+  const A = g.attributes, P = A.position, n = P.count, I = g.index?.array, m = I ? I.length : n; if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox, cx = (b.min.x + b.max.x) / 2, cy = (b.min.y + b.max.y) / 2, cz = (b.min.z + b.max.z) / 2, M = new Map(), id = new Int32Array(n), rep = [], far = i => Math.hypot(P.getX(i) - cx, P.getY(i) - cy, P.getZ(i) - cz), f = (v, lo) => Math.floor((v - lo) / cell + 0.5);
+  for (let i = 0; i < n; i++) { const k = f(P.getX(i), b.min.x) * 4194304 + f(P.getY(i), b.min.y) * 2048 + f(P.getZ(i), b.min.z); let q = M.get(k); if (q === undefined) { M.set(k, q = rep.length); rep.push(i); } else if (far(i) > far(rep[q])) rep[q] = i; id[i] = q; }
+  const S = new Set(), T = []; for (let i = 0; i < m; i += 3) { const v = [0, 1, 2].map(c => (I ? I[i + c] : i + c)), [a, c, e] = v.map(q => id[q]); if (a === c || c === e || a === e) continue; const k = [a, c, e].sort((x, y) => x - y).join(); if (S.has(k)) continue; S.add(k); T.push(...v); } if (T.length < 12 || T.length > m * 0.8) return g;
+  const o = new THREE.BufferGeometry(); for (const k in A) { const a = A[k], w = a.itemSize, F = new Float32Array(T.length * w), geo = k === 'position'; T.forEach((v, i) => { const q = geo ? rep[id[v]] : v; for (let c = 0; c < w; c++) F[i * w + c] = a.getComponent(q, c); }); o.setAttribute(k, new THREE.BufferAttribute(F, w)); } o.computeBoundingSphere(); return o;
+}
 // куски, связанные треугольниками (ветки, пучки листьев)
 export function pieces(g) {
   const I = g.index.array, p = Int32Array.from({ length: g.attributes.position.count }, (_, i) => i), f = i => { while (p[i] !== i) i = p[i] = p[p[i]]; return i; };

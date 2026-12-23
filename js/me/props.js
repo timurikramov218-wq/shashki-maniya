@@ -3,7 +3,7 @@
 // рисуется. Модели предметов (models/w_*.glb, trackkit) качаются, когда понадобились; общие наборы игры — при запуске.
 import * as THREE from 'three';
 import { real } from './real.js';
-import { lighter, welded, tris, seen, turned, shadowFirst, shadowOnly } from './lod.js';
+import { lighter, welded, blocky, tris, seen, turned, shadowFirst, shadowOnly } from './lod.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MODELS, MODEL_ERR, loadModels, prefetchModel, buildNPC } from '../cars.js';
 import { TEX, PHOTO } from '../textures.js';
@@ -122,7 +122,7 @@ function flatten(node, keep) {
 }
 const OWN = new Map(), own = m => { let c = OWN.get(m); if (!c) { c = m.clone(); c.userData = { ...m.userData }; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; OWN.set(m, c); } return c; };   // краска зданий, собранных кодом: своя, чтобы штукатурка не легла на скамейки и фонари
 const boxOf = parts => { const b = new THREE.Box3(); for (const [g] of parts) { g.computeBoundingBox(); b.union(g.boundingBox); } return b; };
-function wk(parts) { for (const [, m] of parts) if (!m.userData.wk) { m.userData.wk = 1; m.envMapIntensity = 0.55; if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = 0.35; } if (!m.map && m.color.r > 0.75 && m.color.g > 0.75 && m.color.b > 0.75) m.color.multiplyScalar(0.68);   // белые крыши не слепят
+function wk(parts) { for (const [, m] of parts) if (!m.userData.wk) { m.userData.wk = 1; m.envMapIntensity = 0.55; if (m.userData.glass) { m.transparent = true; m.opacity = 0.35; } if (!m.map && m.color.r > 0.75 && m.color.g > 0.75 && m.color.b > 0.75) m.color.multiplyScalar(0.68);   // белые крыши не слепят
       if (m.map) m.map.anisotropy = 8; if (m.alphaTest > 0 || (m.transparent && !/glass/i.test(m.name))) { m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide; } } return parts; }
 const raw = (kit, name) => { const n = MODELS.get(kit)?.getObjectByName(name); return n ? wk(flatten(n)) : null; };   // часть набора как есть, без сдвига к середине
 // однотонные части модели (без картинок) — одна часть с цветом в вершинах: вместо пяти вызовов рисования один
@@ -269,7 +269,7 @@ export class PropLayer {
     for (const k of this.K.values()) k.items.length = 0; this.plinth.items.length = 0;
     for (const o of list) { if (PROP[o.k].field || o.k === 'd_tlight') continue; const k = this.get(o); if (!k) continue; k.items.push(o);   // светофоры рисует signals.js
       if (o.fd > 0.35 && PROP[o.k].bld) this.plinth.items.push([o, k]); }
-    for (const [key, k] of this.K) if (k.txt && !k.items.length && k.im) { for (const im of [...k.im, ...k.lo, ...k.shM]) { this.group.remove(im); im.dispose(); } for (const [g, m] of k.parts) { g.dispose(); if (m.userData.own) { m.map?.dispose(); m.dispose(); } } this.K.delete(key); }   // старые надписи не копятся
+    for (const [key, k] of this.K) if (k.txt && !k.items.length && k.im) { for (const im of [...k.im, ...k.lo, ...k.ti, ...k.shM]) { this.group.remove(im); im.dispose(); } for (const [g, m] of k.parts) { g.dispose(); if (m.userData.own) { m.map?.dispose(); m.dispose(); } } this.K.delete(key); }   // старые надписи не копятся
     this.eye.x = 1e9;
   }
   drop(o) { const k = this.K.get(this.key(o)), i = k ? k.items.indexOf(o) : -1; if (i >= 0) { k.items.splice(i, 1); this.eye.x = 1e9; } return i >= 0; }
@@ -281,13 +281,14 @@ export class PropLayer {
   refresh(ex, ey, ez, w = null) {
     if (Math.hypot(ex - this.eye.x, ey - this.eye.y, ez - this.eye.z) < 6 && !turned(w, this.w)) return; this.eye.set(ex, ey, ez); this.w = w; this.syncLots(); this.lots.see(ex, ey, ez);
     for (const k of this.K.values()) {
-      const n = k.items.length, all = k.im ? [...k.im, ...k.lo, ...k.shM] : []; if (!n) { for (const im of all) im.count = 0, im.visible = false; continue; }
-      if (n > k.cap) { for (const im of all) { this.group.remove(im); im.dispose(); } k.im = []; k.lo = []; k.shM = []; k.cap = Math.max(4, 2 ** Math.ceil(Math.log2(n)));
-        if (!k.lite) { const T = k.parts.reduce((s, [g]) => s + tris(g), 0); k.lite = T > 700 && !PROP[k.key.split('#')[0]].full ? k.parts.map(([g, m]) => { let q = lighter(g, T > 12000 ? 0.12 : 0.25, T > 12000 ? 0.04 : 0.025); if (q === g && !m.map && !m.vertexColors && tris(g) > 600) q = welded(g, 0.1, 0.03); return [q, m]; }) : k.parts; k.same = k.lite.every((p, i) => p[0] === k.parts[i][0]); }
-        for (const [g, m] of k.parts) this.mesh(k.im, g, m, k.cap, k.same); if (k.same) k.im.forEach(shadowFirst); else for (const [g, m] of k.lite) { this.mesh(k.lo, g, m, k.cap, false); if (!m.transparent) { const im = shadowOnly(g, m, k.cap); if (m.userData.depth) im.customDepthMaterial = m.userData.depth; this.group.add(im); k.shM.push(im); } } }
-      const R = k.size / 2, D1 = Math.min(95, 22 + k.size * 1.2), DS = 80 + R, L = []; for (const o of k.items) { const s = PROP[o.k].sc ? o.sc || 1 : 1, d = Math.hypot(o.x - ex, o.y - ey, o.z - ez); if (d < k.far * s) L.push([d, o]); } L.sort((a, b) => a[0] - b[0]);
-      let c = 0, l = 0, sh = 0; for (const [d, o] of L) { const near = d < DS; this.m4(o); if (near && !k.same) { for (const im of k.shM) im.setMatrixAt(sh, M4); sh++; } if (!(near && k.same) && d > 25 + R && !seen(w, o.x, o.z, R + 3)) continue; if (k.same || d < D1) { for (const im of k.im) im.setMatrixAt(c, M4); c++; if (near && k.same) sh = c; } else { for (const im of k.lo) im.setMatrixAt(l, M4); l++; } }
-      const put = (Q, n) => { for (const im of Q) { im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; if (n) im.computeBoundingSphere(); } }; put(k.im, c); put(k.lo, l); if (k.same) for (const im of k.im) im.userData.sh = sh; else for (const im of k.shM) { im.userData.sh = sh; im.visible = sh > 0; im.instanceMatrix.needsUpdate = true; }
+      const n = k.items.length, all = k.im ? [...k.im, ...k.lo, ...k.ti, ...k.shM] : []; if (!n) { for (const im of all) im.count = 0, im.visible = false; continue; }
+      if (n > k.cap) { for (const im of all) { this.group.remove(im); im.dispose(); } k.im = []; k.lo = []; k.ti = []; k.shM = []; k.cap = Math.max(4, 2 ** Math.ceil(Math.log2(n)));
+        if (!k.lite) { const T = k.parts.reduce((s, [g]) => s + tris(g), 0); k.lite = T > 700 && !PROP[k.key.split('#')[0]].full ? k.parts.map(([g, m]) => { let q = lighter(g, T > 12000 ? 0.12 : 0.25, T > 12000 ? 0.04 : 0.025); if (q === g && !m.map && !m.vertexColors && tris(g) > 600) q = welded(g, 0.1, 0.03); return [q, m]; }) : k.parts; k.same = k.lite.every((p, i) => p[0] === k.parts[i][0]);
+          k.tiny = k.lite.reduce((s, [g]) => s + tris(g), 0) > 2500 && !k.same && k.size < 9 ? k.parts.map(([g, m]) => [blocky(g, /wheel/i.test(m.name) ? 0.2 : 0.15), m]) : null; }   // машины на стоянках: третья копия для дальнего плана
+        for (const [g, m] of k.parts) this.mesh(k.im, g, m, k.cap, k.same); if (k.same) k.im.forEach(shadowFirst); else for (const [g, m] of k.lite) { this.mesh(k.lo, g, m, k.cap, false); if (!m.transparent) { const im = shadowOnly(g, m, k.cap); if (m.userData.depth) im.customDepthMaterial = m.userData.depth; this.group.add(im); k.shM.push(im); } } if (k.tiny) for (const [g, m] of k.tiny) this.mesh(k.ti, g, m, k.cap, false); }
+      const R = k.size / 2, D1 = Math.min(95, 22 + k.size * 1.2), D2 = k.tiny ? 72 : 1e9, DS = 80 + R, L = []; for (const o of k.items) { const s = PROP[o.k].sc ? o.sc || 1 : 1, d = Math.hypot(o.x - ex, o.y - ey, o.z - ez); if (d < k.far * s) L.push([d, o]); } L.sort((a, b) => a[0] - b[0]);
+      let c = 0, l = 0, y = 0, sh = 0; for (const [d, o] of L) { const near = d < DS; this.m4(o); if (near && !k.same) { for (const im of k.shM) im.setMatrixAt(sh, M4); sh++; } if (!(near && k.same) && d > 25 + R && !seen(w, o.x, o.z, R + 3)) continue; if (k.same || d < D1) { for (const im of k.im) im.setMatrixAt(c, M4); c++; if (near && k.same) sh = c; } else if (d < D2) { for (const im of k.lo) im.setMatrixAt(l, M4); l++; } else { for (const im of k.ti) im.setMatrixAt(y, M4); y++; } }
+      const put = (Q, n) => { for (const im of Q) { im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; if (n) im.computeBoundingSphere(); } }; put(k.im, c); put(k.lo, l); put(k.ti, y); if (k.same) for (const im of k.im) im.userData.sh = sh; else for (const im of k.shM) { im.userData.sh = sh; im.visible = sh > 0; im.instanceMatrix.needsUpdate = true; }
     }
     const L = this.plinth, n = L.items.length;   // цоколи под домами на склоне
     if (n > L.cap) { if (L.im) { this.group.remove(L.im); L.im.dispose(); } const a = []; L.cap = Math.max(8, n * 2); this.mesh(a, new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0), mat('plinth', { map: PHOTO.concrete_d || null, normalMap: PHOTO.concrete_n || null, color: 0xd8d2c6, roughness: 0.92 }), L.cap); L.im = a[0]; }

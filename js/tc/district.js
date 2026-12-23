@@ -40,6 +40,8 @@ export class District {
   }
   cls(x, z) { const i = Math.floor((x - X0) / Q), j = Math.floor((z - Z0) / Q); return i < 0 || j < 0 || i >= NX || j >= NZ ? 0 : this.K[j * NX + i]; }
   y(x, z) { const c = this.cls(x, z); return c === 11 ? this.dk.get(Math.floor((z - Z0) / Q) * NX + Math.floor((x - X0) / Q)) ?? H0 + 0.17 : c ? H0 + LIFT[c] : undefined; }
+  // настил поверх газона: клетки помнят высоту, трава под ним не растёт
+  pave(R, y) { const B = R.reduce((a, p) => [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])], [1e9, 1e9, -1e9, -1e9]); for (let x = B[0]; x < B[2]; x += 0.25) for (let z = B[1]; z < B[3]; z += 0.25) if (inside(R, x, z)) { const k = Math.floor((z - Z0) / Q) * NX + Math.floor((x - X0) / Q); this.K[k] = CL.deck; this.dk.set(k, y); } }
   hard(x, z) { const c = this.cls(x, z); return c > 2 && c !== 9; }
   sunk(x, z) { return this.cls(x, z) > 0; }
   // твёрдое: стены домов — общая сетка, столбики и деревянная мелочь — круги
@@ -55,7 +57,7 @@ export class District {
     const T = new Map(), N = new Map(), buf = (M, k) => { let b = M.get(k); if (!b) M.set(k, b = new Geo(1024)); return b; }, G = this.d.ground, V = p => new THREE.Vector2(p[0], p[1]);
     for (const k in G) for (const q of G[k]) { const pv = k === 'pave', R = (pv ? q.slice(1) : q).map(r => dec(r)), b = buf(T, this.tileOf(R[0])), y = LV[k]; b.k = [pv ? 2 : KIND[k], pv ? q[0] : Math.abs(Math.round(R[0][0][0])) % 7, 0, 0]; let F; try { F = THREE.ShapeUtils.triangulateShape(R[0].map(V), R.slice(1).map(h => h.map(V))); } catch (e) { continue; } const A = R.flat(), i0 = b.n; for (const p of A) b.v(p[0], y, p[1], 0, 1, 0, 0, 0); for (const [i, j, m] of F) { const a = A[i], c = A[j], e = A[m], s = (c[0] - a[0]) * (e[1] - a[1]) - (c[1] - a[1]) * (e[0] - a[0]); s < 0 ? b.t(i0 + i, i0 + j, i0 + m) : b.t(i0 + i, i0 + m, i0 + j); } }
     // пол под домами: видно в нишах первых этажей и под навесами
-    for (const o of this.B.values()) { if (o.t.b === 'roof') continue; const b = buf(T, this.tileOf(o.R)), i0 = b.n; b.k = [2, 3, 0, 0]; let F; try { F = THREE.ShapeUtils.triangulateShape(o.R.map(V), []); } catch (e) { continue; } for (const p of o.R) b.v(p[0], H0 + 0.112, p[1], 0, 1, 0, 0, 0); for (const [i, j, m] of F) { const a = o.R[i], c = o.R[j], e = o.R[m], s = (c[0] - a[0]) * (e[1] - a[1]) - (c[1] - a[1]) * (e[0] - a[0]); s < 0 ? b.t(i0 + i, i0 + j, i0 + m) : b.t(i0 + i, i0 + m, i0 + j); } }
+    for (const o of this.B.values()) { if (o.t.b === 'roof') continue; const b = buf(T, this.tileOf(o.R)), i0 = b.n; b.k = [2, 3, 0, 0]; let F; const A = [o.R, ...o.H].flat(); try { F = THREE.ShapeUtils.triangulateShape(o.R.map(V), o.H.map(h => h.map(V))); } catch (e) { continue; } for (const p of A) b.v(p[0], H0 + 0.112, p[1], 0, 1, 0, 0, 0); for (const [i, j, m] of F) { const a = A[i], c = A[j], e = A[m], s = (c[0] - a[0]) * (e[1] - a[1]) - (c[1] - a[1]) * (e[0] - a[0]); s < 0 ? b.t(i0 + i, i0 + j, i0 + m) : b.t(i0 + i, i0 + m, i0 + j); } }
     // бордюры: узкая полоска с двумя боками
     for (const [kind, top, w] of [['g', H0 + 0.215, 0.06], ['a', H0 + 0.15, 0.07]]) for (const l of this.d.curbs[kind]) {
       const cl = l[0], P = dec(l.slice(1)); if (P.length < 2) continue; const b = buf(N, this.tileOf(P)), n = P.length, S = cl ? n : n - 1; b.k = [7, 0, 0, 0];
@@ -100,7 +102,7 @@ export class District {
   }
   async build() {
     this.fm = facMat(); this.cm = facMat(true); this.gl = glsMat(); const t0 = performance.now(); let last = t0; const step = async (s) => { if (performance.now() - last > 60) { this.flush(); if (s) this.ed.busy(s); await new Promise(r => setTimeout(r, 0)); last = performance.now(); } };
-    this.groundMeshes(); await step('Строю Ташкент-Сити: улицы и парк…'); this.water(); this.horizon(); await buildAll(this, step); this.flush(); this.ledM = this.mesh(this.led, this.fm, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); this.ed.scene.add(this.group); this.ms = Math.round(performance.now() - t0);
+    this.groundMeshes(); await step('Строю Ташкент-Сити: улицы и парк…'); this.water(); this.horizon(); await buildAll(this, step); this.flush(); this.ledM = this.mesh(this.led, this.fm, false); if (this.ledM) this.ledM.name = 'led'; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); this.ed.scene.add(this.group); this.ms = Math.round(performance.now() - t0);
   }
   refresh(E, cam, w, night, t) {
     NT.value = night; TM.value = t; if (this.fount) this.fount.material.userData.sun.value = 0.35 + 0.65 * (1 - night); if (this.ledM) this.ledM.visible = night > 0.03; if (this.hz) { this.hz.visible = night > 0.03; this.hz.material.uniforms.uR.value = Math.max(1, (typeof innerHeight === 'number' ? innerHeight : 800) * Math.min(2, globalThis.devicePixelRatio || 1) / 900); } const c = cam.position; for (const [m, b, r] of this.near) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), d2 = dx * dx + dy * dy + dz * dz, q = m.visible ? r * 1.06 : r; m.visible = d2 < q * q; } for (const f of this.tickers) f(t, night, E);

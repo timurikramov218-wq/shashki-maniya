@@ -11,7 +11,7 @@ for f in sorted(glob.glob(SRC + '/m_[an]*.json')):
     try:
         for e in json.load(open(f))['elements']: E.setdefault((e['type'], e['id']), e)
     except Exception as x: print(f, x)
-N = {e['id']: e for e in E.values() if e['type'] == 'node'}; W = {e['id']: e for e in E.values() if e['type'] == 'way'}
+N = {e['id']: e for e in E.values() if e['type'] == 'node'}; W = {e['id']: e for e in E.values() if e['type'] == 'way'}; RL = {e['id']: e for e in E.values() if e['type'] == 'relation'}
 LA = 41.3145; KX = 111320 * math.cos(math.radians(LA)); KY = 110574; CX, CY = 50, 235   # центр карты в метрах от точки 69.2475, 41.3145
 loc = lambda lon, lat: ((lon - 69.2475) * KX, (lat - LA) * KY)
 g = lambda x, y: (x - CX, CY - y)                       # местные метры (восток, север) → координаты игры (x, z)
@@ -22,6 +22,13 @@ def poly(w):
     p = pts(w)
     if len(p) < 4: return None
     q = Polygon(p); q = q if q.is_valid else q.buffer(0); return q if q.area > 0.3 else None
+
+# составной контур (отношение multipolygon): внешние линии минус внутренние — дома с дворами, большие площади
+def mpoly(r):
+    from shapely.ops import polygonize
+    L = {k: [LineString(pts(W[m['ref']])) for m in r.get('members', []) if m['type'] == 'way' and (m['role'] or 'outer') == k and m['ref'] in W and len(pts(W[m['ref']])) > 1] for k in ('outer', 'inner')}
+    f = lambda q: unary_union([p.buffer(0) for p in polygonize(unary_union(q))]) if q else Polygon()
+    p = f(L['outer']).difference(f(L['inner'])); return p if p.area > 0.3 else None
 
 # ---------- улицы: узлы и перегоны (метры от точки отсчёта, x — восток, y — север) ----------
 J = {'SW': (-503, -290), 'NW': (-401, 822), 'NE': (602, 740), 'SE': (494, -346), 'KS': (-414, -298), 'KP': (-43, -317), 'KY': (259, -334), 'EU': (521, -30), 'AH': (582, 634), 'EZ': (563, 395), 'NS': (-350, 824),
@@ -70,9 +77,18 @@ for w in ways:
         p = poly(w)
         if p is None or not RING.contains(p.centroid): continue
         (bld if 'building' in t else part)[w['id']] = (p, t)
+for i, r in RL.items():                                     # дома с внутренним двором
+    t = T(r)
+    if t.get('type') == 'multipolygon' and ('building' in t or 'building:part' in t):
+        p = mpoly(r)
+        if p is not None and RING.contains(p.centroid): (bld if 'building' in t else part)[i] = (p, t)
 own = unary_union([p for p, t in bld.values()])            # части без общего контура (второй ряд Boulevard) — тоже дома
 solo = {i for i, (p, t) in part.items() if p.intersection(own).area < p.area * 0.4}
 L = {k: [] for k in ('grass', 'flower', 'pave', 'ped', 'asph', 'park', 'cyc', 'play', 'steps', 'pool', 'court')}; bridges = []; stairs = []; tunnels = []; lots = []; shel = []; foot = []
+for i, r in RL.items():                                     # площади и пешеходные улицы из составных контуров
+    if T(r).get('type') == 'multipolygon' and T(r).get('highway') in ('pedestrian', 'footway'):
+        a = mpoly(r)
+        if a is not None and a.intersects(near): L['ped'].append(a); print('площадь', i, round(a.area), 'м²')
 for w in ways:
     t = T(w); h = t.get('highway'); P = pts(w)
     if len(P) < 2 or not LineString(P).intersects(near): continue
@@ -105,6 +121,9 @@ for w in ways:
         elif t.get('amenity') == 'shelter': shel.append(a)
         elif t.get('natural') == 'water' or t.get('amenity') == 'fountain':
             if w['id'] != 790949359: L['pool'].append(a)
+# «Бульвар»: полоса у магазинов вымощена (на фото — широкий тротуар с террасами), газоны — только те, что есть на карте
+BLV = unary_union([Polygon(bld[i][0].exterior) for i in (790953463, 790953474, 790953480, 10987179, 10987180, 10987181, 10987182, 12173383, 1221686124) if i in bld])
+L['ped'].append(BLV.buffer(8.6, join_style='mitre').difference(BLV).difference(unary_union(L['grass'])))
 # велодорожки вдоль улиц (красные, с жёлтым кантом) и полоса кустов у южной улицы
 def side(pp, off, x0, x1): l = LineString([g(*(J[q] if isinstance(q, str) else q)) for q in pp]).offset_curve(off); return l.intersection(box(x0 - CX, -999, x1 - CX, 999))
 SOUTH = [(-164, 30), (-76, 19), 'UP', (119, 1), (160, -3), 'UY']; NORTH = ['ZW', (-85, 454), (67, 440), (189, 429), 'ZH']

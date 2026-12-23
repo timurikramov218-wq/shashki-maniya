@@ -313,9 +313,14 @@ export async function loadModels(list) {
     // не скачалось или не разобралось — ещё две попытки
     for (let i = 0; i < 3 && !MODELS.has(id); i++) {
       if (i) await new Promise(r => setTimeout(r, i * 1500));
-      try { const buf = await prefetchModel(id, url, i > 0); MODELS.set(id, (await L.parseAsync(buf, '')).scene); MODEL_ERR.delete(id); }
+      try { const buf = await prefetchModel(id, url, i > 0); MODELS.set(id, plainGlass((await L.parseAsync(buf, '')).scene)); MODEL_ERR.delete(id); }
       catch (e) { console.warn('model', id, e); MODEL_ERR.set(id, String(e && e.message || e)); forget(assetUrl(url)); } finally { BYTES.delete(id); }
     } }));
+}
+
+// стекло с «преломлением» заставляет движок рисовать весь мир второй раз за кадр; обычное прозрачное с тем же затемнением выглядит так же
+function plainGlass(root) {
+  root.traverse(o => { for (const m of o.isMesh ? [].concat(o.material) : []) if (m.transmission > 0) { const c = m.color, l = Math.min(c.r, c.g, c.b) * m.transmission; if (l > 0.1) { m.opacity *= 1 - l; c.multiplyScalar(1 - m.transmission); } m.transmission = 0; m.userData.glass = 1; } }); return root;
 }
 
 // ----- главная машина из GLB: масштаб под реальную длину, колёса на отдельных осях, кузов отдельно (крен) -----

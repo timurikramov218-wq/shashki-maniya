@@ -397,7 +397,7 @@ export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
   function tap(x, y) {
     const car = getCar(), r = canvas.getBoundingClientRect(); ndc.set((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
     rc.setFromCamera(ndc, camera);
-    const list = []; car.traverseVisible(o => { if (o.isMesh && !o.isSprite) { const m = Array.isArray(o.material) ? o.material[0] : o.material; if (!m.isShaderMaterial && m.blending !== THREE.AdditiveBlending && !(m.transparent && m.opacity < 0.3 && !m.transmission)) list.push(o); } });
+    const list = []; car.traverseVisible(o => { if (o.isMesh && !o.isSprite) { const m = Array.isArray(o.material) ? o.material[0] : o.material; if (!m.isShaderMaterial && m.blending !== THREE.AdditiveBlending && !(m.transparent && m.opacity < 0.3 && !m.userData.glass)) list.push(o); } });
     const h = rc.intersectObjects(list, false)[0]; if (!h) return onPick(null);
     let what = 'body';
     for (const w of car.userData.wheels) { let o = h.object; while (o) { if (o === w.m) { what = 'wheel'; st.wheel = w; break; } o = o.parent; } }
