@@ -26,7 +26,7 @@ const KINDS = [...Object.keys(BLD), ...Object.keys(NAT), ...Object.keys(PROP)], 
 const BSIZE = { S: 14, M: 32, L: 70, XL: 150 };
 const TER = [['up', 'Поднять'], ['down', 'Опустить'], ['flat', 'Выровнять'], ['smooth', 'Сгладить'], ['water', 'Вода'], ['sand', 'Песок'], ['rock', 'Камень'], ['dry', 'Сухая трава'], ['grass', 'Трава']];
 const TIMES = [['День', 13.2], ['Вечер', 19.15], ['Ночь', 23.2], ['Утро', 7.4]];
-const isB = k => !!BLD[k] || !!PROP[k]?.bld, isN = k => !!NAT[k] || PROP[k]?.c === 'nat';   // здание; растение или камень
+const Q90 = Math.PI / 2, Q15 = Math.PI / 12, isB = k => !!BLD[k] || !!PROP[k]?.bld, isN = k => !!NAT[k] || PROP[k]?.c === 'nat';   // здание; растение или камень
 const v0 = D => typeof D.d === 'number' ? D.d : 0;   // вид по умолчанию
 const inCat = c => Object.entries(PROP).filter(([, p]) => p.c === c);
 const FOV = 50, FOV2 = 7, TAN = Math.tan(FOV * Math.PI / 360), TOP = Math.PI / 2, PMIN = -0.35, DMIN = 7, DMAX = 4200;
@@ -245,7 +245,7 @@ export class MapEditor {
     if (k === 'road') h = `<div class="me-row">${chips(Object.entries(RT).map(([v, t]) => [v, t.name]), this.roadT, 'rt')}</div>
       <div class="me-row">${chips([['road', 'По точкам'], ['draw', 'Рисовать'], ['lights', 'Светофоры']], this.roadMode, 'rm')}${this.roadMode === 'lights' ? '<button class="me-chip" data-a="tlall">Поставить везде</button>' : ''}<button class="me-chip${this.traffic?.on ? ' on' : ''}" data-a="cars">Машины</button><button class="me-chip me-tun${this.tunOn ? ' on' : ''}" data-a="tun"${this.roadMode === 'lights' ? ' disabled' : ''}>Туннель</button><button class="me-chip me-tun${this.brgOn ? ' on' : ''}" data-a="brg"${this.roadMode === 'lights' ? ' disabled' : ''}>Мост</button><button class="me-chip me-go" data-a="done"${this.chain == null ? ' disabled' : ''}>Готово</button></div>
       ${this.brgOn && this.roadMode !== 'lights' ? `<div class="me-row">${chips(Object.entries(BST), String(this.bs), 'bst')}<span class="me-lab">Высота ${this.bh} м</span><button class="me-chip" data-a="bht:-">−</button><button class="me-chip" data-a="bht:+">+</button></div>` : ''}`;
-    else if (k === 'build') h = `<div class="me-row">${chips(BCATS, this.bldCat, 'bcat')}</div><div class="me-pal">${Object.entries(BLD).filter(([v]) => (BWAS[v] || 'bld') === this.bldCat).map(([v, b]) => `<button class="me-item${v === this.item ? ' on' : ''}" data-a="item:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${b.name}</span></button>`).join('')}${more(this.bldCat, this.item, 'item')}</div>`;
+    else if (k === 'build') h = `<div class="me-row">${chips(BCATS, this.bldCat, 'bcat')}<button class="me-chip" data-a="square">⊞ Выровнять все</button></div><div class="me-pal">${Object.entries(BLD).filter(([v]) => (BWAS[v] || 'bld') === this.bldCat).map(([v, b]) => `<button class="me-item${v === this.item ? ' on' : ''}" data-a="item:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${b.name}</span></button>`).join('')}${more(this.bldCat, this.item, 'item')}</div>`;
     else if (k === 'props') h = `<div class="me-row">${chips(CATS, this.propCat, 'cat')}</div><div class="me-pal">${more(this.propCat, this.propItem, 'prop')}</div>`;
     else if (k === 'nature') h = `<div class="me-pal">${Object.entries(NAT).map(([v, b]) => `<button class="me-item${v === this.natItem ? ' on' : ''}" data-a="nat:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${b.name}</span></button>`).join('')}${more('nat', this.natItem, 'nat')}
         ${Object.entries(FOREST).map(([v, b]) => `<button class="me-item me-forest${v === this.natItem ? ' on' : ''}" data-a="nat:${v}"><canvas data-th="${b.mix[0][0]}" width="112" height="84"></canvas><span>${b.name}</span><em>кисть</em></button>`).join('')}</div>
@@ -262,6 +262,7 @@ export class MapEditor {
     else if (k === 'drive') { this.endChain(); this.o.onDrive && this.o.onDrive(); }
     else if (k === 'cars') { this.traffic.set(!this.traffic.on); this.panel(); this.toast(this.traffic.on ? 'Машины ездят по дорогам' : 'Машины убраны'); }
     else if (k === 'tlall') { this.push(); const n = this.roads.lightsAll(null, true); if (!n) this.undoS.pop(); this.marksUpd(); this.changed(); this.toast(n ? 'Поставлены светофоры: ' + n : 'Светофоры уже стоят на всех перекрёстках'); }
+    else if (k === 'square') this.squareAll();
     else if (k === 'undo') this.undo(); else if (k === 'redo') this.redo();
     else if (k === 'v') this.setTop(v === '2');
     else if (k === 'bcat') { this.bldCat = v; this.item = (Object.keys(BLD).find(q => (BWAS[q] || 'bld') === v)) || inCat(v)[0][0]; this.panel(); }
@@ -355,7 +356,7 @@ export class MapEditor {
       if (v === 'del') { this.push(); this.objs.remove(o.i); this.select(null); this.changed(); return; }
       if (v === 'copy') { this.push(); const q = { ...o, i: this.oid++ }; if (B) { const [hw] = dims(o); q.x += Math.cos(o.r) * hw * 2; q.z -= Math.sin(o.r) * hw * 2; } else if (D) { const [hw] = dims(o), g = D.bld || D.field ? 1 : D.side === 'along' ? 0 : D.side === 'car' ? 0.6 : Math.max(1, hw * 0.6); q.x += Math.cos(o.r) * (hw * 2 + g); q.z -= Math.sin(o.r) * (hw * 2 + g); } else { q.x += 6; q.z += 3; } this.objs.add(q); this.select({ obj: q.i }); this.changed(); return; }
       this.push();
-      if (v === 'rl' || v === 'rr') o.r += (v === 'rl' ? 1 : -1) * Math.PI / 12;
+      if (v === 'rl' || v === 'rr') { const s = v === 'rl' ? 1 : -1; if (isB(o.k) || D?.field) this.turn(o, s); else o.r += s * Q15; }
       else if (v === 'r2') o.r += Math.PI;
       else if (v === 'face') { if (D && !D.bld && !D.field) this.standAt(o, true); else this.faceRoad(o, true); }
       else if (v === 'seed') o.s = (Math.random() * 1e6 | 0) + 1;
@@ -401,12 +402,23 @@ export class MapEditor {
     else if (side === 'over') { o.r = Math.atan2(-hx, -hz); to(0); o.w = clamp(Math.ceil(R.hwO + 0.4) * 2, D.w[0], D.w[1]); }
     else if (side === 'face') { o.r = Math.atan2(-rx, -rz); to(R.sw > 0 && hd < 0.9 ? R.hwO - hd - 0.25 : R.hwO + 0.4 + hd); }
   }
-  // дом — фасадом к ближайшей дороге (и вплотную к тротуару)
+  // куда здесь «ровно»: вдоль ближайшей дороги (до 70 м), а если её нет — по сетке карты
+  axis(o) { const q = this.roads.line(o.x, o.z, 70); return q ? Math.atan2(q.nx, q.nz) : 0; }
+  skew(o) { const d = (o.r - this.axis(o)) / Q90; return Math.abs(d - Math.round(d)) * Q90; }
+  square(o) { const a = this.axis(o); o.r = wrap(a + Math.round((o.r - a) / Q90) * Q90); }
+  turn(o, s) { const a = this.axis(o), k = (o.r - a) / Q15, n = Math.round(k); o.r = wrap(a + (Math.abs(k - n) < 0.04 ? n + s : s > 0 ? Math.ceil(k) : Math.floor(k)) * Q15); }
+  // дом — фасадом к ближайшей дороге, параллельно ей и вплотную к тротуару; дороги рядом нет — ровно по сетке
   faceRoad(o, force) {
-    const [hw, hd] = dims(o), q = this.roads.nearestEdge(o.x, o.z, hd + 26); if (!q) return false;
-    const R = RT[q.e.t], dc = q.d + R.hwC; if (!force && dc > R.hwO + hd + 22) return false;
-    let fx = q.x - o.x, fz = q.z - o.z; const l = Math.hypot(fx, fz); if (l < 0.01) { const e = q.e, A = this.roads.nodes.get(e.a), B = this.roads.nodes.get(e.b); fx = -(B.z - A.z); fz = B.x - A.x; } const fl = Math.hypot(fx, fz); fx /= fl; fz /= fl;
-    o.r = Math.atan2(fx, fz); const off = R.hwO + 0.6 + hd; o.x = q.x - fx * off; o.z = q.z - fz * off; return true;
+    const [hw, hd] = dims(o), q = this.roads.line(o.x, o.z, Math.max(70, hd + 26), hw); if (!q) { this.square(o); return false; }
+    o.r = Math.atan2(-q.nx, -q.nz); const R = q.R; if (q.d + R.hwC > R.hwO + hd + (force ? 26 : 22)) return false;
+    const off = R.hwO + 0.6 + hd + q.out; o.x = q.x + q.nx * off; o.z = q.z + q.nz * off;
+    const s = this.roads.slide(o.x, o.z, q.tx, q.tz, hw, hd); o.x += q.tx * s; o.z += q.tz * s; return true;
+  }
+  // все дома на карте — ровно: поворот до ближайшей стены, а кто после этого вылез на дорогу — отодвинуть
+  squareAll() {
+    const L = [...this.objs.list.values()].filter(o => isB(o.k) && this.skew(o) > 0.004); if (!L.length) { this.toast('Все дома уже стоят ровно'); return; } this.push();
+    for (const o of L) { const [hw, hd] = dims(o), q = this.roads.line(o.x, o.z, 70, hw), ext = () => { const f = Math.abs(Math.sin(o.r) * q.nx + Math.cos(o.r) * q.nz); return f * hd + Math.sqrt(Math.max(0, 1 - f * f)) * hw; }, W = q && q.R.hwO + q.out, e0 = q && ext(); this.square(o); if (q && q.a >= W + e0 - 0.5) { const d = W + 0.4 + ext() - q.a; if (d > 0) { o.x += q.nx * d; o.z += q.nz * d; } } this.objs.place(o); }   // раньше на дорогу не заходил — и теперь не должен
+    this.objs.touchAll(); this.objs.propsDirty = this.objs.fields.dirty = this.graphDirty = true; this.selDraw(); this.changed(); this.toast('Выровнено домов: ' + L.length);
   }
   // ---------- жесты ----------
   down(e) {
@@ -451,7 +463,7 @@ export class MapEditor {
     const g = this.g, far = Math.hypot(x - g.x0, y - g.y0) > 9; if (far) g.moved = true;
     if (g.m === 'wait') { if (!far) return; g.m = 'pan'; }
     if (g.m === 'pan') { this.drag(g, x, y, g.lx, g.ly); g.lx = x; g.ly = y; return; }
-    if (g.m === 'mobj' && far) { const o = this.objs.list.get(g.hit.obj), p = this.onPlane(x, y, g.p0.y); if (!o || !p) return; if (!g.pushed) { this.push(); g.pushed = true; this.dragging = true; }
+    if (g.m === 'mobj' && far) { const o = this.objs.list.get(g.hit.obj), p = this.onPlane(x, y, g.p0.y); if (!o || !p) return; if (!g.pushed) { this.push(); g.pushed = true; this.dragging = true; g.sq = (isB(o.k) || PROP[o.k]?.field) && this.skew(o) < 0.004; }
       o.x = clamp(p.x + g.off[0], -HM + 4, HM - 4); o.z = clamp(p.z + g.off[1], -HM + 4, HM - 4); this.objs.place(o);
       if (PROP[o.k]) this.objs.touch(o); else if (NAT[o.k]) this.objs.treesDirty = true; else { this.objs.fields.dirty = true; this.objs.selGroup.position.set(o.x, o.y, o.z); }
       this.selDraw(); return; }
@@ -467,7 +479,7 @@ export class MapEditor {
     if (g.m === 'draw') { this.lineShow(null); if (g.last && Math.hypot(g.last[0] - g.line[g.line.length - 1][0], g.last[1] - g.line[g.line.length - 1][1]) > 2) g.line.push(g.last); if (!cancel && g.line.length >= 2) { this.push(); const ids = this.roads.addRoad(g.line, this.roadT, this.snapR(), this.roadX()), last = ids && ids[ids.length - 1]; if ((this.tunOn || this.brgOn) && last) this.tunChk = last.id ?? last; this.changed(); } return; }
     if (g.m === 'mobj' || g.m === 'mnode') { this.dragging = false;
       if (g.m === 'mnode' && g.pushed) { const n = this.roads.nodes.get(g.hit.node), m = n && this.roads.nearestNode(n.x, n.z, this.snapR(), n.id); if (m) { this.roads.merge(n.id, m.id); this.select({ node: m.id }); } this.roads.dirty = true; }
-      if (g.m === 'mobj' && g.pushed) { const o = this.objs.list.get(g.hit.obj); if (o) { this.objs.place(o); this.objs.touch(o); this.selDraw(); } }
+      if (g.m === 'mobj' && g.pushed) { const o = this.objs.list.get(g.hit.obj); if (o) { if (g.sq) this.square(o); this.objs.place(o); this.objs.touch(o); this.selDraw(); } }
       if (g.pushed) { this.changed(); return; } }
     if (cancel || g.moved || g.own) return;
     this.tap(g.x0, g.y0, g.p0, g.hit);
@@ -484,7 +496,7 @@ export class MapEditor {
     if (tool === 'props' || (tool === 'build' && PROP[this.item]) || (tool === 'nature' && PROP[this.natItem])) { const dk = tool === 'props' && this.deckHit(x, y); if (dk && dk.y > p.y + 1) p = dk; this.putProp(tool === 'props' ? this.propItem : tool === 'build' ? this.item : this.natItem, p); return; }
     if (tool === 'build') { if (p.y < 0.25 && this.ter.h(p.x, p.z) < 0.2) { this.toast('Здесь вода — строй на суше'); return; }
       this.push(); const B = BLD[this.item], o = { i: this.oid++, k: this.item, x: p.x, z: p.z, r: this.cam.yaw, s: (Math.random() * 1e6 | 0) + 1, w: B.w ? B.w[2] : 0, d: B.d ? B.d[2] : 0, f: B.f ? B.f[2] : 0, sc: 1, v: 0 };
-      if (this.item !== 'castle' && this.item !== 'plaza') this.faceRoad(o);
+      if (this.item !== 'castle' && this.item !== 'plaza') this.faceRoad(o); else this.square(o);
       this.objs.add(o); this.select({ obj: o.i }); this.changed(); return; }
     if (tool === 'nature' && NAT[this.natItem]) { if (this.ter.h(p.x, p.z) < 0.1) { this.toast('Здесь вода'); return; }
       this.push(); const N = NAT[this.natItem], o = { i: this.oid++, k: this.natItem, x: p.x, z: p.z, r: Math.random() * 6.283, s: 0, w: 0, d: 0, f: 0, sc: lerp(N.sc[0], N.sc[1], 0.35 + Math.random() * 0.3), v: Math.random() * 6 | 0 };
@@ -497,7 +509,7 @@ export class MapEditor {
     if (Math.abs(p.x) > HM - 4 || Math.abs(p.z) > HM - 4) return;
     this.push(); const sc = D.sc ? D.sc[2] * (D.rnd ? 0.8 + Math.random() * 0.4 : 1) : 1, o = { i: this.oid++, k, x: p.x, z: p.z, r: D.rnd ? Math.random() * 6.283 : this.cam.yaw, s: 0, w: D.w ? D.w[2] : 0, d: D.field ? D.d[2] : 0, f: 0, sc, v: D.rnd && D.v ? Math.random() * D.v | 0 : this.lastV[k] ?? v0(D) };
     if (!kitReady(D)) { o.wait = true; this.needKit(kitOf(D)); }
-    if (D.bld || D.field) this.faceRoad(o); else this.standAt(o);
+    if (D.bld || D.field) this.faceRoad(o); else { if (!D.rnd) this.square(o); this.standAt(o); }
     this.objs.add(o); this.select({ obj: o.i }); this.changed();
   }
   // большие наборы моделей: качаются один раз, когда открыли палитру с ними или загрузили карту, где они стоят

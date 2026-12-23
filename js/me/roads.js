@@ -567,6 +567,25 @@ export class EdRoads {
     if (best) { const { p } = best, l = Math.hypot(p.dx, p.dz) || 1; best.dx = p.dx / l; best.dz = p.dz / l; const ex = x - p.x, ez = z - p.z, s = ex * best.dx + ez * best.dz; best.u = -ex * best.dz + ez * best.dx; best.x = p.x + best.dx * s; best.z = p.z + best.dz * s; }
     return best;
   }
+  // ровная линия дороги рядом с домом: направление, усреднённое на ±w метров (рука рисует с дрожью), на крутом повороте — ближняя из двух сторон.
+  // (tx, tz) — вдоль дороги, (nx, nz) — от дороги к дому, (x, z) — точка на оси напротив дома, a — расстояние до оси, out — насколько полотно выступает к дому
+  line(x, z, r, hw = 0, w = 15) {
+    let c = null, i = 0, bd = r; for (const q of this.CH) { const h = RT[q.t].hwC; for (let k = 0; k < q.p.length; k++) { const p = q.p[k]; if (p.tu === 2) continue; const d = Math.hypot(p.x - x, p.z - z) - h; if (d < bd) { bd = d; c = q; i = k; } } }
+    if (!c) return null; const P = c.p, p = P[i], R = RT[c.t]; let a = i, b = i; while (a > 0 && p.s - P[a - 1].s <= w) a--; while (b < P.length - 1 && P[b + 1].s - p.s <= w) b++;
+    const A = P[a], B = P[b]; let O = p, tx = B.x - A.x, tz = B.z - A.z; const dot = (u, v) => u.dx * v.dx + u.dz * v.dz;
+    if (dot(A, B) < 0.9) { O = dot(A, p) >= dot(B, p) ? A : B; tx = O.dx; tz = O.dz; } else if (a === b) { tx = p.dx; tz = p.dz; } else O = { x: (A.x + B.x) / 2, z: (A.z + B.z) / 2 };
+    const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; let nx = -tz, nz = tx, u = (x - O.x) * nx + (z - O.z) * nz; if (u < 0) { nx = -nx; nz = -nz; u = -u; }
+    // дом стоит прямо за концом дороги — лицом к её торцу
+    const e = i === 0 ? c.na : i === P.length - 1 ? c.nb : null; if (e != null && !c.loop && this.deg(e) === 1) { const g = i === 0 ? -1 : 1, s = ((x - p.x) * p.dx + (z - p.z) * p.dz) * g; if (s > 1 && u < R.hwO) return { R, tx: -p.dz, tz: p.dx, nx: p.dx * g, nz: p.dz * g, x: x - p.dx * g * s, z: z - p.dz * g * s, a: s + R.hwO, out: -R.hwO, d: bd }; }
+    let out = 0; const fx = x - nx * u, fz = z - nz * u; while (a > 0 && p.s - P[a - 1].s <= hw + 4) a--; while (b < P.length - 1 && P[b + 1].s - p.s <= hw + 4) b++;
+    for (let k = a; k <= b; k++) { const q = P[k]; if (Math.abs(q.dx * tx + q.dz * tz) > 0.7 && Math.abs((q.x - fx) * tx + (q.z - fz) * tz) <= hw + 2) out = Math.max(out, (q.x - fx) * nx + (q.z - fz) * nz); }
+    return { R, tx, tz, nx, nz, x: fx, z: fz, a: u, out, d: bd };
+  }
+  // сдвиг вдоль (tx, tz), чтобы прямоугольник hw×hd не залез на поперечную дорогу; 0 — и так свободно или места нет
+  slide(x, z, tx, tz, hw, hd) {
+    const F = [0, 0]; for (const c of this.CH) { const W = RT[c.t].hwO + 0.6; for (const q of c.p) { if (q.tu === 2) continue; const u = (q.x - x) * tx + (q.z - z) * tz, v = (q.x - x) * -tz + (q.z - z) * tx; if (Math.abs(v) > hd || Math.abs(u) > hw + W) continue; if (u > 0) F[0] = Math.min(F[0], u - hw - W); else F[1] = Math.max(F[1], u + hw + W); } }
+    return F[0] && F[1] ? 0 : F[0] || F[1];
+  }
   // для выбора: ближайшая дорога или узел под точкой
   hit(x, z) {
     const n = this.nearestNode(x, z, 8); if (n) return { node: n };
