@@ -276,7 +276,7 @@ export function makeTextures(maxAniso = 16) {
 
 // Фототекстуры земли (Poly Haven, CC0): цвет + карта нормалей, вшиты в сборку (window.__TEX) или грузятся из textures/
 export const PHOTO = {};
-export const PHOTO_NAMES = ['grass', 'grassrock', 'leaves', 'rocks', 'rockface', 'cliff', 'dryground', 'sand', 'redsoil', 'snow', 'beach', 'concrete'];
+export const PHOTO_NAMES = ['grass', 'grassrock', 'leaves', 'rocks', 'rockface', 'cliff', 'dryground', 'sand', 'redsoil', 'snow', 'beach', 'concrete', 'herring', 'cobble'];
 // фотофасады ambientCG (CC0): размер плитки текстуры в метрах (квадратная), есть ли карта металличности (стёкла)
 // r × c — сетка окон (этажи × пролёты) на одну плитку: по ней строятся комнаты за стёклами
 export const FACADES = [{ t: 28, m: false }, { t: 21, m: true, r: 6, c: 6 }, { t: 21, m: true, r: 6, c: 6 }, { t: 21, m: true, r: 6, c: 6 }, { t: 43, m: true, r: 12, c: 8 }, { t: 43, m: true, r: 12, c: 8 }, { t: 43, m: true, r: 12, c: 12 }, { t: 28, m: true, r: 8, c: 8 }, { t: 43, m: true, r: 12, c: 8 }];

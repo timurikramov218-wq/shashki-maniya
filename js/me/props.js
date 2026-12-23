@@ -13,9 +13,10 @@ import { sea } from './sea.js';
 import { live, glow, LIVE } from './anim.js';
 import { HOUSES, regroup } from './houses.js';
 import { villa, Lots } from './villa.js';
+import { park } from './park.js';
 import { clamp } from './common.js';
 
-export const CATS = [['sign', 'Знаки'], ['plate', 'Таблички'], ['road', 'Дорога'], ['city', 'Город'], ['field', 'Поля'], ['farm', 'Ферма'], ['car', 'Машины'], ['rest', 'Отдых'], ['resort', 'Курорт'], ['sport', 'Спорт и детям'], ['ind', 'Стройка и завод'], ['water', 'На воде']];
+export const CATS = [['sign', 'Знаки'], ['plate', 'Таблички'], ['road', 'Дорога'], ['city', 'Город'], ['field', 'Поля'], ['farm', 'Ферма'], ['car', 'Машины'], ['park', 'Парк'], ['rest', 'Отдых'], ['resort', 'Курорт'], ['sport', 'Спорт и детям'], ['ind', 'Стройка и завод'], ['water', 'На воде']];
 const car = (n, id) => ({ n, c: 'car', src: 'npc:' + id, side: 'car' });
 // n — название, c — раздел (bld и nat — в палитрах «Здания» и «Природа»), src — модель (или список вариантов), rot — разворот
 // модели фасадом к +z, side — как встать у дороги: sign — справа лицом к водителям, car — по полосе, along — вдоль, cross — поперёк
@@ -163,6 +164,13 @@ function fit(g, s, x, y, w, h, c, wt = 700) {
   if (g.measureText(s).width / 100 * h * 0.72 > w * 1.35 && s.includes(' ')) { const W = s.split(' '); let best = 1e9; for (let i = 1; i < W.length; i++) { const a = W.slice(0, i).join(' '), b = W.slice(i).join(' '), m = Math.max(g.measureText(a).width, g.measureText(b).width); if (m < best) { best = m; L = [a, b]; } } }
   const wm = Math.max(...L.map(q => g.measureText(q).width)) / 100, px = Math.min(h * (L.length > 1 ? 0.42 : 0.72), w / Math.max(0.1, wm)); g.font = FONT(px, wt); L.forEach((q, i) => g.fillText(q, x, y + (i - (L.length - 1) / 2) * px * 1.08 + px * 0.05));
 }
+// строка со стрелкой («← Центр, Озеро»): крупная стрелка сбоку, места — друг под другом
+const ARW = { '←': Math.PI, '↑': -Math.PI / 2, '→': 0, '↗': -Math.PI / 4, '↖': -Math.PI * 0.75, '↘': Math.PI / 4, '↙': Math.PI * 0.75 };
+function way(g, s, w, h, c) {
+  const k = [...s].find(q => ARW[q] !== undefined); if (!k) return false; const L = s.replace(k, '').split(',').map(q => q.trim()).filter(Boolean).slice(0, 3); if (!L.length) return false; const rt = k === '→' || k === '↗' || k === '↘', a = Math.min(h * 0.62, w * 0.24), ax = rt ? w - h * 0.12 - a / 2 : h * 0.12 + a / 2;
+  g.save(); g.translate(ax, h / 2); g.rotate(ARW[k]); g.fillStyle = c; g.beginPath(); for (const [x, y] of [[0.5, 0], [0.02, 0.42], [0.02, 0.15], [-0.5, 0.15], [-0.5, -0.15], [0.02, -0.15], [0.02, -0.42]]) g.lineTo(x * a, y * a); g.closePath(); g.fill(); g.restore();
+  const tw = w - a - h * 0.34, n = L.length; g.fillStyle = c; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = FONT(100); const px = Math.min(h * (n > 1 ? 0.8 / n : 0.5), tw / (Math.max(...L.map(q => g.measureText(q).width)) / 100)); g.font = FONT(px); L.forEach((q, i) => g.fillText(q, rt ? h * 0.12 + tw / 2 : w - h * 0.12 - tw / 2, h / 2 + (i - (n - 1) / 2) * px * 1.12 + px * 0.05)); return true;
+}
 // щит с текстом: лицо к +z, draw(ctx, w, h)
 function face(w, h, x, y, z, draw, o = {}) {
   const k = Math.min(512 / Math.max(w, h * 1.0), o.px || 256), c = document.createElement('canvas'); c.width = Math.max(16, Math.round(w * k)); c.height = Math.max(16, Math.round(h * k)); const g = c.getContext('2d'); draw(g, c.width, c.height);
@@ -175,26 +183,26 @@ const SIGNC = [['#0a7a43', '#fff'], ['#0b57a4', '#fff'], ['#f4f5f2', '#15181c']]
 const ADS = [['#ffcf1a', '#14161a'], ['#c8102e', '#fff'], ['#101820', '#ffd24a'], ['#0b6e63', '#fff'], ['#f2efe6', '#b3201c']];
 const CLOTH = [0xd23a2e, 0x2f6fb5, 0xf0c22e, 0x2f8a57, 0xf0ece2];
 const MAKE = {
-  street(o) { const K = new Kit(); K.cyl(0.045, 0.045, 2.95, 0, 0, 0, POST); K.box(1.7, 0.42, 0.04, 0, 2.72, 0, POST); const [bg, fg] = [['#12468a', '#fff'], ['#f5f5f1', '#15181c'], ['#0a6b3c', '#fff']][o.v % 3];
+  street(o) { const K = new Kit(), W = Math.min(2.7, Math.max(1.7, String(o.t).length * 0.165)); K.cyl(0.045, 0.045, 2.95, 0, 0, 0, POST); K.box(W, 0.42, 0.04, 0, 2.72, 0, POST); const [bg, fg] = [['#12468a', '#fff'], ['#f5f5f1', '#15181c'], ['#0a6b3c', '#fff']][o.v % 3];
     const d = (g, w, h) => { g.fillStyle = bg; g.fillRect(0, 0, w, h); g.strokeStyle = fg; g.lineWidth = h * 0.05; rr(g, h * 0.08, h * 0.08, w - h * 0.16, h * 0.84, h * 0.12); g.stroke(); fit(g, o.t, w / 2, h / 2, w * 0.86, h * 0.86, fg); };
-    const a = face(1.7, 0.42, 0, 2.72, 0.022, d), b = [a[0].clone().rotateY(Math.PI), a[1]]; return [K.out(), a, b]; },
+    const a = face(W, 0.42, 0, 2.72, 0.022, d), b = [a[0].clone().rotateY(Math.PI), a[1]]; return [K.out(), a, b]; },
   town(o) { const K = new Kit(), v = o.v % 3; for (const x of [-0.95, 0.95]) K.cyl(0.05, 0.05, 2.9, x, 0, -0.05, POST); K.box(2.6, 0.8, 0.05, 0, 2.45, 0, POST); const bg = v === 2 ? '#0b57a4' : '#fbfbf8', fg = v === 2 ? '#fff' : '#111418';
     return [K.out(), face(2.6, 0.8, 0, 2.45, 0.028, (g, w, h) => { g.fillStyle = fg; g.fillRect(0, 0, w, h); g.fillStyle = bg; rr(g, h * 0.035, h * 0.035, w - h * 0.07, h * 0.93, h * 0.08); g.fill(); fit(g, o.t, w / 2, h / 2, w * 0.86, h * 0.95, fg); if (v === 1) { g.strokeStyle = '#d0121b'; g.lineWidth = h * 0.12; g.beginPath(); g.moveTo(w * 0.04, h * 0.94); g.lineTo(w * 0.96, h * 0.06); g.stroke(); } })]; },
   dir(o) { const K = new Kit(), [bg, fg] = SIGNC[(o.v >> 1) % 3], lf = o.v & 1; for (const x of [-1, 1]) K.cyl(0.06, 0.06, 3.1, x, 0, -0.07, POST); K.box(3.1, 0.84, 0.05, 0, 2.7, -0.03, POST);
     return [K.out(), face(3.3, 0.9, 0, 2.7, 0.01, (g, w, h) => { if (lf) { g.translate(w, 0); g.scale(-1, 1); } const p = m => { g.beginPath(); g.moveTo(m, m); g.lineTo(w - h * 0.42, m); g.lineTo(w - m * 1.4, h / 2); g.lineTo(w - h * 0.42, h - m); g.lineTo(m, h - m); g.closePath(); }; p(1); g.fillStyle = fg; g.fill(); p(h * 0.05); g.fillStyle = bg; g.fill(); if (lf) { g.translate(w, 0); g.scale(-1, 1); } fit(g, o.t, w / 2 + (lf ? 1 : -1) * h * 0.14, h / 2, w * 0.74, h * 0.92, fg); }, { alpha: true })]; },
   gantry(o, led) { const K = new Kit(), W = o.w / 2, H = 6.1, c = 0x9aa0a5, L = String(o.t).split('|').slice(0, 4), n = L.length, out = []; for (const x of [-W, W]) { K.box(0.34, H + 1.2, 0.34, x, (H + 1.2) / 2, 0, c); K.box(0.8, 0.5, 0.8, x, 0.2, 0, 0xb9b5ac); }
     for (const y of [H, H + 1]) for (const z of [-0.3, 0.3]) K.box(o.w, 0.1, 0.1, 0, y, z, c); const m = Math.round(o.w / 1.6); for (let i = 0; i < m; i++) { const x0 = -W + i * o.w / m, x1 = x0 + o.w / m; K.rod(0.03, x0, i & 1 ? H + 1 : H, 0.3, x1, i & 1 ? H : H + 1, 0.3, c, 5); K.rod(0.03, x0, i & 1 ? H + 1 : H, -0.3, x1, i & 1 ? H : H + 1, -0.3, c, 5); }
-    const hw = o.w / 2 - 0.6, pw = Math.min(led ? 9 : 5.4, hw / n - 0.3), ph = led ? 1.5 : 1.9, [bg, fg] = SIGNC[o.v % 2];
+    const hw = o.w / 2 - 0.6, pw = Math.min(led ? 9 : 5.4, hw / n - 0.3), ph = led ? 1.5 : /,/.test(o.t) ? 2.4 : 1.9, [bg, fg] = SIGNC[o.v % 2];
     L.forEach((s, i) => { const x = o.w / 4 + (i - (n - 1) / 2) * (pw + 0.3), y = H + 0.55;   // щиты над своей половиной дороги
       K.box(pw, ph, 0.12, x, y, 0.42, led ? 0x15171a : 0x7c8288);
       out.push(face(pw, ph, x, y, 0.49, led ? (g, w, h) => { g.fillStyle = '#07080a'; g.fillRect(0, 0, w, h); fit(g, s.trim(), w / 2, h / 2, w * 0.9, h * 0.8, '#ffb21a', 700); g.fillStyle = 'rgba(0,0,0,0.42)'; for (let a = 0; a < w; a += 5) g.fillRect(a, 0, 1.6, h); for (let a = 0; a < h; a += 5) g.fillRect(0, a, w, 1.6); }
-        : (g, w, h) => { g.fillStyle = fg; g.fillRect(0, 0, w, h); g.fillStyle = bg; rr(g, h * 0.03, h * 0.03, w - h * 0.06, h * 0.94, h * 0.08); g.fill(); fit(g, s.trim(), w / 2, h / 2, w * 0.86, h * 0.62, fg); }, { glow: led ? 1.6 : 0.12 })); });
+        : (g, w, h) => { g.fillStyle = fg; g.fillRect(0, 0, w, h); g.fillStyle = bg; rr(g, h * 0.03, h * 0.03, w - h * 0.06, h * 0.94, h * 0.08); g.fill(); if (!way(g, s, w, h, fg)) fit(g, s.trim(), w / 2, h / 2, w * 0.86, h * 0.62, fg); }, { glow: led ? 1.6 : 0.12 })); });
     return [K.out(), ...out]; },
   led(o) { return MAKE.gantry(o, true); },
   board(o) { const K = new Kit(), [bg, fg] = ADS[o.v % 5]; K.cyl(0.28, 0.24, 5, 0, 0, -0.25, 0x5d646b); K.box(6.3, 3.3, 0.35, 0, 6.4, -0.2, 0x4a5056); for (const x of [-2.2, 0, 2.2]) K.rod(0.03, x, 4.75, 0, x, 4.7, 0.95, DARK);
     return [K.out(), face(6, 3, 0, 6.4, -0.018, (g, w, h) => { g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = fg; g.globalAlpha = 0.12; g.beginPath(); g.moveTo(w * 0.62, 0); g.lineTo(w, 0); g.lineTo(w, h); g.lineTo(w * 0.42, h); g.fill(); g.globalAlpha = 1; fit(g, o.t, w / 2, h / 2, w * 0.86, h * 0.8, fg, 800); }, { glow: 0.22 })]; },
   wood(o) { const K = new Kit(), w0 = 0x7a5533; for (const x of [-0.8, 0.8]) K.box(0.12, 1.9, 0.12, x, 0.95, -0.08, 0x5e4026); K.box(2.1, 0.7, 0.07, 0, 1.45, 0, w0); K.box(2.3, 0.08, 0.3, 0, 1.94, -0.04, 0x5e4026);
-    return [K.out(), face(2.1, 0.7, 0, 1.45, 0.037, (g, w, h) => { g.fillStyle = '#83592f'; g.fillRect(0, 0, w, h); for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(${i & 1 ? '40,22,8' : '190,140,90'},0.12)`; g.fillRect(0, (i * 37 % 100) / 100 * h, w, 1 + i % 3); } g.fillStyle = 'rgba(30,16,6,0.6)'; g.fillRect(0, h * 0.5, w, 2); fit(g, o.t, w / 2, h / 2, w * 0.88, h * 0.86, '#fbeccb', 700); })]; },
+    return [K.out(), face(2.1, 0.7, 0, 1.45, 0.037, (g, w, h) => { g.fillStyle = '#83592f'; g.fillRect(0, 0, w, h); for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(${i & 1 ? '40,22,8' : '190,140,90'},0.12)`; g.fillRect(0, (i * 37 % 100) / 100 * h, w, 1 + i % 3); } g.fillStyle = 'rgba(30,16,6,0.6)'; g.fillRect(0, h * 0.5, w, 2); if (!way(g, o.t, w, h, '#fbeccb')) fit(g, o.t, w / 2, h / 2, w * 0.88, h * 0.86, '#fbeccb', 700); })]; },
   pylon(o) { const K = new Kit(), [bg, fg] = ADS[o.v % 5]; for (const x of [-0.9, 0.9]) K.box(0.14, 5.4, 0.14, x, 2.7, 0, 0x3a3f45); K.box(2.6, 1.5, 0.3, 0, 4.6, 0, 0x24282d); const a = face(2.5, 1.4, 0, 4.6, 0.155, (g, w, h) => { g.fillStyle = bg; g.fillRect(0, 0, w, h); fit(g, o.t, w / 2, h / 2, w * 0.86, h * 0.8, fg, 800); }, { glow: 0.5 }); return [K.out(), a, [a[0].clone().rotateY(Math.PI), a[1]]]; },
   km(o) { const K = new Kit(); K.cyl(0.04, 0.04, 1.75, 0, 0, 0, POST); K.box(0.6, 0.4, 0.03, 0, 1.6, 0, POST); const a = face(0.6, 0.4, 0, 1.6, 0.017, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#0b57a4'; rr(g, h * 0.05, h * 0.05, w - h * 0.1, h * 0.9, h * 0.1); g.fill(); fit(g, o.t, w / 2, h / 2, w * 0.8, h * 1.05, '#fff'); }, { px: 400 }); return [K.out(), a, [a[0].clone().rotateY(Math.PI), a[1]]]; },
   chev(o) { const K = new Kit(); for (const x of [-1, 1]) K.cyl(0.05, 0.05, 1.7, x, 0, -0.06, POST); K.box(2.6, 0.62, 0.05, 0, 1.4, 0, POST);
@@ -228,25 +236,27 @@ const MAKE = {
 };
 
 // ферма, спорт, стройка, вода и остальное — в more.js; поля — в fields.js
-{ const X = more({ Kit, mat, face, fit }); Object.assign(MAKE, X.MAKE); const Y = sea({ Kit, mat, raw, fuse }); Object.assign(MAKE, Y.MAKE); const Z = villa({ Kit, mat, raw, fuse }); Object.assign(MAKE, Z.MAKE); Object.assign(PROP, X.PROPS, Y.PROPS, HOUSES, Z.PROPS, FIELDS); regroup(PROP); PROP.c_hydr = { n: 'Гидрант', c: 'city', src: 'r_hydrant:hydrant', knock: 1, near: 1, side: 'sign' }; PROP.r_cow.c = 'farm'; PROP.a_gard.kit = 'trees'; }
+{ const X = more({ Kit, mat, face, fit }); Object.assign(MAKE, X.MAKE); const Y = sea({ Kit, mat, raw, fuse }); Object.assign(MAKE, Y.MAKE); const Z = villa({ Kit, mat, raw, fuse }); Object.assign(MAKE, Z.MAKE); const Q = park({ Kit, mat, raw }); Object.assign(MAKE, Q.MAKE); Object.assign(PROP, X.PROPS, Y.PROPS, HOUSES, Z.PROPS, Q.PROPS, FIELDS); regroup(PROP); PROP.c_hydr = { n: 'Гидрант', c: 'city', src: 'r_hydrant:hydrant', knock: 1, near: 1, side: 'sign' }; PROP.r_cow.c = 'farm'; PROP.a_gard.kit = 'trees'; }
 for (const P of Object.values(PROP)) if (Array.isArray(P.src)) P.v = P.src.length;
 for (const P of Object.values(PROP)) if (P.src) { const L = [].concat(P.src); if (!L[0].startsWith('wkit:')) continue; const k = 'w_' + L[0].slice(5), S = L.map(q => q.replace('wkit', k)); LATE[k] = 'models/' + k + '.glb'; P.src = Array.isArray(P.src) ? S : S[0]; }
 for (const P of Object.values(PROP)) { const k = P.kit || (typeof P.src === 'string' && P.src.split(':')[0]); if (k && k.startsWith('r_')) { LATE[k] = 'models/' + k + '.glb'; P.kitR = !P.make && !P.full; } }
 for (const k of ['d_cone', 'c_bin', 'r_barrel', 'r_crate', 'd_work', 'r_umb', 'r_terr', 'c_mail', 'd_water', 'f_scare', 'c_plant', 'd_boll', 'i_pal', 'p_num', 'p_shop']) if (PROP[k]) PROP[k].knock = 1;   // лёгкое: машина это сбивает
+// дальность, с которой знак или табличку ещё можно разглядеть: дальше не рисуем, у каждой надписи свой вызов отрисовки
+for (const [k, d] of Object.entries({ p_street: 130, p_num: 110, p_wood: 170, p_dir: 230, p_town: 210, p_gantry: 480, p_led: 480 })) PROP[k].lim = d; for (const P of Object.values(PROP)) if (P.sign) P.lim = 210;
 
 // ---------- слой экземпляров ----------
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), VP = new THREE.Vector3(), VS = new THREE.Vector3();
 export class PropLayer {
   constructor(ed) { this.ed = ed; this.group = new THREE.Group(); this.K = new Map(); this.eye = new THREE.Vector3(1e9, 0, 0); this.plinth = { items: [], im: null, cap: 0 }; this.lots = new Lots(); this.group.add(this.lots.group); }
-  key(o) { const P = PROP[o.k]; return o.k + (P.v ? '#' + (o.v || 0) % P.v : '') + (P.w && !P.field ? '#w' + o.w : '') + (P.txt ? '#' + (o.t ?? P.txt) : '') + (o.up ? '#u' + o.up : ''); }
+  key(o) { const P = PROP[o.k]; return o.k + (P.v ? '#' + (o.v || 0) % P.v : '') + (P.w && !P.field ? '#w' + o.w : '') + (P.txt || P.poly ? '#' + (o.t ?? P.txt ?? P.poly) : '') + (o.up ? '#u' + o.up : ''); }
   // модель предмета: части, габариты; null — набор ещё не загружен
   get(o) {
     const key = this.key(o); let k = this.K.get(key); if (k) return k;
     const P = PROP[o.k], v = P.v ? (o.v || 0) % P.v : 0; if (!kitReady(P)) return null;
-    let parts = null; try { parts = P.field ? this.field(P, v) : P.sign ? signParts(o.k, v) : P.make ? MAKE[P.make]({ v, up: o.up, w: o.w, t: o.t ?? P.txt }) : model(this.ed.road, srcOf(P, v), P.rot || 0); if (parts && P.kitR) parts = fuse(parts, key); if (parts && P.dip) for (const [g] of parts) g.translate(0, -P.dip, 0); if (parts && P.src) for (const [, m] of parts) { if (P.live) live(m, P.live[0], [0, 0, 0], P.live[1]); if (P.glow) glow(m, P.glow); } } catch (e) { console.warn('prop', o.k, e); }
+    let parts = null; try { parts = P.field ? this.field(P, v) : P.sign ? signParts(o.k, v) : P.make ? MAKE[P.make]({ v, up: o.up, w: o.w, t: o.t ?? P.txt ?? P.poly }) : model(this.ed.road, srcOf(P, v), P.rot || 0); if (parts && P.kitR) parts = fuse(parts, key); if (parts && P.dip) for (const [g] of parts) g.translate(0, -P.dip, 0); if (parts && P.src) for (const [, m] of parts) { if (P.live) live(m, P.live[0], [0, 0, 0], P.live[1]); if (P.glow) glow(m, P.glow); } } catch (e) { console.warn('prop', o.k, e); }
     if (!parts) return null;
     const box = boxOf(parts), size = P.reach ? P.reach * 2 : box.getSize(new THREE.Vector3()).length(); for (const [g] of parts) g.computeBoundingSphere();
-    this.K.set(key, k = { key, parts, box, size, fb: P.foot ? new THREE.Box3(new THREE.Vector3(-P.foot[0], box.min.y, -P.foot[1]), new THREE.Vector3(P.foot[0], box.max.y, P.foot[1])) : box, far: P.lim ? P.lim : P.near ? clamp(size * 75, 85, 200) : clamp(size * 130, 170, 9000), items: [], im: null, cap: 0, txt: !!P.txt }); return k;
+    this.K.set(key, k = { key, parts, box, size, fb: P.foot ? new THREE.Box3(new THREE.Vector3(-P.foot[0], box.min.y, -P.foot[1]), new THREE.Vector3(P.foot[0], box.max.y, P.foot[1])) : box, far: P.lim ? P.lim : P.near ? clamp(size * 75, 85, 200) : clamp(size * 130, 170, 9000), items: [], im: null, cap: 0, txt: !!(P.txt || P.poly) }); return k;
   }
   // образец поля для картинки (в саду — ещё и деревья)
   field(P, v) { const L = fieldSample(P, v), C = fieldOf(P, v); if (C.trees) { const T = this.ed.objs?.trees.K[C.trees.k]; if (!T) return null; for (const [g, m] of T.tiers[0][0]) L.push([mergeGeometries([-3, 3].flatMap(x => [-3, 3].map(z => g.clone().rotateY(x + z).scale(C.trees.s, C.trees.s, C.trees.s).translate(x, 0, z)))), m]); } return L; }

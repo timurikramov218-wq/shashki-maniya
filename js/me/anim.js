@@ -26,7 +26,7 @@ const V = 'transformed', MODE = {
   hand: `${V}.xy = spR(-uDay / 24.0 * 6.2832 * aHand) * (${V}.xy - uSpP.xy) + uSpP.xy;`,
 };
 function hook(m, mode, piv, A) {
-  const uP = { value: new THREE.Vector3(...piv) }, uA = { value: new THREE.Vector4(...A, 0, 0, 0, 0).set(A[0] || 0, A[1] || 0, A[2] || 0, A[3] || 0) };
+  const uP = { value: new THREE.Vector3(...piv) }, uA = { value: new THREE.Vector4(...A, 0, 0, 0, 0).set(A[0] || 0, A[1] || 0, A[2] || 0, A[3] || 0) }; if (mode === 'roam') m.userData.roam = uA.value;
   m.onBeforeCompile = sh => { Object.assign(sh.uniforms, { uSpT: SPIN_T, uDay: DAY, uSpP: uP, uSpA: uA }); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + (mode === 'hand' ? HEAD : HEAD.replace('attribute float aHand;', ''))).replace('#include <begin_vertex>', '#include <begin_vertex>\n { ' + MODE[mode] + ' }'); };
   const pre = m.onBeforeCompile; if (mode === 'roam' || mode === 'swayY') m.onBeforeCompile = sh => { pre(sh); sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n { float a = ' + (mode === 'roam' ? 'uSpT * uSpA.y + spPh()' : 'sin(uSpT * uSpA.y + spPh()) * uSpA.x') + '; objectNormal.xz = spR(a) * objectNormal.xz; }'); };
   m.customProgramCacheKey = () => 'live-' + mode; return m;

@@ -10,6 +10,7 @@ import { cypressGeo, cypressMat, tinted, OLIVE } from '../w/flora.js';
 import { fogHook } from '../sky.js';
 import { PROP, PropLayer } from './props.js';
 import { LOTS } from './villa.js';
+import { plan } from './park.js';
 import { FieldLayer } from './fields.js';
 import { HM, clamp } from './common.js';
 
@@ -138,6 +139,8 @@ export class EdObjects {
   // высота основания: самая высокая точка под пятном (ниже — каменный цоколь до самой низкой)
   place(o) {
     const T = this.ed.ter;
+    if (PROP[o.k]?.park) { o.y = this.parkY0(o); o.fd = 0; return; }
+    if (this.parks?.length && !PROP[o.k]?.bld && !PROP[o.k]?.field) { const p = this.parkAt(o.x, o.z); if (p) { o.y = p.y + (PROP[o.k]?.water ? -0.12 : NAT[o.k] ? 0 : 0.06); o.fd = 0; return; } }
     if (NAT[o.k]) { o.y = T.h(o.x, o.z); return; }
     const P = PROP[o.k]; if (P?.field) { o.y = T.h(o.x, o.z); return; }
     if (P?.lot) { o.y = this.lotY(o); o.fd = 0.2; return; }   // земля под участком выравнивается: pads()
@@ -151,6 +154,12 @@ export class EdObjects {
     o.y = Math.max(mx, 0.3) + (B.flat ? -0.08 : 0.04);
     o.fd = clamp(Math.ceil((o.y - mn + 0.6) * 2) / 2, 0.5, 14);
   }
+  // парк: общий уровень — по дорогам вокруг; кто стоит внутри — на его уровне
+  parkY0(o) {
+    const L = plan(o.t), S = []; for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, r = L.at(a) + 3; const y = this.ed.roads?.surf(o.x + Math.cos(a) * r, o.z + Math.sin(a) * r); if (y != null) S.push(y); }
+    if (S.length > 2) { S.sort((a, b) => a - b); return Math.max(0.4, S[S.length >> 1] - 0.04); } let h = 0, n = 0; for (let i = 0; i < 16; i++) for (const f of [0.3, 0.7]) { const a = i / 16 * Math.PI * 2, r = L.at(a) * f; h += this.ed.ter.hr(o.x + Math.cos(a) * r, o.z + Math.sin(a) * r); n++; } return Math.max(0.4, h / n);
+  }
+  parkAt(x, z) { for (const p of this.parks || []) if (Math.abs(x - p.x) < p.hw + 6 && Math.abs(z - p.z) < p.hw + 6 && (p.L.inside(x - p.x, z - p.z) || p.L.apron(x - p.x, z - p.z))) return p; return null; }
   // уровень двора: по дороге у ворот, без дороги — средняя высота места
   lotY(o) {
     const L = LOTS[PROP[o.k].lot], T = this.ed.ter, c = Math.cos(o.r), s = Math.sin(o.r), at = (a, b) => [o.x + a * c + b * s, o.z - a * s + b * c];
@@ -159,10 +168,10 @@ export class EdObjects {
   }
   // площадки под участками: своя карта высот не меняется — убрал дом, и земля прежняя
   pads() {
-    const T = this.ed.ter; this.padC = T.corr; const N = new Map(); for (const o of this.list.values()) { const l = PROP[o.k]?.lot; if (l && !this.hid?.has(o.i)) N.set(o.i, { x: o.x, z: o.z, c: Math.cos(o.r), s: Math.sin(o.r), hw: LOTS[l].hw, hd: LOTS[l].hd, y: this.lotY(o) }); }
-    const O = this.padM || new Map(); if (!N.size && !O.size) return; const R = [1e9, 1e9, -1e9, -1e9], add = p => { const r = Math.hypot(p.hw, p.hd) + 46; R[0] = Math.min(R[0], p.x - r); R[1] = Math.min(R[1], p.z - r); R[2] = Math.max(R[2], p.x + r); R[3] = Math.max(R[3], p.z + r); }, eq = (a, b) => a && b && Object.keys(a).every(k => Math.abs(a[k] - b[k]) < 1e-3);
+    const T = this.ed.ter; this.padC = T.corr; const N = new Map(); for (const o of this.list.values()) { const l = PROP[o.k]?.lot; if (l && !this.hid?.has(o.i)) N.set(o.i, { x: o.x, z: o.z, c: Math.cos(o.r), s: Math.sin(o.r), hw: LOTS[l].hw, hd: LOTS[l].hd, y: this.lotY(o) }); else if (PROP[o.k]?.park && !this.hid?.has(o.i)) { const L = plan(o.t); N.set(o.i, { x: o.x, z: o.z, c: 1, s: 0, hw: L.max, hd: L.max, y: this.parkY0(o), L }); } }
+    const O = this.padM || new Map(); if (!N.size && !O.size) return; const R = [1e9, 1e9, -1e9, -1e9], add = p => { const r = Math.hypot(p.hw, p.hd) + 46; R[0] = Math.min(R[0], p.x - r); R[1] = Math.min(R[1], p.z - r); R[2] = Math.max(R[2], p.x + r); R[3] = Math.max(R[3], p.z + r); }, eq = (a, b) => a && b && Object.keys(a).every(k => a[k] === b[k] || Math.abs(a[k] - b[k]) < 1e-3);
     for (const [i, p] of N) if (!eq(p, O.get(i))) { add(p); if (O.has(i)) add(O.get(i)); } for (const [i, p] of O) if (!N.has(i)) add(p);
-    this.padM = N; T.pads = [...N.values()]; if (R[0] < R[2]) this.ed.terrainChanged(R, true);
+    this.padM = N; T.pads = [...N.values()]; this.parks = T.pads.filter(p => p.L); if (R[0] < R[2]) this.ed.terrainChanged(R, true);
   }
   key(o) { return clamp(Math.floor((o.x + HM) / CH), 0, 7) + 8 * clamp(Math.floor((o.z + HM) / CH), 0, 7); }
   // модель здания (кэш по виду, размерам, этажам, зерну и глубине цоколя; крепость и площадь повторяют рельеф — для них ещё и место)
