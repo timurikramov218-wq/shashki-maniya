@@ -29,7 +29,7 @@ function def(name, t, o = {}) {
   if (t === 'led') R.push([d.md || 0, d.e ?? 2, d.dy ?? 0.05, d.sp ?? 1], [...lin(d.da ?? 0x8a9096), d.dm ?? 1]);
   // slat: рейки: p — шаг, gp — доля просвета, dep — глубина, hz — горизонтальные; sc — цвет в просвете
   if (t === 'slat') R.push([d.p ?? 0.15, d.gp ?? 0.4, d.dep ?? 0.08, d.hz || 0], [d.gl || 0, 0, 0, 0], [...lin(d.sc ?? 0x1c1a18), 0]);
-  // cut: перила насквозь: md 0 — кованые прутья с кольцами, 1 — балясины, 2 — сетка, 3 — тонкие прутья
+  // cut: перила насквозь: md 0 — кованые прутья с кольцами, 1 — балясины, 2 — сетка, 3 — тонкие прутья, 4 — цветы, 5 — ажурная каменная решётка
   if (t === 'cut') R.push([d.md || 0, d.st2 ?? 0.12, d.w ?? 0.018, 0]);
   // mos: мозаика панелей: md 0 — треугольники, 1 — трапеции, 2 — пирамидки; a, b — доли второго и третьего цвета; rl — рельеф
   if (t === 'mos') R.push([d.md || 0, d.a ?? 0.15, d.b ?? 0.25, d.rl ?? 0.2], [...lin(d.c1 ?? 0xcccccc), d.j ?? 0.012], [...lin(d.c2 ?? 0xaaaaaa), 0]);
@@ -98,7 +98,7 @@ if (ty == 1) {   // плиты, камень, кирпич
   alb = mix(alb, S3.rgb, mu); f0 = mix(f0, 0.08, mu); rgh = mix(rgh, 0.38, mu); emi *= 1.0 - mu; glz = 1.0 - mu; nrm = normalize(mix(nrm, Nw, mu)); f0 *= mix(vec3(1.0), tint, 0.0).x;
   if (fd > 0.001) { float a = clamp(fcov + fs, 0.0, 1.0); alb = mix(alb, S3.rgb, a); emi *= 1.0 - a; f0 = mix(f0, 0.05, a); rgh = mix(rgh, 0.42, a); glz *= 1.0 - a; vec3 sn = Tw * -sign(Vt.x); nrm = normalize(mix(mix(nrm, sn * 0.9 + Nw * 0.45, clamp(fs, 0.0, 1.0)), Nw, fcov)); occ = mix(occ, 1.0, a); aoK *= 1.0 - 0.25 * fs; }
 } else if (ty == 3) {   // стена с окном
-  vec4 S3 = st(3), S4 = st(4), S5 = st(5), S6 = st(6); vec2 m = fr * cs; float dm = max(px.x, px.y), x0 = S1.x, x1 = cs.x - S1.x, y0 = S1.y, y1 = cs.y - S1.z, hw = (x1 - x0) * 0.5, cx = cs.x * 0.5, ar = S1.w * hw, dep = S2.x;
+  vec4 S3 = st(3), S4 = st(4), S5 = st(5), S6 = st(6); vec2 m = fr * cs; float dm = max(px.x, px.y), x0 = min(S1.x, cs.x * 0.34), x1 = cs.x - x0, y0 = S1.y, y1 = max(cs.y - S1.z, y0 + 0.3), hw = max((x1 - x0) * 0.5, 0.05), cx = cs.x * 0.5, ar = S1.w * hw, dep = S2.x;
   #define SDW(p) (S1.w > 0.0 && (p).y > y1 - ar ? (length(vec2((p).x - cx, ((p).y - (y1 - ar)) / S1.w)) - hw) : max(max(abs((p).x - cx) - hw, y0 - (p).y), (p).y - y1))
   float sd = SDW(m), ins = clamp(0.5 - sd / max(dm, 1e-4), 0.0, 1.0), avg = smoothstep(0.12, 0.4, max(dU.x, dU.y)); ins = mix(ins, (hw * 2.0 * (y1 - y0) / (cs.x * cs.y)), avg);
   vec2 q = m + Vt.xy / Vt.z * dep; float sq = SDW(q); float bh = S5.z;
@@ -146,6 +146,7 @@ else if (ty == 9) {   // перила
   else if (md < 1.5) { float t = clamp((yy - 0.12) / (h - 0.24), 0.0, 1.0), w = 0.036 + 0.034 * sin(3.1416 * pow(1.0 - t, 1.5)) + 0.016 * step(abs(t - 0.96), 0.045) + 0.02 * step(t, 0.07), x = (fract(m.x / 0.21) - 0.5) * 0.21; a = max(bnd(yy, h - 0.12, h, px.y), bnd(yy, 0.0, 0.12, px.y)); float b = clamp(0.5 + (w - abs(x)) / max(px.x, 1e-3), 0.0, 1.0); b = mix(b, 0.5, smoothstep(0.05, 0.2, px.x)); if (a < 0.5 && px.x < 0.1) { float k = clamp(x / w, -0.95, 0.95); nrm = normalize(Tw * k + Nw * sqrt(1.0 - k * k)); } a = max(a, b); }
   else if (md < 2.5) { a = max(gl(m.x / 0.08, 0.09, px.x / 0.08), gl(yy / 0.08, 0.09, px.y / 0.08)); a = max(a, bnd(yy, h - 0.05, h, px.y)); }
   else if (md < 3.5) { a = max(bnd(yy, h - 0.05, h, px.y), gl(m.x / S1.y, S1.z / S1.y, px.x / S1.y)); a = max(a, bnd(yy, 0.08, 0.11, px.y)); }
+  else if (md > 4.5) { float W = 1.06, x = (fract(m.x / W) - 0.5) * W, c = yy - h * 0.5, e = max(px.x, 1e-3), r = length(vec2(x, c)), b = clamp(0.5 + (0.03 - abs(r - 0.21)) / e, 0.0, 1.0); b = max(b, clamp(0.5 + (0.024 - abs(abs(x) * 0.62 - abs(c) * 0.78)) / e, 0.0, 1.0) * step(0.2, r)); b = max(b, clamp(0.5 + (0.02 - abs(abs(x) + abs(c) - 0.12) * 0.707) / e, 0.0, 1.0)); b = mix(b, 0.42, smoothstep(0.05, 0.16, px.x)); a = max(max(bnd(yy, h - 0.13, h, px.y), bnd(yy, 0.0, 0.12, px.y)), max(b, clamp(0.5 + (abs(x) - W * 0.5 + 0.07) / e, 0.0, 1.0))); }
   else { vec2 q = vec2(vU.x, clamp(vU.y, 0.0, 1.0)); vec3 gc = vec3(0.045, 0.12, 0.022); alb = gc; for (int i = 0; i < 12; i++) { float k = float(i), r1 = h1(vec2(k, vK.w)), r2 = h1(vec2(k + 5.0, vK.w)), r3 = h1(vec2(k + 9.0, vK.w)), x0 = 0.12 + 0.76 * r1, tp = 0.45 + 0.42 * r2, xc = x0 + (r3 - 0.5) * 0.5 * q.y * q.y, w = 0.022 * (1.0 - q.y / tp) + (i > 7 ? 0.045 * sin(clamp(q.y / tp, 0.0, 1.0) * 3.14) : 0.006); if (q.y < tp && abs(q.x - xc) < w + px.x * 0.4) { a = 1.0; alb = gc * (0.6 + 0.9 * r2 + q.y * 0.5); } vec2 c = q - vec2(x0 + (r3 - 0.5) * 0.5 * tp * tp, tp); if (i < 8 && dot(c, c * vec2(1.0, 1.6)) < 0.0042) { a = 1.0; alb = cc * (0.65 + 0.5 * r1) * (dot(c, c) < 0.0006 ? vec3(1.2, 0.9, 0.3) : vec3(1.0)); } } nrm = normalize(vec3(0.0, 1.0, 0.0) + Nw * 0.35); }
   if (a < 0.12) discard; diffuseColor.a = a;
 }
@@ -226,7 +227,7 @@ export function gndMat() {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rgh;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(normalize(vec3(nt.x, 1.0, nt.y)), 0.0)).xyz);')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        reflectedLight.indirectDiffuse *= 1.0 - 0.25 * uNt; { vec3 lm = texture2D(uLM, (vWp.xz - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += lm * diffuseColor.rgb * uNt * 2.3; }`);
+        reflectedLight.indirectDiffuse *= 1.0 - (vK.x < 2.5 ? 0.42 : 0.25) * uNt; reflectedLight.directDiffuse *= 1.0 - (vK.x < 2.5 ? 0.3 : 0.0) * uNt; { vec3 lm = texture2D(uLM, (vWp.xz - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += lm * diffuseColor.rgb * uNt * 2.3; }`);
   };
   m.customProgramCacheKey = () => 'tc-gnd'; return m;
 }

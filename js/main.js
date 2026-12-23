@@ -747,6 +747,14 @@ async function startCity(slot) {
     slimShadow(); camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); setTimeout(() => $('fade').classList.remove('on'), 250);
   } catch (e) { console.error('city', e); $('menu').hidden = false; $('fade').classList.remove('on'); note('Не получилось открыть город: ' + e.message); } finally { cityBusy = false; }
 }
+// видеокарту могли отобрать (не хватило памяти, планшет долго лежал свёрнутым): вместо чёрного экрана страница открывается заново
+// и возвращает машину на то же место; если это повторяется, чёткость сразу на ступень ниже
+renderer.domElement.addEventListener('webglcontextlost', e => {
+  e.preventDefault(); let L = []; try { L = (JSON.parse(sessionStorage.getItem('sm-lost')) || []).filter(q => Date.now() - q < 180000); } catch {}
+  try { if (WM?.isCity && playing) sessionStorage.setItem('sm-back', JSON.stringify({ slot: med.slot, x: -P.u, z: P.s, y: P._y, tx: Math.sin(P.psi || 0), tz: Math.cos(P.psi || 0), t: Date.now() })); save.res = Math.min(STEPS.length - 1, (dynRes.i | 0) + (L.length ? 2 : 1)); persist(); L.push(Date.now()); sessionStorage.setItem('sm-lost', JSON.stringify(L)); } catch {}
+  const go = () => { if (!document.hidden) location.reload(); }; if (L.length > 3) { note('Видеопамяти не хватает — закрой другие вкладки и обнови страницу'); return; } document.hidden ? addEventListener('visibilitychange', go) : setTimeout(go, 250);
+});
+(async () => { let b = null; try { b = JSON.parse(sessionStorage.getItem('sm-back')); sessionStorage.removeItem('sm-back'); } catch {} if (!b || Date.now() - b.t > 3e5) return; for (let i = 0; i < 400; i++) { await new Promise(r => setTimeout(r, 200)); if (garage && worldReady && !document.getElementById('boot')) break; } await startCity(b.slot); if (WM?.isCity) { backTo(b); snapCam = true; } })();
 let author = false;   // конструктор есть только у автора города
 function openMapEditor() {
   if (!author) return;
@@ -2036,6 +2044,8 @@ $('btn-bounce').onclick = toggleBounce; $('btn-bounce2').onclick = e => { e.stop
 }
 let inGarage = false, garage = null, worldReady = false, want = null;   // мир (трафик, деревья, здания) догружается в фоне, пока открыт гараж
 const showroom = { yaw: 0, pitch: 0.12, drag: null, idle: 9 };
+let eyeT = 1;   // какая часть пути до камеры свободна от стен
+const nearCam = (v, x, y, z, t) => { const l = Math.hypot(v.x - x, v.z - z), d = l * t; v.x = x + (v.x - x) * t; v.z = z + (v.z - z) * t; v.y = Math.max(y + (v.y - y) * (0.4 + 0.6 * t), y + 1.75 + 0.75 * THREE.MathUtils.clamp((3.4 - d) / 2, 0, 1)); };
 function updateCamera(dt) {
   if (!camOK(save.cam)) { save.cam = 0; $('cam-t').textContent = CAMS[0].name; }   // у этой машины нет салона — обычная камера
   const C = CAMS[save.cam], f = PF(fr), carH = f.h + P.psi;
@@ -2085,11 +2095,14 @@ function updateCamera(dt) {
     const dist = C.dist * (C.film ? Math.max(0.9, car.userData.len / 4.7) : 1) * orbit.zoom + sp * (C.film ? 0.6 : 1.4) + Math.max(0, pitch) * 1.5 + THREE.MathUtils.clamp(P.ax * 0.05, -0.35, 0.5), hgt = C.hgt + sp * 0.3;
     const la = (C.ahead || 8) * Math.max(0, 1 - Math.abs(orbit.yaw) * 1.5);
     V2.set(x + Math.sin(camH) * la, y + C.look, z + Math.cos(camH) * la);
-    const want = V1.set(x + Math.sin(h) * dist * Math.cos(pitch * 0.8), Math.max(y + 0.5, y + hgt * (0.55 + 0.45 * orbit.zoom) + Math.sin(pitch) * dist * 0.8), z + Math.cos(h) * dist * Math.cos(pitch * 0.8));
+    let room = false; const want = V1.set(x + Math.sin(h) * dist * Math.cos(pitch * 0.8), Math.max(y + 0.5, y + hgt * (0.55 + 0.45 * orbit.zoom) + Math.sin(pitch) * dist * 0.8), z + Math.cos(h) * dist * Math.cos(pitch * 0.8));
     if (WM) want.y = Math.max(want.y, WM.height(want.x, want.z) + 0.7);
-    if (WM?.isCity) { const L = WM.ed.objs.props.lots; if (L.L.length) { const t = L.room(V3.set(x, y, z), want); if (t) V2.lerp(V3.set(x, y + 0.6, z), t); } }   // в гараже дома камера остаётся внутри
+    if (WM?.isCity) { const L = WM.ed.objs.props.lots; if (L.L.length) { const t = L.room(V3.set(x, y, z), want); if (t) { V2.lerp(V3.set(x, y + 0.6, z), t); room = true; } } }   // в гараже дома камера остаётся внутри
+    // дом между машиной и камерой: камера подъезжает ближе и чуть поднимается, а не проходит сквозь стену. Вперёд — сразу, назад — плавно
+    if (WM?.eye && !room) { const e = WM.eye(x, y + 1, z, want); eyeT = snapCam || e < eyeT ? e : eyeT + (e - eyeT) * (1 - Math.exp(-dt * 2.5)); if (eyeT < 0.995) nearCam(want, x, y, z, eyeT); } else eyeT = 1;
     const k = snapCam ? 1 : 1 - Math.exp(-dt * 9);
     camPos.lerp(want, k); camLook.lerp(V2, snapCam ? 1 : 1 - Math.exp(-dt * 12)); snapCam = false;
+    if (eyeT < 0.995 || WM?.shut?.(camPos.x, camPos.z, camPos.y)) { const e = WM.eye(x, y + 1, z, camPos); if (e < 0.995) nearCam(camPos, x, y, z, e); }
     camera.position.copy(camPos);
     camera.lookAt(camLook);
     camera.rotation.z += -P.ay * 0.0018;
@@ -2755,5 +2768,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })();

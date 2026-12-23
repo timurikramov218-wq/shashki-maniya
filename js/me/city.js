@@ -116,6 +116,18 @@ export class City {
     const B = HM - 3; if (x > B) push(-1, 0, x - B); if (x < -B) push(1, 0, -B - x); if (z > B) push(0, -1, z - B); if (z < -B) push(0, 1, -B - z);
     if (hit) { P.u = -x; P.s = z; P.vx = Vx * fx + Vz * fz; P.vy = Vx * fz - Vz * fx; P.r *= 0.6; } else if (this.bump) { P.vx = Vx * fx + Vz * fz; P.vy = Vx * fz - Vz * fx; P.u = -x; P.s = z; hit = 2.5; this.bump = 0; } else { P.u = -x; P.s = z; } return hit;
   }
+  // камера: точка внутри стены дома? Столбы, деревья и низкие вещи не мешают (в сетке района они помечены двойкой)
+  shut(x, z, y, rad = 0.3) {
+    for (const s of this.S?.get(key(cel(x), cel(z))) || []) { if (s.r || s.off || y > s.y1 || y + 1 < s.y0 || s.o?.up) continue; const dx = x - s.x, dz = z - s.z, lx = dx * s.c - dz * s.n, lz = dx * s.n + dz * s.c;
+      if (!s.F) { if (Math.abs(lx) < s.hw + rad && Math.abs(lz) < s.hd + rad) return true; continue; }
+      const F = s.F, q = F.q * s.s, gx = lx - F.x0 * s.s, gz = lz - F.z0 * s.s, i0 = Math.max(0, Math.floor((gx - rad) / q)), i1 = Math.min(F.nx - 1, Math.floor((gx + rad) / q)), j1 = Math.min(F.nz - 1, Math.floor((gz + rad) / q));
+      for (let j = Math.max(0, Math.floor((gz - rad) / q)); j <= j1; j++) for (let i = i0; i <= i1; i++) if (F.G[j * F.nx + i] === 1) return true; } return false;
+  }
+  // какую долю пути от машины до камеры можно пройти, не попав внутрь дома (1 — всё свободно). Тонкая колонна между ними не считается
+  eye(x, y, z, w) {
+    const dx = w.x - x, dy = w.y - y, dz = w.z - z, l = Math.hypot(dx, dz); if (l < 1) return 1; let a = -1; const st = 0.25;
+    for (let d = 0.7; ; d += st) { const e = d >= l, t = e ? 1 : d / l, b = this.shut(x + dx * t, z + dz * t, y + dy * t); if (b) { if (a < 0) a = d; if (e || d - a > 1.4) return Math.max(0, (a - 0.3) / l); } else a = -1; if (e) return 1; }
+  }
   // парапеты мостов, стены тоннелей, разделитель автострады
   walls(x, z, rad, y, push) {
     const L = this.G.get(key(cel(x), cel(z))); if (!L) return; let done = null;

@@ -5,10 +5,16 @@ import * as THREE from 'three';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
+// «битый» пиксель (деление на ноль на видеокарте): через свечение он гасил весь экран. Проверяются сами биты числа — такую проверку видеокарта не выкинет
+const OK = 'bool bad(vec3 c) { uvec3 b = floatBitsToUint(c) & uvec3(0x7f800000u); return b.x == 0x7f800000u || b.y == 0x7f800000u || b.z == 0x7f800000u; }';
+const HIGH = `uniform sampler2D tDiffuse; uniform vec3 defaultColor; uniform float defaultOpacity, luminosityThreshold, smoothWidth; varying vec2 vUv; ${OK}
+  void main() { vec4 t = texture2D(tDiffuse, vUv); t = bad(t.rgb) ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(clamp(t.rgb, 0.0, 400.0), 1.0); float v = dot(t.rgb, vec3(0.299, 0.587, 0.114)); gl_FragColor = mix(vec4(defaultColor, defaultOpacity), t, smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, v)); }`;
+const VS3 = 'precision highp float; in vec3 position; in vec2 uv; out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const VS = 'precision highp float; attribute vec3 position; attribute vec2 uv; varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 // свечение: тот же проход, но итог остаётся в своей текстуре, а не дорисовывается в буфер сцены
 class Glow extends UnrealBloomPass {
+  constructor(...a) { super(...a); this.materialHighPassFilter.fragmentShader = HIGH; }
   make(r, tex) {
     const Q = this.fsQuad, go = (m, t) => { Q.material = m; r.setRenderTarget(t); Q.render(r); };
     this.highPassUniforms.tDiffuse.value = tex; this.highPassUniforms.luminosityThreshold.value = this.threshold; go(this.materialHighPassFilter, this.renderTargetBright); let inp = this.renderTargetBright;
@@ -23,13 +29,15 @@ export class Post {
     this.renderTarget1 = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
     const o = { depthBuffer: false, type: THREE.UnsignedByteType }; this.ldr = new THREE.WebGLRenderTarget(4, 4, o); this.str = new THREE.WebGLRenderTarget(4, 4, o);
     this.bloom = new Glow(new THREE.Vector2(256, 256), 0.6, 0.5, 0.9); this.quad = new FullScreenQuad(null);
-    this.tone = new THREE.RawShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tDiffuse: { value: null }, tBloom: { value: null }, toneMappingExposure: { value: 1 }, uT: { value: 0 } }, vertexShader: VS,
+    this.tone = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { tDiffuse: { value: null }, tBloom: { value: null }, toneMappingExposure: { value: 1 }, uT: { value: 0 } }, vertexShader: VS3,
       fragmentShader: `precision highp float; uniform sampler2D tDiffuse, tBloom; uniform float uT;
         #include <tonemapping_pars_fragment>
         #include <colorspace_pars_fragment>
-        varying vec2 vUv;
-        void main() { vec4 b = texture2D(tBloom, vUv); vec3 c = texture2D(tDiffuse, vUv).rgb + b.rgb * b.a; c = ACESFilmicToneMapping(c); c = sRGBTransferOETF(vec4(c, 1.0)).rgb;
-          gl_FragColor = vec4(c + (fract(sin(dot(gl_FragCoord.xy + uT, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0, 1.0); }` });   // лёгкий шум вместо полос на плавном небе
+        in vec2 vUv; out vec4 oC; ${OK}
+        void main() { vec4 b = texture(tBloom, vUv); vec3 c = texture(tDiffuse, vUv).rgb;
+          if (bad(c)) { vec2 e = 1.0 / vec2(textureSize(tDiffuse, 0)); vec3 s = vec3(0.0); float n = 0.0; for (int i = 0; i < 16; i++) { float a = float(i) * 0.7854; vec3 q = texture(tDiffuse, vUv + vec2(cos(a), sin(a)) * e * (i < 8 ? 2.0 : 5.0)).rgb; if (!bad(q)) { s += min(q, vec3(4.0)); n += 1.0; } } c = n > 0.0 ? s / n : vec3(0.0); }
+          c = max(c, vec3(0.0)) + b.rgb * b.a; c = ACESFilmicToneMapping(c); c = sRGBTransferOETF(vec4(c, 1.0)).rgb;
+          oC = vec4(c + (fract(sin(dot(gl_FragCoord.xy + uT, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0, 1.0); }` });   // лёгкий шум вместо полос на плавном небе
     // анаморфные полосы от ярких точек: они и так размыты вбок, поэтому считаются в четверть размера
     this.streak = new THREE.RawShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tDiffuse: { value: null } }, vertexShader: VS,
       fragmentShader: `precision highp float; uniform sampler2D tDiffuse; varying vec2 vUv; float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
