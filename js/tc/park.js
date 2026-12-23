@@ -10,7 +10,6 @@ import { own } from './plaza.js';
 def('deck', 'panel', { j: 0.012, jd: 0.6, tv: 0.14, g: 0.7, r: 0.75, hz: 0 });
 def('cyan', 'led', { md: 0, e: 1.9, dy: 0.02, da: 0xcfe6e6 });
 def('warm', 'led', { md: 0, e: 1.7, dy: 0.06, da: 0xe6ddca });
-def('tuft', 'cut', { md: 4, r: 0.9, g: 0 });
 def('leafy', 'plain', { r: 0.95, g: 2.2 });
 def('rub', 'plain', { r: 0.8, g: 0.25 });
 
@@ -128,17 +127,10 @@ export function furniture(D) {
   { const G = new Geo(256); G.s('dark', 0x1c1e20); lathe(G, 0, 0, [[0.26, 0], [0.26, 0.15], [0.16, 0.3], [0.13, 0.8], [0.07, 0.95], [0.06, 3.5], [0.09, 3.55], [0.05, 3.7], [0.045, 4.6], [0.0, 4.95]], 10); for (const s of [-1, 1]) { tube(G, [[0, 3.6, 0], [s * 0.35, 3.95, 0], [s * 0.72, 4.12, 0], [s * 0.9, 3.98, 0]], 0.028, 5); G.s('warm', 0xffdfa6); lathe(G, s * 0.9, 0, [[0.1, 3.38], [0.19, 3.72]], 6); G.s('dark', 0x1c1e20); lathe(G, s * 0.9, 0, [[0.001, 3.32], [0.05, 3.32], [0.11, 3.38]], 6); lathe(G, s * 0.9, 0, [[0.18, 3.72], [0.24, 3.72], [0.1, 3.9], [0.02, 4.0]], 6); } D.many(G, D.fm, B, 230, true); }
   { const G = new Geo(256); G.s('dark', 0x24272a); box(G, 0, 0, 0, 0.13, 5.2, 0.13, 0, 'flrk'); for (const s of [-1, 1]) { box(G, s * 0.36, 4.55, 0, 0.62, 0.05, 0.05); box(G, s * 0.36, 5.05, 0, 0.62, 0.05, 0.05); G.s('warm', 0xffecc8); box(G, s * 0.36, 4.62, 0, 0.4, 0.42, 0.06); G.s('dark', 0x24272a); } D.many(G, D.fm, C, 240, true); }
 }
-// ---------- клумбы и подстриженные кусты ----------
-export function flowers(D) {
-  const q = rng(77), L = [[], [], [], [], []], sh = []; for (const f of D.d.ground.flower) { const R = dec(f[0]); if (D.hedged?.some(h => h.length === R.length && Math.abs(h[0][0] - R[0][0]) + Math.abs(h[0][1] - R[0][1]) < 0.02)) continue; const a = Math.abs(area(R)), o = obb(R), n = Math.min(260, a * 1.5 | 0), col = q() * 4 | 0; for (let i = 0, t = 0; i < n && t < n * 4; t++) { const u = (q() - 0.5) * o.w, v = (q() - 0.5) * o.h, x = o.x + o.c * u - o.s * v, z = o.z + o.s * u + o.c * v; if (!inside(R, x, z)) continue; i++; L[q() < 0.25 ? 4 : (col + (q() < 0.2 ? 1 : 0)) % 4].push([x, H0 + 0.16, z, q() * 6, 0.75 + q() * 0.5]); } if (a > 25 && a < 1200) { const W = path(R, 3.2); for (let i = 0; i < W.m; i += 1) if (q() < 0.55) { const s = area(R) > 0 ? -0.6 : 0.6; sh.push([W.P[i][0] + W.N[i][0] * s, H0 + 0.1, W.P[i][1] + W.N[i][1] * s, q() * 6, 0.7 + q() * 0.6]); } } }
-  [0xd8323c, 0xe8b021, 0xd65a98, 0xf0ece0, 0x4f7f33].forEach((c, k) => { const G = new Geo(64); G.s('tuft', c, 1, 1, k * 9); for (let i = 0; i < 3; i++) { const F = frAt(0, 0, i * 1.05, 1.1, 0); rect(G, F, 0, 1.1, 0, 0.62, 0, 1, 1); } D.many(G, D.cm, L[k], 75, false); });
-  { const G = new Geo(256); G.s('leafy', 0x3f6b2c); ball(G, 0, 0.42, 0, 0.52, 12, 0.9, 1); D.many(G, D.fm, sh, 170); }
-}
-// ---------- разделитель проспектов: газон, клумбы по краям, подстриженные кусты ----------
+// ---------- разделитель проспектов: газон и земля под цветы; сами цветы и кусты сажает beds.js ----------
 export function medians(D) {
-  const q = rng(31), sh = [], fl = [[], [], []]; for (const [P, md] of D.med) { const G = new Geo(256), n = P.length; if (n < 2) continue; const row = (u, w, k, seed) => { G.k = [k, seed, 0, 0]; let i0 = -1; for (const p of P) { const nx = -p.dz, nz = p.dx, i = G.v(p.x + nx * (u - w), p.y + 0.165, p.z + nz * (u - w), 0, 1, 0, 0, 0); G.v(p.x + nx * (u + w), p.y + 0.165, p.z + nz * (u + w), 0, 1, 0, 0, 0); if (i0 >= 0) { const a = P[0], s = 1; G.t(i0, i0 + 1, i + 1); G.t(i0, i + 1, i); } i0 = i; } }; row(0, md - 0.62, 0, 1); for (const s of [-1, 1]) row(s * (md - 0.34), 0.28, 1, 3);
+  for (const [P, md] of D.med) { const G = new Geo(256), n = P.length; if (n < 2) continue; const row = (u, w, k, seed) => { G.k = [k, seed, 0, 0]; let i0 = -1; for (const p of P) { const nx = -p.dz, nz = p.dx, i = G.v(p.x + nx * (u - w), p.y + 0.165, p.z + nz * (u - w), 0, 1, 0, 0, 0); G.v(p.x + nx * (u + w), p.y + 0.165, p.z + nz * (u + w), 0, 1, 0, 0, 0); if (i0 >= 0) { const a = P[0], s = 1; G.t(i0, i0 + 1, i + 1); G.t(i0, i + 1, i); } i0 = i; } }; row(0, md - 0.62, 0, 1); for (const s of [-1, 1]) row(s * (md - 0.34), 0.28, 1, 3);
     // лицом вверх
     for (let i = 0; i < G.m; i += 3) { const [a, b, c] = [G.I[i], G.I[i + 1], G.I[i + 2]], X = k => G.P[k * 3], Z = k => G.P[k * 3 + 2]; if ((X(b) - X(a)) * (Z(c) - Z(a)) - (Z(b) - Z(a)) * (X(c) - X(a)) > 0) { G.I[i + 1] = c; G.I[i + 2] = b; } } D.mesh(G, D.gm, false);
-    let next = 4; for (let k = 0; k + 1 < n; k++) { const a = P[k], b = P[k + 1], l = Math.hypot(b.x - a.x, b.z - a.z); while (next < l) { const f = next / l, x = lerp(a.x, b.x, f), z = lerp(a.z, b.z, f), y = lerp(a.y, b.y, f) + 0.12, nx = -a.dz, nz = a.dx; if (md > 1.2) { sh.push([x, y, z, q() * 6, 1.0 + q() * 0.5]); for (const s of [-1, 1]) for (let j = 0; j < 3; j++) fl[(k / 3 | 0) % 3].push([x + nx * s * (md - 0.36) + a.dx * j * 1.1, y + 0.04, z + nz * s * (md - 0.36) + a.dz * j * 1.1, q() * 6, 0.6 + q() * 0.4]); } next += 3.4; } next -= l; } }
-  { const G = new Geo(256); G.s('leafy', 0x41702d); ball(G, 0, 0.4, 0, 0.5, 12, 0.95, 1); D.many(G, D.fm, sh, 200); } [0xd8323c, 0xe8b021, 0xf0ece0].forEach((c, k) => { const G = new Geo(64); G.s('tuft', c, 1, 1, k * 9 + 4); for (let i = 0; i < 3; i++) { const F = frAt(0, 0, i * 1.05, 1.1, 0); rect(G, F, 0, 1.1, 0, 0.62, 0, 1, 1); } D.many(G, D.cm, fl[k], 75, false); });
+  }
 }

@@ -15,7 +15,7 @@ export async function loadFlora(get) {
   const tex = (i, srgb) => { const t = new THREE.Texture(i); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; t.needsUpdate = true; return t; };
   // кора — слоями: каждый слой повторяется сам по себе, без швов
   const layers = (i, srgb) => { const w = i.width, d = Math.round(i.height / w), c = document.createElement('canvas'); c.width = w; c.height = i.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(i, 0, 0); const t = new THREE.DataArrayTexture(new Uint8Array(g.getImageData(0, 0, w, i.height).data.buffer), w, w, d); t.format = THREE.RGBAFormat; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; c.width = 0; return t; };
-  PACK = { J, i16, raw, buf, im, c: tex(im.atlas_c, 1), n: tex(im.atlas_n), bc: layers(im.bark_c, 1), bn: layers(im.bark_n), cards: Object.values(J.cards).sort((a, b) => a[0] - b[0]) }; for (const k of ['atlas_c', 'atlas_n', 'bark_c', 'bark_n']) delete im[k]; return PACK;
+  PACK = { J, i16, raw, buf, im, c: tex(im.atlas_c, 1), n: tex(im.atlas_n), bc: layers(im.bark_c, 1), bn: layers(im.bark_n), im2c: im.clump_c && tex(im.clump_c, 1), im2n: im.clump_n && tex(im.clump_n), bedC: im.bed_c && layers(im.bed_c, 1), bedN: im.bed_n && layers(im.bed_n), cards: Object.values(J.cards).sort((a, b) => a[0] - b[0]) }; for (const k in im) delete im[k]; return PACK;
 }
 
 // ---------- сетки ----------

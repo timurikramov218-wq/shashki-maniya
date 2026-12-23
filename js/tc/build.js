@@ -1,9 +1,9 @@
 // Ташкент-Сити — кто какой дом строит. Дома без своей модели получают вид по назначению.
 import { H0, clamp, rng, walls, sweep, flat, parapet, obb, hip, off, cen, area, inside } from './kit.js';
 import { def } from './mat.js';
-import { lake, bridges, islands, fountains, amphi, play, fun, furniture, flowers, medians } from './park.js';
+import { lake, bridges, islands, fountains, amphi, play, fun, furniture, medians } from './park.js';
 import { pavilions, PAV } from './pav.js';
-import { hedges, details } from './plaza.js';
+import { details } from './plaza.js';
 import { posts } from './post.js';
 import { dec } from './district.js';
 import { hilton, congress, opera } from './hilton.js';
@@ -38,7 +38,7 @@ export async function buildAll(D, step) {
   await own(boulevard, 790953463, 790953474, 790953480, 10987179, 10987180, 10987181, 10987182); await own(boulBC, 1221686124); await own(holiday, 12173383);
   await own(gardens, 791023420, 791023421, 791023422, 791023423, 791023424, 791023425, 791023426, 791023427, 791023428, 791023429, 791023430, 791023431, 791023432); await own(northEast, 1454552784, 1056268201, 1056268204, 1347392732, 1454302807, 1056268203); await own(hotel2, 1042608517);
   await own(pavilions, ...PAV);
-  for (const f of [lake, bridges, islands, fountains, amphi, play, fun, furniture, hedges, flowers, medians, details, posts, shops]) { f(D); await step('Строю Ташкент-Сити: парк…'); }
+  for (const f of [lake, bridges, islands, fountains, amphi, play, fun, furniture, medians, details, posts, shops]) { f(D); await step('Строю Ташкент-Сити: парк…'); }
   outer(D); await step('Строю Ташкент-Сити: дома вокруг…');
   for (const b of D.B.values()) { if (b.t.b === 'roof' || DONE.has(b.id)) continue; const p = D.part('b' + b.id); if ((b.t.h || 0) > 40) { const G = p.core, h = b.t.h, n = Math.round(h / 4); G.s('cwBlue', 0x6f9cc4, 1.5, h / n, b.id); walls(G, b.R, H0, H0 + h, { nv: n, cw: 1.5 }); G.s('plain', 0xd0d4d8); parapet(G, b.R, H0 + h, 1.4); G.s('gravel', 0x8d8a84); flat(G, off(b.R, -0.3), H0 + h + 0.1); } else { const n = clamp(Math.round(b.t.l || (b.t.h ? b.t.h / 3.3 : 2)), 1, 60), top = block(p.core, b); decor(p, b.R, H0 + 0.1, 4, n, 3.3, b.id % 97, { bal: b.t.b === 'apartments' }); if (area(b.R) > 250) roofKit2(p, b.R, top + 0.3, 5, b.id % 91); } await step('Строю Ташкент-Сити: дома…'); }
   for (const b of D.P.values()) if (b.t.solo && !DONE.has(b.id)) { block(D.part('p' + b.id).core, b); await step('Строю Ташкент-Сити: дома…'); }

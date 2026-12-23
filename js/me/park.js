@@ -1,5 +1,6 @@
 // Городской парк: занимает свободное место между дорогами. Граница — 48 лучей из середины (упираются в дороги и дома), она хранится
 // у предмета g_park строкой «радиусы|входы»; по ней строится и земля (дорожки, пруд, площадь, ограда), и расстановка остального.
+import { lawnMat } from '../grass.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PHOTO } from '../textures.js';
@@ -89,7 +90,7 @@ export function park({ Kit, mat, raw }) {
     // фонари: чугунный столб и шар
     for (const [x, z] of L.lamps) { K.cyl(0.14, 0.1, 0.5, x, 0, z, IRON, 10); K.cyl(0.055, 0.04, 3, x, 0.5, z, IRON, 8); K.cyl(0.09, 0.15, 0.12, x, 3.45, z, IRON, 10); K.cyl(0.13, 0.02, 0.14, x, 3.93, z, IRON, 10); G.push(new THREE.SphereGeometry(0.2, 14, 10).translate(x, 3.74, z)); PO.push(new THREE.PlaneGeometry(13, 13).rotateX(-HP).translate(x, 0.13, z)); }
     const cat = (k, s) => mat('park-' + k, { map: PHOTO[k + '_d'] || null, normalMap: PHOTO[k + '_n'] || null, color: new THREE.Color().setRGB(...s), roughness: 0.9 }), sm = (L, m) => [mergeGeometries(L.map(g => g.index ? g.toNonIndexed() : g)), m];
-    return [[lawn, mat('lotgrass', { map: PHOTO.grass_d || null, normalMap: PHOTO.grass_n || null, color: new THREE.Color().setRGB(1, 2.5, 1.7), roughness: 0.95 })], sm(T, cat('herring', [1.9, 1.75, 1.55])), sm(C, cat('cobble', [1.75, 1.65, 1.5])), K.out(), ...(wg ? [[wg, water()]] : []), sm(G, night('lotlamp', 0xffe2ae, 2.6)), sm(PO, pool()), ...(SG.length ? [sm(SG, plate())] : [])];
+    return [[lawn, lawnMat()], sm(T, cat('herring', [1.9, 1.75, 1.55])), sm(C, cat('cobble', [1.75, 1.65, 1.5])), K.out(), ...(wg ? [[wg, water()]] : []), sm(G, night('lotlamp', 0xffe2ae, 2.6)), sm(PO, pool()), ...(SG.length ? [sm(SG, plate())] : [])];
   },
   // памятник на постаменте
   rider() { const p = raw('r_rider', 'rider'); if (!p) return null; for (const [g] of p) g.translate(0, 1.75, 0); const K = new Kit(); K.box(3.4, 0.3, 6.2, 0, 0.1, 0, 0x8f887b); K.box(2.9, 0.22, 5.7, 0, 0.34, 0, 0xa39b8c); K.box(2.3, 1.2, 5, 0, 1, 0, 0xc4bba9); K.box(2.6, 0.18, 5.3, 0, 1.66, 0, 0xa39b8c); K.box(1.3, 0.55, 0.04, 0, 1.05, 2.51, 0xb08d47); return [...p, K.out()]; } };

@@ -2,18 +2,18 @@
 // Клумба — это сплошная посадка (объёмная плита с фототекстурой сверху) и поверх неё отдельные кусты рядом с камерой;
 // вдали остаётся только плита, поэтому клумбы видны целиком и ничего не стоят.
 import * as THREE from 'three';
-import { NT, LM, BED } from './mat.js';
+import { NT, LM, BED, LAWN } from './mat.js';
 import { rng, clamp, lerp, inside, area, obb, off, H0 } from './kit.js';
 
 // плитки посадок: слоями — см. ORDER; последним слоем газон
-const ORDER = ['petunia', 'daisy', 'aster', 'salvia', 'gold', 'juniper', 'lawn'], W = 1.24, CELL = 8, R0 = 24, R1 = 62, RT = 21;
+const ORDER = ['petunia', 'daisy', 'aster', 'salvia', 'gold', 'juniper', 'lawn'], W = 1.24, CELL = 8, R0 = 24, R1 = 62;
 // (злак fountain рисуется только кустами)
 // виды посадок: слой, высота плиты, шаг кустов, красить лепестки (1) или весь куст (0), блеск
 const KIND = {
   petunia: { l: 0, h: 0.15, st: 0.4 }, daisy: { l: 1, h: 0.14, st: 0.42 }, aster: { l: 2, h: 0.18, st: 0.4 }, salvia: { l: 3, h: 0.17, st: 0.36 },
-  gold: { l: 4, h: 0.36, st: 0.46, all: 1 }, green: { l: 4, h: 0.4, st: 0.46, all: 1, c: [0.36, 0.62, 0.62] }, dark: { l: 4, h: 0.44, st: 0.46, all: 1, c: [0.24, 0.42, 0.42] }, red: { l: 4, h: 0.46, st: 0.46, all: 1, c: [0.62, 0.14, 0.62] }, juniper: { l: 5, h: 0.24, st: 0.5, all: 1 },
+  gold: { l: 4, h: 0.36, st: 0.46, all: 1, c: [0.6, 0.76, 0.6] }, green: { l: 4, h: 0.4, st: 0.46, all: 1, c: [0.36, 0.62, 0.62] }, dark: { l: 4, h: 0.44, st: 0.46, all: 1, c: [0.24, 0.42, 0.42] }, red: { l: 4, h: 0.46, st: 0.46, all: 1, c: [0.62, 0.14, 0.62] }, juniper: { l: 5, h: 0.24, st: 0.5, all: 1 },
 };
-const PET = { pink: [0.8, 0.16, 0.42], white: [0.86, 0.84, 0.8], violet: [0.27, 0.06, 0.5], red: [0.7, 0.02, 0.035], magenta: [0.66, 0.035, 0.27], lilac: [0.52, 0.36, 0.78], blue: [0.13, 0.07, 0.55], coral: [0.85, 0.2, 0.12] }, ONE = [1, 1, 1];
+const PET = { pink: [0.8, 0.16, 0.42], white: [0.6, 0.585, 0.55], violet: [0.27, 0.06, 0.5], red: [0.7, 0.02, 0.035], magenta: [0.66, 0.035, 0.27], lilac: [0.52, 0.36, 0.78], blue: [0.13, 0.07, 0.55], coral: [0.85, 0.2, 0.12] }, ONE = [1, 1, 1];
 const edge = (R, x, z) => { let d = 1e9; for (let i = 0, n = R.length, q = R[n - 1]; i < n; q = R[i++]) { const p = R[i], ax = p[0] - q[0], az = p[1] - q[1], t = clamp(((x - q[0]) * ax + (z - q[1]) * az) / (ax * ax + az * az || 1), 0, 1), e = Math.hypot(x - q[0] - ax * t, z - q[1] - az * t); if (e < d) d = e; } return d; };
 const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
 const noise = (x, z) => { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g); return lerp(lerp(hash(i, j), hash(i + 1, j), u), lerp(hash(i, j + 1), hash(i + 1, j + 1), u), v); };
@@ -22,7 +22,7 @@ const clip = (R, x0, z0, x1, z1) => { let P = R; for (const [k, v, s] of [[0, x0
 
 export class Beds {
   constructor(D, P, X) {
-    this.D = D; this.P = P; this.X = X; this.J = P.J.beds; this.group = new THREE.Group(); this.C = new Map(); this.S = new Map(); this.n = 0; this.x = 1e9; this.w = null; this.G = new Map(); this.geos = []; this.mats = [];
+    this.D = D; this.P = P; this.X = X; this.J = P.J.beds; this.group = new THREE.Group(); this.C = new Map(); this.S = new Map(); this.n = 0; this.x = 1e9; this.w = null; this.geos = []; this.mats = [];
     BED.tC.value = P.bedC; BED.tN.value = P.bedN;
   }
   // куст: место, высота низа, поворот, размер, вид, цвет
@@ -57,10 +57,10 @@ export class Beds {
       sh.vertexShader = 'attribute vec3 aT; attribute vec2 aL; varying vec3 vT, vWp, vWn; varying vec2 vL;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vT = aT; vL = aL; vWp = position; vWn = normal;');
       sh.fragmentShader = 'precision highp sampler2DArray; uniform sampler2DArray tC, tN; uniform float uNt; uniform sampler2D uLM; uniform vec4 uLMr; uniform float uLum[7]; varying vec3 vT, vWp, vWn; varying vec2 vL;\n' + Beds.PETAL + sh.fragmentShader.replace('#include <map_fragment>', `
           float L = floor(vL.x + 0.5), sd = step(vWn.y, 0.7); vec3 an = abs(vWn); vec2 q = sd > 0.5 ? (an.x > an.z ? vec2(vWp.z, -vWp.y) : vec2(vWp.x, -vWp.y)) : vWp.xz; q += vec2(sin(vWp.z * 0.7), sin(vWp.x * 0.8)) * 0.1; q /= ${W.toFixed(2)}; vec4 tx = texture(tC, vec3(q, L)); int li = int(L); float lm = li == 0 ? uLum[0] : li == 2 ? uLum[2] : li == 3 ? uLum[3] : 0.0;
-          float mc = 0.86 + 0.28 * sin(vWp.x * 0.9 + sin(vWp.z * 1.3) * 1.7) * sin(vWp.z * 1.1 + 1.0) * 0.5 + 0.0; diffuseColor.rgb = paint(tx.rgb, vT, L, lm) * 1.32 * mc; float ao = clamp(vL.y, 0.0, 1.0); vec3 mN = texture(tN, vec3(q, L)).xyz * 2.0 - 1.0;`)
+          float mc = 0.86 + 0.28 * sin(vWp.x * 0.9 + sin(vWp.z * 1.3) * 1.7) * sin(vWp.z * 1.1 + 1.0) * 0.5 + 0.0; diffuseColor.rgb = min(paint(tx.rgb, vT, L, lm) * 1.32 * mc, vec3(0.72)); float ao = clamp(vL.y, 0.0, 1.0); vec3 mN = texture(tN, vec3(q, L)).xyz * 2.0 - 1.0;`)
         .replace('#include <normal_fragment_maps>', '{ vec3 wn = normalize(vWn + (sd > 0.5 ? vec3(0.0, mN.y, 0.0) + (abs(vWn.x) > abs(vWn.z) ? vec3(0.0, 0.0, mN.x) : vec3(mN.x, 0.0, 0.0)) : vec3(mN.x, 0.0, -mN.y)) * 0.9); normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz); }')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          reflectedLight.indirectDiffuse *= ao * (1.0 - 0.45 * uNt); reflectedLight.indirectSpecular *= ao * 0.5; reflectedLight.directDiffuse *= (0.4 + 0.6 * ao) * (1.0 - 0.4 * uNt); reflectedLight.directSpecular *= 0.5; { vec3 lm2 = texture2D(uLM, (vWp.xz + vWn.xz * 0.3 - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += lm2 * diffuseColor.rgb * uNt * 2.0 * ao; }`); };
+          reflectedLight.indirectDiffuse *= ao * (1.0 - 0.6 * uNt); reflectedLight.indirectSpecular *= ao * 0.5; reflectedLight.directDiffuse *= (0.4 + 0.6 * ao) * (1.0 - 0.5 * uNt); reflectedLight.directSpecular *= 0.5; { vec3 lm2 = texture2D(uLM, (vWp.xz + vWn.xz * 0.3 - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += lm2 * diffuseColor.rgb * uNt * 2.0 * ao; }`); };
     m.customProgramCacheKey = () => 'flora-slab'; return m;
   }
   // куст: купол с видом сверху и карточки с видом сбоку; ячейки картинки: 2·вид — сверху, 2·вид+1 — два вида сбоку
@@ -80,25 +80,20 @@ export class Beds {
       sh.fragmentShader = 'uniform sampler2D uNr; uniform float uNt; uniform sampler2D uLM; uniform vec4 uLMr; uniform float uLum[7]; varying vec3 vT, vS, vD, vWp; varying vec4 vA; varying vec2 vFade;\nfloat ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }\n' + Beds.PETAL + sh.fragmentShader.replace('#include <map_fragment>', `
           { float g = ign(gl_FragCoord.xy); if (g > vFade.x || g > vFade.y) discard; }
           vec4 tx = texture2D(map, vMapUv); vec2 dx = dFdx(vMapUv) * 1280.0, dy = dFdy(vMapUv) * 1280.0; float lv = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))), al = tx.a * (1.0 + lv * 0.2); al = clamp((al - 0.42) / max(fwidth(al), 0.02) + 0.5, 0.0, 1.0); vec3 gf = cross(dFdx(vViewPosition), dFdy(vViewPosition)); float fc = abs(dot(gf, normalize(vViewPosition))) / max(length(gf), 1e-9); al *= vA.y > 0.5 ? smoothstep(0.06, 0.3, fc) : smoothstep(0.03, 0.2, fc); if (al < 0.04) discard;
-          int li = int(vA.x + 0.5); float lm = li == 0 ? uLum[0] : li == 2 ? uLum[2] : li == 3 ? uLum[3] : 0.0; diffuseColor.rgb = paint(tx.rgb, vT, vA.x, lm) * (1.28 + 0.2 * vA.z); diffuseColor.a = al;`)
+          int li = int(vA.x + 0.5); float lm = li == 0 ? uLum[0] : li == 2 ? uLum[2] : li == 3 ? uLum[3] : 0.0; diffuseColor.rgb = min(paint(tx.rgb, vT, vA.x, lm) * (1.28 + 0.2 * vA.z), vec3(0.72)); diffuseColor.a = al;`)
         .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 mN = texture2D(uNr, vMapUv).xyz * 2.0 - 1.0; vec3 normal = normalize(normalize(vNormal) + (normalize(vS) * mN.x + normalize(vD) * mN.y) * 1.0); vec3 nonPerturbedNormal = normal;')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          float ao = vA.y > 0.5 ? 0.45 + 0.55 * smoothstep(0.0, 0.6, vA.w) : 0.75 + 0.25 * vA.w; reflectedLight.indirectDiffuse *= ao * (1.0 - 0.45 * uNt); reflectedLight.indirectSpecular *= ao * 0.5; reflectedLight.directDiffuse *= (0.5 + 0.5 * ao) * (1.0 - 0.4 * uNt); reflectedLight.directSpecular *= ao * 0.6; { vec3 lm2 = texture2D(uLM, (vWp.xz - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += lm2 * diffuseColor.rgb * uNt * 2.0 * ao; }`); };
+          float ao = vA.y > 0.5 ? 0.45 + 0.55 * smoothstep(0.0, 0.6, vA.w) : 0.75 + 0.25 * vA.w; reflectedLight.indirectDiffuse *= ao * (1.0 - 0.6 * uNt); reflectedLight.indirectSpecular *= ao * 0.5; reflectedLight.directDiffuse *= (0.5 + 0.5 * ao) * (1.0 - 0.5 * uNt); reflectedLight.directSpecular *= ao * 0.6; { vec3 lm2 = texture2D(uLM, (vWp.xz - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += lm2 * diffuseColor.rgb * uNt * 2.0 * ao; }`); };
     m.customProgramCacheKey = () => 'flora-clump'; return m;
   }
-  // трава у камеры: карточки с пучками, растут из газона
-  turfMat() {
-    const m = new THREE.MeshStandardMaterial({ map: this.P.im2c, roughness: 0.8, side: THREE.DoubleSide, alphaToCoverage: true, envMapIntensity: 0.5 }), d = this.J.dim.turf, U = { uWind: this.X.WIND, uNt: NT, ...LM, uEye: this.uEye ||= { value: new THREE.Vector3() } }; this.mats.push(m);
-    m.onBeforeCompile = sh => { this.X.fogHook(sh); Object.assign(sh.uniforms, U);
-      sh.vertexShader = 'uniform float uWind; uniform vec3 uEye; attribute vec4 aI; varying vec3 vWp; varying vec3 vA;\n' + sh.vertexShader.replace('#include <uv_vertex>', 'float h1 = fract(sin(dot(aI.xz, vec2(12.9898, 78.233))) * 43758.5453), h2 = fract(h1 * 57.31), h3 = fract(h1 * 131.7); vMapUv = (vec2(1.0, 3.0) + vec2(h2 > 0.5 ? uv.x : 1.0 - uv.x, (uv.y + (h3 > 0.5 ? 1.0 : 0.0)) * 0.25 * 0.985 + 0.002)) / 4.0;').replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
-        .replace('#include <begin_vertex>', `
-          float dE = distance(aI.xz, uEye.xz), k = (1.0 - smoothstep(${(RT - 7).toFixed(1)}, ${RT.toFixed(1)}, dE)) * (0.75 + 0.5 * h1), a = h1 * 6.283, y = position.y * ${(d[1] * 0.62).toFixed(3)} * k; float sw = (sin(uWind * 2.4 + aI.x * 0.9 + aI.z * 0.6) + 0.5 * sin(uWind * 4.3 + aI.x * 3.0)) * 0.16; vec3 transformed = vec3(cos(a) * position.x * ${d[0].toFixed(3)} + (sw + (h2 - 0.5) * 0.5) * y, y - 0.004, sin(a) * position.x * ${d[0].toFixed(3)} + (h3 - 0.5) * 0.5 * y) + aI.xyz; vWp = transformed; vA = vec3(position.y, h2, aI.w); if (k < 0.02) transformed = vec3(0.0, -50.0, 0.0);`);
-      sh.fragmentShader = 'uniform float uNt; uniform sampler2D uLM; uniform vec4 uLMr; varying vec3 vWp, vA;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
-          vec4 tx = texture2D(map, vMapUv); vec2 dx = dFdx(vMapUv) * 1280.0, dy = dFdy(vMapUv) * 1280.0; float lv = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))), al = tx.a * (1.0 + lv * 0.22); al = clamp((al - 0.4) / max(fwidth(al), 0.02) + 0.5, 0.0, 1.0); if (al < 0.04) discard; diffuseColor.rgb = tx.rgb * mix(vec3(0.92, 0.98, 0.9), vec3(1.2, 1.1, 0.95), vA.y) * vA.z; diffuseColor.a = al;`)
-        .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
-        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          float ao = 0.55 + 0.45 * vA.x; reflectedLight.indirectDiffuse *= ao * (1.0 - 0.42 * uNt); reflectedLight.indirectSpecular *= 0.3; reflectedLight.directDiffuse *= ao * (1.0 - 0.3 * uNt); reflectedLight.directSpecular *= 0.3; { vec3 lm2 = texture2D(uLM, (vWp.xz - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += lm2 * diffuseColor.rgb * uNt * 2.3 * ao; }`); };
-    m.customProgramCacheKey = () => 'flora-turf'; return m;
+  // трава у камеры (js/grass.js): пучки растут из газона и того же цвета, что газон под ними; ночью их освещают те же фонари
+  tufts() {
+    const D = this.D, o = { x0: -700, z0: -700, size: 1400, key: 'tc', Y: 0, uniforms: { mac: { value: this.X.TEX.macro }, gd: { value: this.X.PHOTO.grass_d }, uNt: NT, ...LM },
+      tone: `uniform sampler2D mac, gd;\n${LAWN}\nvec3 gBase(vec2 p) { return lawn(p, vec3(0.067, 0.107, 0.0237)); }\n`, head: 'uniform float uNt; uniform sampler2D uLM; uniform vec4 uLMr;',
+      end: 'reflectedLight.indirectDiffuse *= 1.0 - 0.42 * uNt; reflectedLight.directDiffuse *= 1.0 - 0.3 * uNt; { vec3 l2 = texture2D(uLM, (vWp.xz - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += l2 * diffuseColor.rgb * uNt * 2.3 * ao; }',
+      open: (x0, z0) => { let g = false; for (let i = 0; i < 5 && !g; i++) for (let j = 0; j < 5; j++) if (D.cls(x0 + i, z0 + j) === 1) { g = true; break; } if (!g) return null;
+        return (x, z, r) => { if (D.cls(x, z) !== 1 || D.cls(x + 0.2, z) !== 1 || D.cls(x - 0.2, z) !== 1 || D.cls(x, z + 0.2) !== 1 || D.cls(x, z - 0.2) !== 1) return -1; o.Y = D.y(x, z); return (r < 0.47 ? 0 : r < 0.93 ? 1 : r < 0.985 ? 2 : 3) | (9 + ((r * 97) % 1) * 8 | 0) << 3; }; } };
+    return new this.X.Tufts(o);
   }
 
   // ---------- сборка ----------
@@ -112,20 +107,14 @@ export class Beds {
   finish() {
     const sm = this.slabMat(); for (const G of this.S.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(G.P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(G.N, 3)); g.setAttribute('aT', new THREE.Float32BufferAttribute(G.C, 3)); g.setAttribute('aL', new THREE.Float32BufferAttribute(G.L, 2)); g.setIndex(G.I); g.computeBoundingBox(); g.computeBoundingSphere(); const m = new THREE.Mesh(g, sm); m.receiveShadow = true; m.castShadow = true; m.matrixAutoUpdate = false; m.name = 'клумбы'; this.group.add(m); this.geos.push(g); this.D.near.push([m, g.boundingBox, 420]); } this.S.clear();
     for (const L of this.C.values()) L.a = new Float32Array(L.a); const J = [['aI', 4], ['aJ', 4], ['aH', 2]], c0 = this.clumpGeo([[0, 1, 1], [0.52, 0.8, 6], [0.98, 0.24, 12]], 3), c1 = this.clumpGeo([[0, 1, 1], [0.92, 0.32, 6]], 2);
-    this.L0 = this.inst(c0, this.clumpMat(0), 2200, J); this.L1 = this.inst(c1, this.clumpMat(1), 6500, J); const t = new THREE.InstancedBufferGeometry(); t.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); t.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); t.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2)); t.setIndex([0, 1, 2, 0, 2, 3]); this.LT = this.inst(t, this.turfMat(), 11000, [['aI', 4]]);
+    this.L0 = this.inst(c0, this.clumpMat(0), 2200, J); this.L1 = this.inst(c1, this.clumpMat(1), 6500, J); this.T = this.tufts(); this.group.add(this.T.group);
   }
-  // пучки травы одной клетки 4 × 4 м: считаются, когда камера впервые подходит
-  turf(i, j) {
-    const k = i * 1000 + j; let a = this.G.get(k); if (a !== undefined) return a; const D = this.D, L = [], x0 = i * 4 - 700, z0 = j * 4 - 700, st = 0.235; for (let u = 0; u < 17; u++) for (let v = 0; v < 17; v++) { const x = x0 + (u + hash(x0 + u * 1.3, z0 + v * 2.1)) * st, z = z0 + (v + hash(z0 + v * 1.7, x0 + u * 2.9)) * st; if (D.cls(x, z) !== 1 || D.cls(x + 0.25, z) !== 1 || D.cls(x - 0.25, z) !== 1 || D.cls(x, z + 0.25) !== 1 || D.cls(x, z - 0.25) !== 1) continue; L.push(x, D.y(x, z), z, 0.86 + 0.28 * noise(x * 0.35, z * 0.35)); }
-    a = L.length ? new Float32Array(L) : null; if (this.G.size > 1500) this.G.clear(); this.G.set(k, a); return a;
-  }
-  refresh(cam, w, seen, turned) {
-    const p = cam.position; this.uEye.value.copy(p); if (Math.hypot(p.x - this.x, p.z - this.z) < 1.6 && !turned(w, this.w)) return; this.x = p.x; this.z = p.z; this.w = w; const A = this.L0, B = this.L1, T = this.LT; A.n = B.n = T.n = 0;
+  refresh(cam, w, seen, turned, P) {
+    const p = cam.position; this.uEye.value.copy(p); this.T.refresh(p, p.y - H0, w, P && { x: -P.u, z: P.s, s: Math.sin(P.psi), c: Math.cos(P.psi) }); if (Math.hypot(p.x - this.x, p.z - this.z) < 1.6 && !turned(w, this.w)) return; this.x = p.x; this.z = p.z; this.w = w; const A = this.L0, B = this.L1; A.n = B.n = 0;
     const put = (L, a) => { const n = a.length / L.st; if (L.n + n > L.cap) return; L.B.array.set(a, L.n * L.st); L.n += n; }, up = p.y - H0, hi = up > R1; if (!hi) for (const L of this.C.values()) { const d = Math.hypot(L.x - p.x, L.z - p.z); if (d > R1 + 6 || (d > 12 && !seen(w, L.x, L.z, 6.5))) continue; if (d < R0 + 9) put(A, L.a); if (d > R0 - 9) put(B, L.a); }
-    if (up < 9) { const i0 = Math.floor((p.x + 700 - RT) / 4), i1 = Math.floor((p.x + 700 + RT) / 4), j0 = Math.floor((p.z + 700 - RT) / 4), j1 = Math.floor((p.z + 700 + RT) / 4); for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const x = i * 4 - 698, z = j * 4 - 698, d = Math.hypot(x - p.x, z - p.z); if (d > RT + 2.8 || (d > 6 && !seen(w, x, z, 3.4))) continue; const a = this.turf(i, j); if (a) put(T, a); } }
-    for (const L of [A, B, T]) { L.g.instanceCount = L.n; L.m.visible = L.n > 0; if (L.n) { L.B.clearUpdateRanges?.(); L.B.addUpdateRange?.(0, L.n * L.st); L.B.needsUpdate = true; } }
+    for (const L of [A, B]) { L.g.instanceCount = L.n; L.m.visible = L.n > 0; if (L.n) { L.B.clearUpdateRanges?.(); L.B.addUpdateRange?.(0, L.n * L.st); L.B.needsUpdate = true; } }
   }
-  dispose() { this.group.parent?.remove(this.group); for (const g of this.geos) g.dispose(); for (const m of this.mats) m.dispose(); BED.tC.value = BED.tN.value = null; }
+  dispose() { this.T?.dispose(); this.group.parent?.remove(this.group); for (const g of this.geos) g.dispose(); for (const m of this.mats) m.dispose(); BED.tC.value = BED.tN.value = null; }
 
   // ---------- что где растёт ----------
   // план посадки для контура R: ленты цветов по краю и куртины кустов внутри, либо одни кусты, либо цветник полосами

@@ -1,6 +1,7 @@
 // Поездка по городу из конструктора: тот же макет (рельеф, дороги, дома, деревья) переезжает в сцену игры, и по нему
 // ездит машина игрока. Здесь — то, что нужно игре: высота и покрытие под колёсами (мосты, тоннели, тротуары), столкновения
 // с домами, деревьями, столбами, отбойниками и машинами, карта, время суток.
+import { CityGrass } from './grass.js';
 import * as THREE from 'three';
 import { Clock } from '../w/clock.js';
 import { MODELS } from '../cars.js';
@@ -27,9 +28,9 @@ export class City {
   enter() {
     const e = this.ed; e.select(null); e.endChain(); if (e.roads.dirty) e.update(0, this.t || 0);
     for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) this.scene.add(g);
-    e.ter.U.uGrid.value = 0; e.ter.U.uBrush.value.w = 0; e.roads.tun.path.visible = false; this.title[0] = e.name; this.title[1] = e.slot === 'tc' ? 'Парк, озеро, небоскрёбы · по открытой карте района' : (e.locked ? 'Город автора' : 'Твой город') + ' · светофоры, поворотники, живой поток'; if (e.tc) { this.scene.add(e.tc.group); e.ter.cull(); } this.liveT = 0; e.traffic.closed(); this.index(); this.clearRoad(); this.solids(); this.findSpawn(); (this.play ||= new Play(this)).enter(); this.on = true; this.age = 0; this.lastOK = null;
+    e.ter.U.uGrid.value = 0; e.ter.U.uBrush.value.w = 0; e.roads.tun.path.visible = false; this.title[0] = e.name; this.title[1] = e.slot === 'tc' ? 'Парк, озеро, небоскрёбы · по открытой карте района' : (e.locked ? 'Город автора' : 'Твой город') + ' · светофоры, поворотники, живой поток'; if (e.tc) { this.scene.add(e.tc.group); e.ter.cull(); } this.liveT = 0; e.traffic.closed(); this.index(); this.clearRoad(); this.solids(); this.findSpawn(); (this.play ||= new Play(this)).enter(); this.on = true; this.age = 0; this.lastOK = null; if (!e.tc) (this.grass ||= new CityGrass(this)).enter();
   }
-  leave() { if (!this.on) return; this.on = false; this.play?.leave(); const e = this.ed; if (e.tc) e.scene.add(e.tc.group); for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) e.scene.add(g); e.ter.U.uGrid.value = 1; if (e.objs.hid) { e.objs.hid = null; e.objs.treesDirty = e.objs.propsDirty = true; } }
+  leave() { if (!this.on) return; this.on = false; this.play?.leave(); this.grass?.leave(); const e = this.ed; if (e.tc) e.scene.add(e.tc.group); for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) e.scene.add(g); e.ter.U.uGrid.value = 1; if (e.objs.hid) { e.objs.hid = null; e.objs.treesDirty = e.objs.propsDirty = true; } }
   // ---------- дороги: сетка отрезков и перекрёстков ----------
   index() {
     const G = this.G = new Map(), put = (o, x0, z0, x1, z1) => { for (let j = cel(z0); j <= cel(z1); j++) for (let i = cel(x0); i <= cel(x1); i++) { const k = key(i, j); let L = G.get(k); if (!L) G.set(k, L = []); L.push(o); } };
@@ -159,8 +160,8 @@ export class City {
   update(dt, t, x, z, P) {
     this.t = t; this.age = (this.age || 0) + dt; const e = this.ed, cam = this.camera.position, E = P ? { x, y: P._y + 2, z } : cam;
     if (P) { this.lastY = P._y; const s = this.surf(x, z, P._y, this._h); this.inTun = s.tu > 0; if (s.road && !s.tu && P.v > 2) this.lastOK = { x, z, y: s.y, tx: Math.sin(P.psi), tz: Math.cos(P.psi) }; }
-    e.objs.flush(); const w = this.mapOn ? null : wedge(this.camera); e.traffic.w = w; e.objs.trees.refresh({ position: this.mapOn ? cam : E }, false, w); e.objs.props.refresh(E.x, E.y, E.z, w); e.roads.signals(E, w); e.objs.fields.refresh(E.x, E.y, E.z, t); tick(t, this.clock.L.night || 0, this.clock.h); e.tc?.refresh(E, this.camera, w, this.clock.L.night || 0, t); e.ter.WU.uT.value = t; e.ter.water.material.envMapIntensity = 1.1 - 0.95 * (this.clock.L.night || 0); e.roads.SIGT.value = t; for (const f of e.objs.W.anim) f();
-    if (MODELS.size !== e.modN) { e.modN = MODELS.size; if (e.objs.trees.build()) { e.objs.treesDirty = true; } }
+    e.objs.flush(); const w = this.mapOn ? null : wedge(this.camera); e.traffic.w = w; e.objs.trees.refresh({ position: this.mapOn ? cam : E }, false, w); e.objs.props.refresh(E.x, E.y, E.z, w); e.roads.signals(E, w); e.objs.fields.refresh(E.x, E.y, E.z, t); tick(t, this.clock.L.night || 0, this.clock.h); e.tc?.refresh(E, this.camera, w, this.clock.L.night || 0, t, P); if (!e.tc) this.grass?.refresh(cam, w, P); e.ter.WU.uT.value = t; e.ter.water.material.envMapIntensity = 1.1 - 0.95 * (this.clock.L.night || 0); e.roads.SIGT.value = t; for (const f of e.objs.W.anim) f();
+    if (MODELS.size !== e.modN) { e.modN = MODELS.size; if (e.objs.trees.build()) { e.objs.treesDirty = true; } this.grass?.fresh(); }
     if (this.miss && (this.mT = (this.mT || 0) + dt) > 3) { this.mT = 0; this.solids(); }
     if (e.graphDirty) { e.graphDirty = false; e.traffic.closed(); }   // догрузились дома и предметы — уточнить, какие заезды перекрыты
     if (P && e.locked && e.slot === 'city' && (this.liveT += dt) > 120) { this.liveT = 0; e.live().then(q => { if (q && this.on) { this.fresh(P); e.toast('Город обновился: автор его поменял'); } }); }

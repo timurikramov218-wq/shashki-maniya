@@ -6,6 +6,7 @@ import { fogHook } from '../sky.js';
 import { PHOTO, TEX } from '../textures.js';
 
 export const NT = { value: 0 }, TM = { value: 0 }, LM = { uLM: { value: null }, uLMr: { value: new THREE.Vector4(0, 0, 1, 1) } };   // ночь 0…1, время, карта ночного света
+export const BED = { tC: { value: null }, tN: { value: null } };   // плитки посадок и газона (beds.js): слоями, последним — газон
 const T = { plain: 0, panel: 1, glass: 2, win: 3, lat: 4, roof: 5, led: 6, slat: 7, mos: 8, cut: 9 };
 const lin = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
 export const SI = {}, ROWS = [];
@@ -212,23 +213,29 @@ export function glsMat() {
   m.customProgramCacheKey = () => 'tc-gls'; return m;
 }
 
+// газон: травинки сверху (снято tools/flora), два масштаба против повторов, полосы от косилки, выгоревшие места. Тот же цвет — у травы рядом с камерой
+const TURF = `vec3 turf(vec2 p) { vec2 w = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / 2.9 + 0.37; return mix(texture(bC, vec3(p / 1.24, 6.0)).rgb, texture(bC, vec3(w, 6.0)).rgb, (0.25 + 0.35 * smoothstep(0.35, 0.65, texture2D(mac, p * 0.021).r)) * smoothstep(0.004, 0.018, min(length(dFdx(p)), length(dFdy(p))))); }`;
+export const LAWN = `vec3 lawn(vec2 p, vec3 g) { float mc = texture2D(mac, p * 0.006).r, m2 = texture2D(mac, p * 0.031 + 0.37).r; g *= vec3(1.0, 1.05, 0.95) * mix(0.8, 1.22, mc) * mix(0.82, 1.18, m2) * (0.72 + 0.75 * texture2D(gd, p * 0.11).g) * (0.955 + 0.09 * smoothstep(-0.3, 0.3, sin(dot(p, vec2(0.8, 0.6)) * 2.6))); return mix(g, g * vec3(1.3, 1.08, 0.75), smoothstep(0.55, 0.8, m2) * 0.5); }`;
 // ---------- земля ----------
 // aK: вид (0 газон, 1 цветник, 2 плитка, 3 асфальт, 4 велодорожка, 5 резина площадки, 6 корт, 7 бордюр, 8 разметка), номер рисунка
 export function gndMat() {
-  const P = PHOTO, m = new THREE.MeshStandardMaterial({ roughness: 0.9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), U = { gd: { value: P.grass_d }, gn: { value: P.grass_n }, cd: { value: P.concrete_d }, cn: { value: P.concrete_n }, mac: { value: TEX.macro }, uNt: NT, uTm: TM, ...LM };
+  const P = PHOTO, m = new THREE.MeshStandardMaterial({ roughness: 0.9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), U = { gd: { value: P.grass_d }, gn: { value: P.grass_n }, cd: { value: P.concrete_d }, cn: { value: P.concrete_n }, mac: { value: TEX.macro }, bC: BED.tC, bN: BED.tN, uNt: NT, uTm: TM, ...LM };
   m.onBeforeCompile = sh => {
     fogHook(sh); Object.assign(sh.uniforms, U);
     sh.vertexShader = 'attribute vec4 aK; flat varying vec4 vK; varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vK = aK; vWp = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D gd, gn, cd, cn, mac, uLM; uniform vec4 uLMr; uniform float uNt, uTm; flat varying vec4 vK; varying vec3 vWp;
+      uniform sampler2D gd, gn, cd, cn, mac, uLM; uniform highp sampler2DArray bC, bN; uniform vec4 uLMr; uniform float uNt, uTm; flat varying vec4 vK; varying vec3 vWp;
       float h1(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float n1(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
       float gl(float x, float w, float f){ f = max(f, 1e-5); float a = x + 0.5 * (w + f), b = x + 0.5 * (w - f); return clamp((floor(a) * w + min(fract(a), w) - floor(b) * w - min(fract(b), w)) / f, 0.0, 1.0); }
+      ${TURF}
+      ${LAWN}
       // плитка a × b м со сдвигом рядов: шов (y) и тон (x)
       vec2 tl(vec2 p, vec2 s, float o, float f){ vec2 q = p / s; q.x += o * floor(q.y); vec2 g = vec2(f) / s; float j = max(gl(q.x, 0.012 / s.x, g.x), gl(q.y, 0.012 / s.y, g.y)); return vec2(mix(0.5, h1(floor(q)), 1.0 - smoothstep(0.3, 1.1, max(g.x, g.y))), j); }`)
       .replace('#include <map_fragment>', `vec2 p = vWp.xz; float f = max(length(dFdx(p)), length(dFdy(p))) * 0.8 + 1e-4, k = vK.x, rgh = 0.88; vec3 alb = vec3(0.5); vec2 nt = vec2(0.0); float mc = texture2D(mac, p * 0.006).r, m2 = texture2D(mac, p * 0.031 + 0.37).r;
-        if (k < 1.5) { vec2 u = p * 0.42; vec3 g = texture2D(gd, u).rgb; float an = smoothstep(0.35, 0.65, texture2D(mac, p * 0.021).r); g = mix(g, texture2D(gd, u * 0.37 + 0.31).rgb, an * 0.6); float l = dot(g, vec3(0.3, 0.5, 0.2)); alb = mix(vec3(0.045, 0.092, 0.02), vec3(0.135, 0.205, 0.058), clamp(l * 3.2, 0.0, 1.0)) * mix(0.68, 1.28, mc) * mix(0.82, 1.16, m2); { float mw = sin(dot(p, vec2(0.8, 0.6)) * 2.6); alb *= 1.0 + 0.07 * smoothstep(-0.3, 0.3, mw) - 0.035; } alb = mix(alb, alb * vec3(1.25, 1.08, 0.75), smoothstep(0.55, 0.8, m2) * 0.5); nt = (texture2D(gn, u).xy * 2.0 - 1.0) * 1.1; rgh = 0.95;
-          if (k > 0.5) { vec2 q = p * 4.2; vec2 i = floor(q), e = fract(q); float d = 9.0, id = 0.0; for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { vec2 c = vec2(float(a), float(b)); vec2 r = c + vec2(h1(i + c), h1(i + c + 7.0)) * 0.8 + 0.1 - e; float dd = dot(r, r); if (dd < d) { d = dd; id = h1(i + c + 3.0); } } float z = h1(floor(p / 9.0) + vK.y); vec3 fc = z < 0.3 ? vec3(0.62, 0.02, 0.03) : z < 0.5 ? vec3(0.8, 0.45, 0.02) : z < 0.7 ? vec3(0.7, 0.12, 0.3) : z < 0.85 ? vec3(0.75, 0.73, 0.66) : vec3(0.32, 0.1, 0.5); fc = mix(fc, fc.gbr * 0.6 + 0.15, step(0.88, id)); float fl = (1.0 - smoothstep(0.05, 0.12, d)) * step(0.22, id); fl = mix(fl, 0.42, smoothstep(0.04, 0.2, f)); alb = mix(alb * 0.7, fc, fl * 0.92); nt *= 1.4; } }
+        if (k < 0.5) { // газон
+          vec2 u = p / 1.24; alb = lawn(p, turf(p)); nt = (texture(bN, vec3(u, 6.0)).xy * 2.0 - 1.0) * vec2(1.0, -1.0) * 0.9; rgh = 0.93; }
+        else if (k < 1.5) { vec2 u = p * 0.9; vec3 g = texture2D(gd, u).rgb; float l = dot(g, vec3(0.4, 0.4, 0.2)); alb = mix(vec3(0.028, 0.019, 0.012), vec3(0.12, 0.078, 0.046), clamp(l * 3.0, 0.0, 1.0)) * mix(0.75, 1.2, m2); nt = (texture2D(gn, u).xy * 2.0 - 1.0) * 1.3; rgh = 0.96; }                                  // земля под цветами
         else if (k < 2.5) { float z = vK.y; vec3 a, b; vec2 t; vec3 cq = texture2D(cd, p * 0.21).rgb; float cl = dot(cq, vec3(0.333)) * 2.0; nt = (texture2D(cn, p * 0.35).xy * 2.0 - 1.0) * 0.35;
           if (z < 0.5) { t = tl(p, vec2(0.6, 0.3), 0.5, f); a = vec3(0.5, 0.47, 0.42); b = vec3(0.42, 0.395, 0.35); vec2 r = vec2(p.x * 0.94 + p.y * 0.34, -p.x * 0.34 + p.y * 0.94) / vec2(1.8, 0.9); r.x += 0.5 * mod(floor(r.y), 2.0); vec2 e = abs(fract(r) - 0.5) * vec2(1.8, 0.9); float g = max(f, 0.004), ds = clamp((0.3 - e.x) / g + 0.5, 0.0, 1.0) * clamp((0.075 - e.y) / g + 0.5, 0.0, 1.0); ds = mix(ds, 0.055, smoothstep(0.2, 0.6, f)); a = mix(a, vec3(0.13, 0.12, 0.11), ds * 0.85); b = mix(b, vec3(0.12, 0.11, 0.1), ds * 0.85); }                                  // парк: светлая бетонная плитка
           else if (z < 1.5) { vec2 r = vec2(p.x * 0.996 + p.y * 0.087, -p.x * 0.087 + p.y * 0.996); t = tl(r, vec2(1.2, 0.6), 0.33, f); float s = gl(r.x / 9.6, 0.0625, f / 9.6); a = mix(vec3(0.42, 0.42, 0.415), vec3(0.17, 0.175, 0.18), s); b = a * 0.86; }   // молл: серый гранит с тёмными полосами

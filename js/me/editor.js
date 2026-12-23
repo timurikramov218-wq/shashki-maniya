@@ -22,6 +22,7 @@ import { signIcon } from './signs.js';
 import { wedge } from './lod.js';
 import { CityTraffic } from './traffic.js';
 import { loadWalls } from '../textures.js';
+import { loadGrass } from '../grass.js';
 import { Vault, bundled, isAuthor } from './vault.js';
 import { District } from '../tc/district.js';
 import { Share, core, TOKEN_URL, REPO_NAME } from './share.js';
@@ -74,7 +75,7 @@ export class MapEditor {
     sc.mapSize.set(2048, 2048); sc.bias = -0.0004; sc.normalBias = 0.6; sc.camera.near = 10; sc.camera.far = 5000;
     this.hemi = new THREE.HemisphereLight(0xbcd3e8, 0x6a6048, 1); S.add(this.sun, this.sun.target, this.hemi);
     this.sunDir = new THREE.Vector3(0, 1, 0); this.clock = new Clock(); this.clock.lock = true; this.timeI = 0; this.clock.set(TIMES[0][1], 'clear');
-    this.walls = loadWalls(o.renderer.capabilities.getMaxAnisotropy());   // фото стен и крыш
+    { const an = o.renderer.capabilities.getMaxAnisotropy(); this.walls = Promise.all([loadWalls(an), loadGrass(an)]); }   // фото стен и крыш
     this.ter = new EdTerrain(o.road); S.add(this.ter.group);
     this.objs = new EdObjects(this); S.add(this.objs.group, this.objs.selGroup);
     this.roads = new EdRoads(this); S.add(this.roads.group);

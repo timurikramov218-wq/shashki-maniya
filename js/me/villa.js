@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PHOTO } from '../textures.js';
 import { LIVE, live } from './anim.js';
 import { AZS } from './azs.js';
+import { lawnMat } from '../grass.js';
 
 const HP = Math.PI / 2, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const ramp = (P, x) => { if (x <= P[0][0]) return P[0][1]; for (let i = 1; i < P.length; i++) if (x < P[i][0]) { const [a, b] = P[i - 1], [c, d] = P[i]; return b + (d - b) * (x - a) / (c - a); } return P[P.length - 1][1]; };
@@ -37,7 +38,7 @@ export function villa({ Kit, mat, raw, fuse }) {
   // клумба: земля и яркие шарики цветов
   const bed = (K, x, z, w, d, y, F, s = 1) => { K.box(w, 0.16, d, x, y + 0.05, z, 0x4b3625); K.box(w + 0.16, 0.12, 0.1, x, y + 0.06, z + d / 2, 0xb9b2a4); K.box(w + 0.16, 0.12, 0.1, x, y + 0.06, z - d / 2, 0xb9b2a4); for (const q of [-1, 1]) K.box(0.1, 0.12, d, x + q * w / 2, y + 0.06, z, 0xb9b2a4); const n = Math.round(w * d * 9); for (let i = 0; i < n; i++) { const a = x + ((i * 0.618 + s * 0.13) % 1 - 0.5) * (w - 0.35), b = z + ((i * 0.377 + s * 0.31) % 1 - 0.5) * (d - 0.3), h = 0.2 + (i * 0.71 % 1) * 0.16; K.add(ico(0.13, 0).translate(a, y + h * 0.7, b), GREEN[i % 3]); K.add(ico(0.075, 0).translate(a + 0.03, y + h + 0.09, b), F[i % F.length]); } };
   const uvXZ = (g, k, up) => { const u = g.attributes.uv, p = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < u.count; i++) { const ny = Math.abs(n.getY(i)) > 0.5, nx = Math.abs(n.getX(i)) > 0.5; u.setXY(i, (nx ? p.getZ(i) : p.getX(i)) / k, (ny ? p.getZ(i) : p.getY(i)) / k); } return g; };
-  const grass = () => mat('lotgrass', { map: PHOTO.grass_d || null, normalMap: PHOTO.grass_n || null, color: new THREE.Color().setRGB(1, 2.5, 1.7), roughness: 0.95 });   // тот же оттенок, что у земли вокруг
+  const grass = lawnMat;
   const tile = () => mat('lottile', { map: PHOTO.concrete_d || null, normalMap: PHOTO.concrete_n || null, color: 0xd9d4c8, roughness: 0.85 });
   // стены, пол и потолок гаража: ночью их освещают лампы
   const inner = () => { const m = mat('lotin', { vertexColors: true, roughness: 0.75, emissive: 0xffe6c0, emissiveIntensity: 0 }); if (!m.userData.nl) { m.userData.nl = 1; LIVE.push((t, n) => { m.emissiveIntensity = 0.05 + n * 0.3; }); } return m; };

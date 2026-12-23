@@ -7,9 +7,11 @@ import { TEX, PHOTO } from '../textures.js';
 import { fogHook } from '../sky.js';
 import { buildAll } from './build.js';
 import { Signs } from './sign.js';
+import { Beds, plant } from './beds.js';
 import { Flora, loadFlora } from './flora.js';
 import { prefetchModel } from '../cars.js';
 import { WIND } from '../road.js';
+import { Tufts } from '../grass.js';
 import { seen, turned, caster, part as upd } from '../me/lod.js';
 
 const Q = 0.5, X0 = -565, Z0 = -615, NX = 2260, NZ = 2470, TILE = 150;
@@ -28,9 +30,9 @@ function thinSort(g) {
 const lean = (m, T) => { const g = m.geometry; m.userData.n = T[THIN.length]; m.onBeforeShadow = () => g.setDrawRange(0, T[SHT - 1] || T[THIN.length]); m.onAfterShadow = () => g.setDrawRange(0, m.userData.n); };
 
 export class District {
-  static X = { fogHook, PHOTO, TEX, prefetchModel, WIND, seen, turned, caster, upd };
+  static X = { fogHook, PHOTO, TEX, prefetchModel, WIND, seen, turned, caster, upd, Tufts };
   constructor(ed, d) {
-    this.ed = ed; this.d = d; this.group = new THREE.Group(); this.near = []; this.K = new Uint8Array(NX * NZ); this.S = new Uint8Array(NX * NZ); this.lights = []; this.circ = []; this.fl = []; this.sets = []; this.thin = []; this.med = []; this.inst = []; this.tickers = []; this.signs = new Signs(); this.led = new Geo(512);
+    this.ed = ed; this.d = d; this.group = new THREE.Group(); this.near = []; this.K = new Uint8Array(NX * NZ); this.S = new Uint8Array(NX * NZ); this.lights = []; this.circ = []; this.fl = []; this.sets = []; this.thin = []; this.med = []; this.pl = []; this.inst = []; this.tickers = []; this.signs = new Signs(); this.led = new Geo(512);
     const G = d.ground, F = (R, v, A = this.K) => this.fill(R.map(r => dec(r)), v, A);
     for (const k of ['pave', 'grass', 'flower', 'asph', 'cyc', 'play', 'court']) for (const q of G[k]) F(k === 'pave' ? q.slice(1) : q, CL[k]);
     this.B = new Map(); this.P = new Map(); const ring = r => clean(dec(r).reverse(), 1, 0.06);
@@ -132,15 +134,15 @@ export class District {
   // деревья: высота места, где стоит ствол, — по покрытию под ним
   async green() {
     const P = await loadFlora(prefetchModel), T = this.d.trees, L = this.trees = []; for (let i = 0; i < T.length; i += 5) { const n = this.d.sp[T[i]], x = T[i + 1] / 10, z = T[i + 2] / 10, h = T[i + 4] / 100, t = P.J.trees[n]; if (!t) continue; L.push([n, x, (this.y(x, z) ?? H0) - 0.02, z, T[i + 3] / 100, h]); this.circ.push([x, z, 0.08 + 0.014 * h, H0 - 1, h + 1]); }
-    this.flora = new Flora(this, P, District.X, this.ed.renderer); this.flora.set(L); this.group.add(this.flora.group);
+    this.beds = new Beds(this, P, District.X); plant(this, this.beds, L, dec, H0 + 0.12); this.beds.finish(); this.group.add(this.beds.group); this.flora = new Flora(this, P, District.X, this.ed.renderer); this.flora.set(L); this.group.add(this.flora.group);
   }
   async build() {
     this.fm = facMat(); this.cm = facMat(true); this.gl = glsMat(); const t0 = performance.now(); let last = t0; const step = async (s) => { if (performance.now() - last > 60) { this.flush(); if (s) this.ed.busy(s); await new Promise(r => setTimeout(r, 0)); last = performance.now(); } };
     this.groundMeshes(); await step('Строю Ташкент-Сити: улицы и парк…'); this.water(); this.horizon(); await buildAll(this, step); this.flush(); this.pack(); this.ed.busy('Сажаю деревья…'); await this.green(); this.ledM = this.mesh(this.led, this.fm, false); if (this.ledM) this.ledM.name = 'led'; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); for (const G of this.signs.C.values()) this.nearMesh(G, this.fm, 170, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); this.ed.scene.add(this.group); this.ms = Math.round(performance.now() - t0);
   }
-  refresh(E, cam, w, night, t) {
-    this.flora?.frame(cam); this.flora?.refresh(cam, w, seen, turned);
+  refresh(E, cam, w, night, t, P) {
+    this.flora?.frame(cam); this.flora?.refresh(cam, w, seen, turned); this.beds?.refresh(cam, w, seen, turned, P);
     NT.value = night; TM.value = t; if (this.fount) this.fount.material.userData.sun.value = 0.35 + 0.65 * (1 - night); if (this.ledM) this.ledM.visible = night > 0.03; if (this.hz) { this.hz.visible = night > 0.03; this.hz.material.uniforms.uR.value = Math.max(1, (typeof innerHeight === 'number' ? innerHeight : 800) * Math.min(2, globalThis.devicePixelRatio || 1) / 900); } const c = cam.position; if (!this.ey || Math.hypot(c.x - this.ey.x, c.y - this.ey.y, c.z - this.ey.z) > 3 || turned(w, this.ew)) { this.ey = { x: c.x, y: c.y, z: c.z }; this.ew = w; this.sift(c, w); for (const [m, b, T] of this.thin) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), t = Math.sqrt(dx * dx + dy * dy + dz * dz) * 0.00036; let k = 0; while (k < THIN.length && THIN[k] >= t) k++; m.userData.n = T[k]; m.geometry.setDrawRange(0, T[k]); } } for (const [m, b, r] of this.near) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), d2 = dx * dx + dy * dy + dz * dz, q = m.visible ? r * 1.06 : r; m.visible = d2 < q * q; } for (const f of this.tickers) f(t, night, E);
   }
-  dispose() { this.flora?.dispose(); if (this.ed.ter.over === this) { this.ed.ter.over = null; this.ed.ter.cull(); } this.group.parent?.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); for (const m of [this.fm, this.cm, this.gl, this.gm, this.wm, this.fount?.material]) m?.dispose(); this.signs.dispose(); this.lmT?.dispose(); LM.uLM.value = null; this.near = []; }
+  dispose() { this.flora?.dispose(); this.beds?.dispose(); if (this.ed.ter.over === this) { this.ed.ter.over = null; this.ed.ter.cull(); } this.group.parent?.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); for (const m of [this.fm, this.cm, this.gl, this.gm, this.wm, this.fount?.material]) m?.dispose(); this.signs.dispose(); this.lmT?.dispose(); LM.uLM.value = null; this.near = []; }
 }

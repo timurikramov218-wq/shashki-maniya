@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { fogHook } from '../sky.js';
 import { TEX, PHOTO, normalFrom } from '../textures.js';
+import { BIOMES } from '../biomes.js';
+import { MEADOW, meadowUni } from '../grass.js';
 import { fbm, ridged } from '../w/map.js';
 import { MAPW, HM, RES, NV, N2, clamp, lerp, sst } from './common.js';
 
@@ -46,7 +48,10 @@ export class EdTerrain {
   groundMat(road) {
     const base = road.groundMat('sol'), m = base.clone(), bob = base.onBeforeCompile, U = this.U;
     m.onBeforeCompile = (sh, r) => {
-      bob.call(m, sh, r); Object.assign(sh.uniforms, U);
+      bob.call(m, sh, r); Object.assign(sh.uniforms, U, meadowUni());
+      // слой травы — луг, снятый сверху; оттенок травы, который ниже даёт общий шейдер, здесь снимается заранее
+      const TT = BIOMES.sol.tintL.map(v => (1 / (v + (1 - v) * 0.12)).toFixed(4)).join(', '), rep = (a, b) => { if (!sh.fragmentShader.includes(a)) console.warn('земля: нет строки', a); sh.fragmentShader = sh.fragmentShader.replace(a, b); };
+      rep('void main() {', MEADOW + 'void main() {'); rep('float wL = vExt.y * (1.0 - wC) * (1.0 - wR), wS', 'const float wL = 0.0; float wS'); rep('if (wB < 0.996) gc = anti(map, uS.x);', `if (wB < 0.996) gc = gMead(vWP.xz, pX.xz, pY.xz) * vec3(${TT});`); rep('if (wB < 0.996) av = textureLod(map, G * uS.x, 9.0).rgb;', `if (wB < 0.996) av = vec3(0.076, 0.108, 0.023) * gTone(vWP.xz) * vec3(${TT});`); rep('if (wB < 0.996) mapN = tx(normalMap, uS.x);', 'if (wB < 0.996) mapN = textureGrad(gMn, vWP.xz / 2.2, pX.xz / 2.2, pY.xz / 2.2).rgb;');
       sh.fragmentShader = 'uniform float uGrid; uniform vec3 uGridC; uniform vec4 uBrush; uniform vec3 uBrushC;\n' + sh.fragmentShader.replace('#include <fog_fragment>', `{
         vec2 q = vWP.xz / 8.0, fq = max(fwidth(q), vec2(1e-4)), a = abs(fract(q - 0.5) - 0.5) / fq; float l1 = 1.0 - min(min(a.x, a.y), 1.0);
         vec2 q2 = vWP.xz / 64.0, f2 = max(fwidth(q2), vec2(1e-5)), b = abs(fract(q2 - 0.5) - 0.5) / (f2 * 1.6); float l2 = 1.0 - min(min(b.x, b.y), 1.0);

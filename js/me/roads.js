@@ -3,6 +3,7 @@
 // скруглённые бордюры, тротуары за углом, зебры, стоп-линии, светофоры; с одной — тупик с разворотом.
 // Разметка, фонари (и свет от них на асфальте ночью), мосты с парапетами и опорами. Под дорогами рельеф
 // срезается и подсыпается (полосы и круги для рельефа).
+import { lawnMat } from '../grass.js';
 import * as THREE from 'three';
 import { PropLayer, PROP } from './props.js';
 import { Signals } from './signals.js';
@@ -177,7 +178,7 @@ export class EdRoads {
       asph: roadMat(asph, 'a'),
       dirt: new THREE.MeshStandardMaterial({ map: ph('dryground'), normalMap: pn('dryground'), color: 0xd8c4a4, roughness: 0.97 }),
       mark: paintMat(),
-      grass: new THREE.MeshStandardMaterial({ map: ph('grass'), normalMap: pn('grass'), roughness: 0.95 }),
+      grass: lawnMat(),
       gravel: new THREE.MeshStandardMaterial({ map: ph('rocks') || ph('dryground'), normalMap: pn('rocks') || pn('dryground'), color: 0xc9c0b0, roughness: 0.96 }),
       conc: new THREE.MeshStandardMaterial({ map: ph('concrete'), normalMap: pn('concrete'), color: 0xe8e4dc, roughness: 0.9 }),
       pole: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.6 }),
@@ -326,7 +327,7 @@ export class EdRoads {
     const chains = this.CH = this.chains(); chains.forEach(c => { c.done = false; }); for (const c of [...chains].sort((p, q) => p.edges.some(e => e.bs) - q.edges.some(e => e.bs))) { this.profile(c); c.done = true; }   // мосты — последними: они знают высоту дорог под собой
     // геометрия
     const G = { asph: new GB(4), dirt: new GB(), mark: new GB(), pave: new GB(), trim: new GB(), grass: new GB(), gravel: new GB(), conc: new GB(), pole: new GB(), steel: new GB(), stone: new GB() };
-    const corr = new Map(), lamps = [], pk = this.ed.tc?.d.pk && new Set(this.ed.tc.d.pk); this.sigL = [];
+    this.medL = []; const corr = new Map(), lamps = [], pk = this.ed.tc?.d.pk && new Set(this.ed.tc.d.pk); this.sigL = [];
     for (const c of chains) { const cr = [], na = this.isJ(c.na), nb = this.isJ(c.nb), E = c.edges; this.strip(G, c.p, RT[c.t], { lamps, corr: cr, mk: { na, nb, la: na?.L.find(l => l.e === E[0]), lb: nb?.L.find(l => l.e === E[E.length - 1]), yc: !this.ed.tc, pk: !!pk && E.some(e => pk.has(e.id)) } });
       for (let i = 0; i < cr.length; i += 16) corr.set('c' + c.id + ':' + i, cr.slice(i, i + 16)); }
     for (const n of nodes.values()) {
@@ -467,7 +468,7 @@ export class EdRoads {
       else if (R.sh > 0) rib(G.gravel, p, sd * hw, -0.03, sd * ho, -0.03, { us: 3, f: 'u' });
     }
     // разделитель: газон на бордюре (проспект), бетонный отбойник (автострада)
-    if (R.city && md > 0) { { for (let a = 0; a + 1 < p.length;) { const cv = p[a].tu > 0; let b = a + 1; while (b + 1 < p.length && (p[b].tu > 0) === cv) b++; if (this.ed.tc && !cv) this.ed.tc.med.push([p.slice(a, b + 1), md]); else rib(cv ? G.pave : G.grass, p.slice(a, b + 1), -md, 0.15, md, 0.15, { world: true, us: 3, f: 'u' }); a = b; } }   // в туннеле посередине плитка, а не газон
+    if (R.city && md > 0) { { for (let a = 0; a + 1 < p.length;) { const cv = p[a].tu > 0; let b = a + 1; while (b + 1 < p.length && (p[b].tu > 0) === cv) b++; if (this.ed.tc && !cv) this.ed.tc.med.push([p.slice(a, b + 1), md]); else { if (!cv) this.medL.push([p.slice(a, b + 1), md]); rib(cv ? G.pave : G.grass, p.slice(a, b + 1), -md, 0.15, md, 0.15, { world: true, us: 3, f: 'u' }); } a = b; } }   // в туннеле посередине плитка, а не газон
       for (const sd of [-1, 1]) rib(G.trim, p, sd * md, 0.15, sd * md, 0, { vy: true, c: CURB, f: sd }); }
     else if (md > 0) { rib(G.conc, p, -0.3, 0.01, -0.12, 0.9); rib(G.conc, p, -0.12, 0.9, 0.12, 0.9); rib(G.conc, p, 0.12, 0.9, 0.3, 0.01); }
     if (!R.dirt) chainMarks(G.mark, p, R, o.mk);
