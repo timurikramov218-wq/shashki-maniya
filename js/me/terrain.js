@@ -10,7 +10,7 @@ import { MAPW, HM, RES, NV, N2, clamp, lerp, sst } from './common.js';
 const DK = 14;   // глубина воды в текстуре: 0…14 м
 export const TEMPLATES = { plain: 'Равнина', island: 'Остров', coast: 'Побережье', valley: 'Долина в горах' };
 
-const TC = 12, tEdge = a => Math.round(a * (NV - 1) / TC), tOf = i => { let a = Math.min(TC - 1, Math.floor(i * TC / (NV - 1))); while (tEdge(a) > i) a--; while (tEdge(a + 1) <= i) a++; return a; };
+const VT = new THREE.Vector3(), TC = 12, tEdge = a => Math.round(a * (NV - 1) / TC), tOf = i => { let a = Math.min(TC - 1, Math.floor(i * TC / (NV - 1))); while (tEdge(a) > i) a--; while (tEdge(a + 1) <= i) a++; return a; };
 export class EdTerrain {
   constructor(road) {
     this.H = new Float32Array(N2); this.D = new Float32Array(N2); this.P = new Uint8Array(N2 * 4);   // P: камень, горная трава, сухая земля, песок
@@ -29,7 +29,7 @@ export class EdTerrain {
     this.group = new THREE.Group();
     // земля — 12×12 кусков с общими вершинами: за спиной не рисуется
     this.tl = []; for (let b = 0; b < TC; b++) for (let a = 0; a < TC; a++) { const i0 = tEdge(a), i1 = tEdge(a + 1), j0 = tEdge(b), j1 = tEdge(b + 1), idx = new Uint32Array((i1 - i0) * (j1 - j0) * 6); let q = 0; for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const v = j * NV + i; idx[q++] = v; idx[q++] = v + NV; idx[q++] = v + 1; idx[q++] = v + 1; idx[q++] = v + NV; idx[q++] = v + NV + 1; }
-      const t = new THREE.BufferGeometry(); for (const k in g.attributes) t.setAttribute(k, g.attributes[k]); t.setIndex(new THREE.BufferAttribute(idx, 1)); t.boundingBox = new THREE.Box3(); t.boundingSphere = new THREE.Sphere(); const m = new THREE.Mesh(t, this.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); this.tl.push({ i0, i1, j0, j1, idx: t.index, g: t }); }
+      const t = new THREE.BufferGeometry(); for (const k in g.attributes) t.setAttribute(k, g.attributes[k]); t.setIndex(new THREE.BufferAttribute(idx, 1)); t.boundingBox = new THREE.Box3(); t.boundingSphere = new THREE.Sphere(); const m = new THREE.Mesh(t, this.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); this.tl.push({ i0, i1, j0, j1, idx: t.index, g: t, m }); }
     // глубина воды — текстура для шейдера воды
     this.dep = new Uint8Array(N2); this.depT = new THREE.DataTexture(this.dep, NV, NV, THREE.RedFormat, THREE.UnsignedByteType);
     this.depT.magFilter = this.depT.minFilter = THREE.LinearFilter; this.depT.needsUpdate = true;
@@ -164,7 +164,7 @@ export class EdTerrain {
       ext[k3] = Math.max(P[p + 3], (1 - sst(0.6, 2.2, Math.max(h, this.H[k]))) * 255); ext[k3 + 1] = 0; ext[k3 + 2] = 36;
       dep[k] = this.hv[k] ? 0 : clamp((0.02 - h) / DK, 0, 1) * 255;
     }
-    for (const t of this.tl) { if (t.i1 < i0 || t.i0 > i1 || t.j1 < j0 || t.j0 > j1) continue; let a = 1e9, b = -1e9; for (let j = t.j0; j <= t.j1; j++) for (let i = t.i0, k = j * NV + i; i <= t.i1; i++, k++) { const h = D[k]; if (h < a) a = h; if (h > b) b = h; } t.g.boundingBox.min.set(-HM + t.i0 * RES, a, -HM + t.j0 * RES); t.g.boundingBox.max.set(-HM + t.i1 * RES, b, -HM + t.j1 * RES); t.g.boundingBox.getBoundingSphere(t.g.boundingSphere); }
+    for (const t of this.tl) if (t.i1 >= i0 && t.i0 <= i1 && t.j1 >= j0 && t.j0 <= j1) this.bounds(t);
     const s = j0 * NV, n = (j1 - j0 + 1) * NV;
     for (const [a, sz] of [[A.position, 3], [A.normal, 3], [A.color, 3], [A.aExt, 3]]) { a.addUpdateRange(s * sz, n * sz); a.needsUpdate = true; }
     this.depT.needsUpdate = true;
@@ -175,7 +175,21 @@ export class EdTerrain {
     const D = this.D, cell = (k, on) => { const j = k / NV | 0, i = k - j * NV, t = this.tl[tOf(j) * TC + tOf(i)], I = t.idx, a = I.array, q = ((j - t.j0) * (t.i1 - t.i0) + i - t.i0) * 6; if (on) { const c = k + 1, b = k + NV; a[q] = k; a[q + 1] = b; a[q + 2] = c; a[q + 3] = c; a[q + 4] = b; a[q + 5] = b + 1; } else for (let n = 0; n < 6; n++) a[q + n] = k; I.needsUpdate = true; };
     let any = false; const old = this.holes; for (const k of old) if (!S.has(k)) { cell(k, true); any = true; } for (const k of S) if (!old.has(k)) { cell(k, false); any = true; }
     this.holes = S; if (!any) return;
-    const V = L => { for (const k of L) for (const q of [k, k + 1, k + NV, k + NV + 1]) { this.hv[q] = L === S ? 1 : 0; this.dep[q] = L === S ? 0 : clamp((0.02 - D[q]) / DK, 0, 1) * 255; } }; V(old); V(S); this.depT.needsUpdate = true;
+    const V = L => { for (const k of L) for (const q of [k, k + 1, k + NV, k + NV + 1]) { this.hv[q] = L === S ? 1 : 0; this.dep[q] = L === S ? 0 : clamp((0.02 - D[q]) / DK, 0, 1) * 255; } }; V(old); V(S); this.depT.needsUpdate = true; if (this.over) this.cull();
+  }
+  bounds(t) { const D = this.D; let a = 1e9, b = -1e9; for (let j = t.j0; j <= t.j1; j++) for (let i = t.i0, k = j * NV + i; i <= t.i1; i++, k++) { const h = D[k]; if (h < a) a = h; if (h > b) b = h; } t.g.boundingBox.min.set(-HM + t.i0 * RES, a, -HM + t.j0 * RES); t.g.boundingBox.max.set(-HM + t.i1 * RES, b, -HM + t.j1 * RES); t.g.boundingBox.getBoundingSphere(t.g.boundingSphere); }
+  // карта со своей землёй (район): рельеф под ней не рисуется, остальное — крупными кусками, ровные места — без лишних вершин
+  cull() {
+    const O = this.over, { Bd, Bb, D, hv } = this, C = this.geo.attributes.color.array, X = this.geo.attributes.aExt.array;
+    if (!O) { for (const t of this.tl) if (t.g.index !== t.idx) { t.g.setIndex(t.idx); t.m.visible = true; this.bounds(t); } return; }
+    const V = new Uint8Array(N2); for (let j = 0, k = 0; j < NV; j++) for (let i = 0; i < NV; i++, k++) V[k] = O.cls(-HM + i * RES, -HM + j * RES) || Bd[k] < -0.8 && !(Bb[k] & 1) ? 1 : 0;
+    const mid = (i, j) => { for (let b = 0.25; b < 1; b += 0.25) for (let a = 0.25; a < 1; a += 0.25) { const x = -HM + (i + a) * RES, z = -HM + (j + b) * RES; if (!O.cls(x, z)) { const k = Math.round(j + b) * NV + Math.round(i + a); if (Bd[k] > -RES * 0.8 || Bb[k] & 1) return false; } } return true; };
+    const flat = (i, j, n) => { const a = j * NV + i, h = D[a], c = [C[a * 3], C[a * 3 + 1], C[a * 3 + 2], X[a * 3], X[a * 3 + 1], X[a * 3 + 2]]; for (let y = j; y <= j + n; y++) for (let x = i; x <= i + n; x++) { const k = y * NV + x; if (V[k] || hv[k] || Math.abs(D[k] - h) > 0.35) return false; for (let q = 0; q < 3; q++) if (Math.abs(C[k * 3 + q] - c[q]) > 10 || Math.abs(X[k * 3 + q] - c[q + 3]) > 10) return false; }
+      const g = (D[a + n] - h) / n, f = (D[a + n * NV] - h) / n; for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) if (Math.abs(D[a + y * NV + x] - h - g * x - f * y) > 0.05) return false; return true; };
+    const G = 3, S = 6, W = TC / G; for (let b = 0; b < W; b++) for (let a = 0; a < W; a++) { const T = []; for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) T.push(this.tl[(b * G + y) * TC + a * G + x]);
+      const i0 = T[0].i0, j0 = T[0].j0, i1 = T[G * G - 1].i1, j1 = T[G * G - 1].j1, o = [], one = (i, j) => { const k = j * NV + i; if (this.holes.has(k) || V[k] && V[k + 1] && V[k + NV] && V[k + NV + 1] && mid(i, j)) return; o.push(k, k + NV, k + 1, k + 1, k + NV, k + NV + 1); };
+      for (let j = j0; j < j1; j += S) for (let i = i0; i < i1; i += S) { if (i + S <= i1 && j + S <= j1 && flat(i, j, S)) { const c = (j + S / 2) * NV + i + S / 2; for (let q = 0; q < S; q++) { const u = j * NV + i + q, d = (j + S) * NV + i + q, l = (j + q) * NV + i, r = (j + q) * NV + i + S; o.push(c, u + 1, u, c, d, d + 1, c, l, l + NV, c, r + NV, r); } } else for (let y = j; y < Math.min(j1, j + S); y++) for (let x = i; x < Math.min(i1, i + S); x++) one(x, y); }
+      T.forEach((t, q) => { t.m.visible = !q && o.length > 0; if (q && t.g.index === t.idx) t.g.setIndex(new THREE.BufferAttribute(new Uint32Array(3), 1)); }); const t = T[0]; t.g.setIndex(new THREE.BufferAttribute(new Uint32Array(o), 1)); const bx = t.g.boundingBox.makeEmpty(); for (const k of o) bx.expandByPoint(VT.fromBufferAttribute(this.geo.attributes.position, k)); if (o.length) bx.getBoundingSphere(t.g.boundingSphere); }
   }
   updateSkirt() {
     const D = this.D, pos = [], uv = [], idx = [], B = -34;

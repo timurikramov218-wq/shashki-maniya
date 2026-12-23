@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fogHook } from '../sky.js';
-import { lighter, seen, turned } from './lod.js';
+import { lighter, seen, turned, part } from './lod.js';
 
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
 const COL = 'vec3 sc = li < 0.5 ? vec3(1.0, 0.02, 0.012) : (li < 1.5 ? vec3(1.0, 0.4, 0.01) : vec3(0.06, 1.0, 0.42));';
@@ -41,6 +41,6 @@ export class Signals {
     const kit = this.build(); if (kit !== this.kit) { this.kit = kit; this.cap = 0; } else if (Math.hypot(e.x - this.e.x, e.y - this.e.y, e.z - this.e.z) < 5 && !turned(w, this.w)) return; this.e = { x: e.x, y: e.y, z: e.z }; this.w = w;
     const n = this.items.length; if (n > (this.cap || 0) || !this.ims) { for (const im of this.ims || []) if (im) { this.group.remove(im); im.dispose(); } this.cap = Math.max(16, 2 ** Math.ceil(Math.log2(n + 1))); this.ims = [kit && this.near, kit && this.mid, this.far()].map((p, i) => p ? this.mesh(i, p, this.cap) : null); }
     const c = [0, 0, 0]; for (const o of this.items) { const d = Math.hypot(o.x - e.x, o.y - e.y, o.z - e.z); if (d > 1500 || d > 60 && !seen(w, o.x, o.z, 8)) continue; const i = !kit ? 2 : d < 38 ? 0 : d < 130 ? 1 : 2, im = this.ims[i]; M4.compose(V.set(o.x, o.y, o.z), Q.setFromAxisAngle(UP, o.r), ONE); im.setMatrixAt(c[i], M4); im.userData.so.setX(c[i]++, o.so); }
-    this.ims.forEach((im, i) => { if (!im) return; im.count = c[i]; im.visible = c[i] > 0; im.instanceMatrix.needsUpdate = im.userData.so.needsUpdate = true; if (i === 0) im.castShadow = true; });
+    this.ims.forEach((im, i) => { if (!im) return; im.count = c[i]; im.visible = c[i] > 0; if (c[i]) { part(im.instanceMatrix, c[i] * 16); part(im.userData.so, c[i]); } if (i === 0) im.castShadow = true; });
   }
 }

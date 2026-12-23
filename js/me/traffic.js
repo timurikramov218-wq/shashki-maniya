@@ -8,11 +8,12 @@ import { RT, sigState } from './roads.js';
 import { NPC_SPECS, MODELS } from '../cars.js';
 import { clamp, lerp } from './common.js';
 import { BLD, dims } from './models.js';
-import { PROP } from './props.js';
+import { PROP, farCar } from './props.js';
+import { part, seen } from './lod.js';
 
 const LANES = { street: [1.8], st4: [1.78, 5.2], bul: [3.95, 7.45, 10.9], avenue: [3.35, 6.85], road: [1.88], hwy: [3.475, 7.225, 10.8], dirt: [1.3], drag: [3] };
 const VMAX = { street: 12.5, st4: 14, bul: 17, avenue: 16, road: 18, hwy: 27, dirt: 8, drag: 10 }, RANK = { dirt: 0, drag: 0, street: 1, st4: 2, road: 2, avenue: 3, bul: 3.5, hwy: 4 }, DENS = { drag: 0, dirt: 0.35, street: 1.5, st4: 1.9, bul: 2.1, road: 1, avenue: 1.8, hwy: 0.75 };
-const ACC = 2.3, DEC = 2.8, NEAR = 190, NREAL = 22, TAU = Math.PI * 2;
+const ACC = 2.3, DEC = 2.8, NEAR = 190, NREAL = 22, LODD = 74, TAU = Math.PI * 2;
 const O = {}, Q = {}, M4 = new THREE.Matrix4(), QT = new THREE.Quaternion(), EU = new THREE.Euler(0, 0, 0, 'YXZ'), V = new THREE.Vector3(), S1 = new THREE.Vector3(), C1 = new THREE.Color();
 
 // средний цвет кузова каждой модели (для простых машин вдали)
@@ -243,7 +244,13 @@ export class CityTraffic {
   hit(c, nx, nz, imp, px, pz) { c.vx += nx * imp * 0.55; c.vz += nz * imp * 0.55; const ex = px - c.x, ez = pz - c.z; c.wy += clamp((ex * nz - ez * nx) * -0.12 * imp, -2.5, 2.5); c.v *= 0.2; c.a = 0; c.stop = Math.max(c.stop, 1.5 + Math.min(3, imp * 0.25)); c.latT = 0; }
 
   // ---------- картинка: рядом — подробные модели, дальше — простые, все одним вызовом ----------
-  unmesh(c) { if (!c.mesh) return; const T = this.ed.o.traffic; this.group.remove(c.mesh); c.mesh.visible = false; T.pool.push(c.mesh); c.mesh = null; }
+  unmesh(c) { if (!c.mesh) return; this.lo(c.mesh, false); const T = this.ed.o.traffic; this.group.remove(c.mesh); c.mesh.visible = false; T.pool.push(c.mesh); c.mesh = null; }
+  // дальше LODD у машины остаются только огни, а кузов рисует общая для всего вида лёгкая сетка
+  lo(m, on) { const U = m.userData; if (!!U.lo === on) return; U.lo = on; if (U.body) U.body.visible = !on; for (const w of U.wheels || []) w.m.visible = !on; for (const o of m.children) if (o.userData.hull) o.userData.on = !on; }
+  inst(c) {
+    let t = this.T.get(c.type); if (!t) { if (this.mk) return false; this.mk = 1; const L = farCar(c.type); this.T.set(c.type, t = { n: 0, M: (L || []).map(([g, m]) => { const i = new THREE.InstancedMesh(g, m, 160); i.count = 0; i.visible = false; i.frustumCulled = false; i.receiveShadow = true; this.group.add(i); return i; }) }); }
+    if (!t.M.length) return false; if (!seen(this.w, c.x, c.z, 9)) return true; QT.setFromEuler(EU.set(c.pit, c.yaw, 0)); M4.compose(V.set(c.x, c.y + 0.02, c.z), QT, S1.set(1, 1, 1)); if (t.n < 160) { for (const i of t.M) i.setMatrixAt(t.n, M4); t.n++; } return true;
+  }
   remesh(c) { const T = this.ed.o.traffic; if (!T) return; const m = T.take(0, c.type); T.group.remove(m); this.group.add(m); m.visible = true; m.rotation.order = 'YXZ'; c.mesh = m; const d = m.userData; c.wid = d.wid; c.hgt = d.hgt; this.col[c.type] ||= this.tint(m); }
   // средний цвет кузова — чтобы вдали машина была того же цвета
   tint(m) {
@@ -264,15 +271,15 @@ export class CityTraffic {
     this.F = [mk(false), mk(true)].map(g => { const m = new THREE.InstancedMesh(g, mat, 160); m.count = 0; m.frustumCulled = false; m.setColorAt(0, C1.setRGB(1, 1, 1)); this.group.add(m); return m; }); this.FL = new THREE.InstancedMesh(lg, lm, 160); this.FL.count = 0; this.FL.frustumCulled = false; this.group.add(this.FL);
   }
   draw(night = 0, dt = 0) {
-    if (!this.F) this.far(); const E = this.eye, n = [0, 0]; let nl = 0; for (const c of this.cars) c.d = Math.hypot(c.x - E.x, c.y - E.y, c.z - E.z) - (c.mesh ? 14 : 0);
+    if (!this.F) { this.far(); this.T = new Map(); } this.mk = 0; for (const t of this.T.values()) t.n = 0; const E = this.eye, n = [0, 0]; let nl = 0; for (const c of this.cars) c.d = Math.hypot(c.x - E.x, c.y - E.y, c.z - E.z) - ((c.had = !!c.mesh) ? 14 : 0);
     const L = this.cars.slice().sort((a, b) => a.d - b.d); let made = 0;
     L.forEach((c, i) => { const real = i < NREAL && c.d < NEAR; if (!real) this.unmesh(c); });
     L.forEach((c, i) => {
       if (i < NREAL && c.d < NEAR && !c.mesh && (made < 1 || c.d < 60)) { this.remesh(c); made++; }
-      if (c.mesh) { this.dress(c, dt, night); return; }
-      const j = c.cls === 'van' || c.cls === 'truck' ? 1 : 0, q = this.col[c.type]; QT.setFromEuler(EU.set(c.pit, c.yaw, 0)); M4.compose(V.set(c.x, c.y + 0.02, c.z), QT, S1.set(c.wid, c.hgt, c.len)); this.F[j].setMatrixAt(n[j], M4); this.F[j].setColorAt(n[j], q ? C1.setRGB(q[0], q[1], q[2], THREE.LinearSRGBColorSpace) : C1.setHSL((c.id * 0.37) % 1, 0.12, 0.35 + (c.id % 5) * 0.1)); n[j]++; this.FL.setMatrixAt(nl++, M4);
-    });
-    this.F.forEach((m, j) => { m.count = n[j]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }); this.FL.count = nl; this.FL.visible = night > 0.05; this.FL.material.opacity = Math.min(1, night * 1.2); this.FL.instanceMatrix.needsUpdate = true;
+      if (c.mesh) { const r = c.d + (c.had ? 14 : 0), far = r > (c.mesh.userData.lo ? LODD - 6 : LODD); this.dress(c, dt, night); this.lo(c.mesh, far && this.inst(c)); return; } if (night > 0.05) { QT.setFromEuler(EU.set(c.pit, c.yaw, 0)); this.FL.setMatrixAt(nl++, M4.compose(V.set(c.x, c.y + 0.02, c.z), QT, S1.set(c.wid, c.hgt, c.len))); } if (this.inst(c)) return;
+      const j = c.cls === 'van' || c.cls === 'truck' ? 1 : 0, q = this.col[c.type]; QT.setFromEuler(EU.set(c.pit, c.yaw, 0)); M4.compose(V.set(c.x, c.y + 0.02, c.z), QT, S1.set(c.wid, c.hgt, c.len)); this.F[j].setMatrixAt(n[j], M4); this.F[j].setColorAt(n[j], q ? C1.setRGB(q[0], q[1], q[2], THREE.LinearSRGBColorSpace) : C1.setHSL((c.id * 0.37) % 1, 0.12, 0.35 + (c.id % 5) * 0.1)); n[j]++;
+    }); for (const t of this.T.values()) for (const i of t.M) { i.count = t.n; i.visible = t.n > 0; if (t.n) part(i.instanceMatrix, t.n * 16); }
+    this.F.forEach((m, j) => { m.count = n[j]; m.visible = n[j] > 0; if (n[j]) { part(m.instanceMatrix, n[j] * 16); if (m.instanceColor) part(m.instanceColor, n[j] * 3); } }); this.FL.count = nl; this.FL.visible = night > 0.05 && nl > 0; this.FL.material.opacity = Math.min(1, night * 1.2); if (this.FL.visible) part(this.FL.instanceMatrix, nl * 16);
   }
   dress(c, dt, night) {
     const m = c.mesh, d = m.userData; m.position.set(c.x, c.y + 0.02, c.z); m.rotation.set(c.pit, c.yaw, 0);

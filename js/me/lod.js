@@ -59,8 +59,24 @@ export const turned = (a, b) => !a !== !b || (a && b && (a.dx * b.dx + a.dz * b.
 export function shadowFirst(im) {
   im.userData.sh = 0; let c = 0; im.onBeforeShadow = () => { c = im.count; im.count = Math.min(im.userData.only ? 1e9 : c, im.userData.sh); }; im.onAfterShadow = () => { im.count = c; }; return im;
 }
-// меш только для тени
-export function shadowOnly(g, m, cap) { const im = new THREE.InstancedMesh(g, m, cap); im.count = 0; im.castShadow = true; im.frustumCulled = false; im.userData.only = true; return shadowFirst(im); }
+// ---------- предметы только для тени ----------
+// в основной проход они не попадают совсем: включаются лишь на время расчёта карты теней. userData.on = false — сейчас не нужен
+const SH = new Set();
+export function caster(o) { o.visible = false; o.castShadow = true; o.receiveShadow = false; SH.add(o); if (o.isInstancedMesh) o.addEventListener('dispose', () => SH.delete(o)); return o; }
+export function uncast(o) { SH.delete(o); }
+export function shadowPass(map) { const f = map.render; map.render = function (l, s, c) { if (l.length) for (const o of SH) o.visible = o.userData.on !== false; try { return f.call(map, l, s, c); } finally { for (const o of SH) o.visible = false; } }; }
+export function shadowOnly(g, m, cap) { const im = new THREE.InstancedMesh(g, m, cap); im.count = 0; im.frustumCulled = false; im.userData.on = false; return caster(im); }
+export const setShadow = (im, n) => { im.count = n; im.userData.on = n > 0; if (n) part(im.instanceMatrix, n * 16); };
+// в видеопамять уходит только занятая часть списка
+export const part = (a, n) => { a.clearUpdateRanges(); a.addUpdateRange(0, n); a.needsUpdate = true; };
+// силуэт сложной модели для тени: все детали одним слоем, вершины склеены, мелочь внутри убрана. L — [сетка, матрица]
+export function hull(L, keep = 0.14, err = 0.003) {
+  const M = new Map(), v = [], I = [], V = new THREE.Vector3(), q = a => Math.round(a * 400) + 16384;
+  for (const [g, m] of L) { const P = g.attributes.position, G = g.index?.array, n = G ? G.length : P.count, id = new Uint32Array(P.count); for (let i = 0; i < P.count; i++) { V.fromBufferAttribute(P, i).applyMatrix4(m); const k = (q(V.x) * 32768 + q(V.y)) * 32768 + q(V.z); let j = M.get(k); if (j === undefined) { M.set(k, j = v.length / 3); v.push(V.x, V.y, V.z); } id[i] = j; } for (let i = 0; i < n; i += 3) { const a = id[G ? G[i] : i], b = id[G ? G[i + 1] : i + 1], c = id[G ? G[i + 2] : i + 2]; if (a !== b && b !== c && a !== c) I.push(a, b, c); } }
+  let idx = new Uint32Array(I); if (ok && I.length > 900) try { const [r] = MS.simplify(idx, new Float32Array(v), 3, Math.max(600, Math.floor(I.length * keep / 3) * 3), err); if (r.length >= 12) idx = r; } catch (e) { console.warn('hull', e); }
+  const R = new Map(), pos = [], out = Array.from(idx, i => { let j = R.get(i); if (j === undefined) { R.set(i, j = pos.length / 3); pos.push(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]); } return j; }), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(out); g.computeBoundingSphere(); return g;
+}
+export const SHM = new THREE.MeshBasicMaterial();
 
 // большая сетка — на куски по карте, чтобы не рисовать то, что за спиной
 export function tiles(g, cell = 380) {

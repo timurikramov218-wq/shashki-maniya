@@ -319,9 +319,9 @@ export class EdRoads {
     this.lampDirty = true;   // сами фонари — модель игрока (двойной фонарь), рисует PropLayer
     for (const m of this.meshes) { this.group.remove(m); m.geometry.dispose(); }
     this.meshes = [];
-    const add = (g0, mat, shadow = true) => { if (!g0) return; for (const g of tiles(g0)) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = shadow; m.matrixAutoUpdate = false; this.group.add(m); this.meshes.push(m); } };
-    add(G.asph.geo('aLamp'), this.M.asph, false); add(G.dirt.geo(), this.M.dirt, false); add(G.mark.geo(), this.M.mark, false); add(G.pave.geo(), this.bm.pave); add(G.trim.geo(), this.bm.trim);
-    add(G.grass.geo(), this.M.grass); add(G.gravel.geo(), this.M.gravel, false); add(G.conc.geo(), this.M.conc); add(G.pole.geo(), this.M.pole); add(G.steel.geo(), this.M.steel); add(G.stone.geo(), this.M.stone);
+    const add = (g0, mat, shadow = true) => { if (!g0) return; for (const g of tiles(g0, this.ed.tc ? 760 : 380)) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = shadow; m.matrixAutoUpdate = false; this.group.add(m); this.meshes.push(m); } };
+    add(G.asph.geo('aLamp'), this.M.asph, false); add(G.dirt.geo(), this.M.dirt, false); add(G.mark.geo(), this.M.mark, false); add(G.pave.geo(), this.bm.pave, false); add(G.trim.geo(), this.bm.trim);   // тень бордюра даёт его вертикальная грань
+    add(G.grass.geo(), this.M.grass, false); add(G.gravel.geo(), this.M.gravel, false); add(G.conc.geo(), this.M.conc); add(G.pole.geo(), this.M.pole); add(G.steel.geo(), this.M.steel); add(G.stone.geo(), this.M.stone);
     for (const [g, m, sh] of parts) add(g, m, sh);
     // рельеф: что поменялось в полосах
     return this.corridors(corr);

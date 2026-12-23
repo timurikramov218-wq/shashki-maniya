@@ -120,7 +120,7 @@ export class MapEditor {
     if (this.brushTick) this.brushTick();
     if (Math.abs(this.cam.dist - (this.mkD || 0)) > this.cam.dist * 0.05) { this.mkD = this.cam.dist; this.marksUpd(); }   // метки узлов — по размеру экрана
     this.camTick(dt); this.applyCam();
-    const E = this.eye.position; this.objs.flush(); const vw = this.cam.k > 0.02 ? null : wedge(this.camera); this.objs.trees.refresh(this.eye, false, vw); this.objs.props.refresh(E.x, E.y, E.z, vw); this.roads.signals(E, vw); this.objs.fields.refresh(E.x, E.y, E.z, t); tick(t, this.clock.L.night || 0, this.clock.h);
+    const E = this.eye.position; this.objs.flush(); const vw = this.cam.k > 0.02 ? null : wedge(this.camera); this.traffic.w = vw; this.objs.trees.refresh(this.eye, false, vw); this.objs.props.refresh(E.x, E.y, E.z, vw); this.roads.signals(E, vw); this.objs.fields.refresh(E.x, E.y, E.z, t); tick(t, this.clock.L.night || 0, this.clock.h);
     if (MODELS.size !== this.modN) { this.modN = MODELS.size; if (this.objs.trees.build() && this.th) { this.objs.treesDirty = true; this.thumbs(Object.keys(NAT).filter(k => !this.th[k])); } }   // догрузились деревья или камни
     if (this.graphDirty && !this.dragging && !this.loading) { this.graphDirty = false; this.traffic.graph(); }
     this.traffic.update(Math.min(dt || 0, 0.1), E, null, this.clock.L.night || 0);

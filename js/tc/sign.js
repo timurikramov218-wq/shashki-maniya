@@ -14,11 +14,21 @@ export const CUBE = [{ c: 0x7fc4ff, r: gp(o0, hx[0], hx[1], hx[2]) }, { c: 0x2f7
 export const STAR = [{ c: 0xe3262e, r: pol(16, 0.5, 0, 0.383), hs: [pol(16, 0.3, 0, 0.23)] }, { c: 0xffffff, z: 0.02, r: pol(4, 0.17, 0) }];
 export const RHOMB = [{ c: 0xb98a3a, r: pol(4, 0.5), hs: [pol(4, 0.35)] }, { c: 0x2a2622, z: 0.02, r: pol(4, 0.25) }];
 
+// контур без лишних точек: отклонение не больше t (в долях высоты эмблемы)
+const SL = new WeakMap();
+function slim(R, t) {
+  if (R.length < 9) return R; let M = SL.get(R); if (!M) SL.set(R, M = new Map()); if (M.has(t)) return M.get(t); const run = (a, b, o) => { const p = R[a], q = R[b % R.length], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1e-9; let k = -1, m = t; for (let i = a + 1; i < b; i++) { const v = R[i], e = l < 1e-6 ? Math.hypot(v[0] - p[0], v[1] - p[1]) : Math.abs((v[0] - p[0]) * dy - (v[1] - p[1]) * dx) / l; if (e > m) { m = e; k = i; } } if (k < 0) o.push(p); else { run(a, k, o); run(k, b, o); } };
+  let f = 0, fd = 0; R.forEach((v, i) => { const e = Math.hypot(v[0] - R[0][0], v[1] - R[0][1]); if (e > fd) { fd = e; f = i; } }); const o = []; run(0, f, o); run(f, R.length, o); const r = o.length > 2 ? o : R; M.set(t, r); return r;
+}
+
 export class Signs {
-  constructor() { this.L = []; this.G = new Geo(1024); }
+  constructor() { this.L = []; this.G = new Geo(1024); this.C = new Map(); }
+  // мелкие эмблемы — по кварталам: вдали они не видны и не рисуются
+  cell(x, z) { const k = Math.floor(x / 70) * 1000 + Math.floor(z / 70); let g = this.C.get(k); if (!g) this.C.set(k, g = new Geo(512)); return g; }
   // эмблема E на стене F: u — середина, v — низ, d — вынос, h — высота; t — толщина
   logo(E, F, u, v, d, h, o = {}) {
-    const G = this.G, t = o.t ?? h * 0.05; for (const { c, r, hs = [], z = 0 } of E) {
+    const q0 = F.p(u, v, d), G = h > 2 ? this.G : this.cell(q0[0], q0[2]), t = o.t ?? h * 0.05, tl = h > 2 ? 0.0025 : 0.007; for (const { c, r: r0, hs: h0 = [], z = 0 } of E) {
+      const r = slim(r0, tl), hs = h0.map(k => slim(k, tl));
       const e = d + t + z * h, all = [r, ...hs].flat(), V = p => new THREE.Vector2(p[0], p[1]), P = (p, q) => F.p(u + p[0] * h, v + p[1] * h, q), T = THREE.ShapeUtils.triangulateShape(r.map(V), hs.map(k => k.map(V))); G.s('logo', c); const i0 = G.n; for (const p of all) G.v(...P(p, e), ...F.n, p[0], p[1]);
       for (const [a, b, q] of T) { const A = all[a], B = all[b], C = all[q]; (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]) > 0 ? G.t(i0 + a, i0 + b, i0 + q) : G.t(i0 + a, i0 + q, i0 + b); }
       G.s('metal', 0xc9ced2); r.forEach((a, i) => { const b = r[(i + 1) % r.length]; G.qn(P(a, d - 0.05), P(b, d - 0.05), P(b, e), P(a, e)); }); for (const k of hs) k.forEach((a, i) => { const b = k[(i + 1) % k.length]; G.qn(P(b, d - 0.05), P(a, d - 0.05), P(a, e), P(b, e)); });

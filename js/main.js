@@ -6,7 +6,7 @@ import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
-import { prefetchModel, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRR, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L } from './cars.js';
+import { prefetchModel, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRR, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L, npcLights } from './cars.js';
 import { Traffic } from './traffic.js';
 import { EngineDSP, engineCfg, workletSrc } from './engine.js';
 import { mp, MAX_PLAYERS } from './mp.js';
@@ -25,6 +25,7 @@ import { makeTuner, prepTune, applyLook, stageBay, RIMS, CALS, FINISH } from './
 import { MapEditor } from './me/editor.js';
 import { isAuthor } from './me/vault.js';
 import { City } from './me/city.js';
+import { shadowPass, hull, caster, SHM } from './me/lod.js';
 import { moonlight } from './w/clock.js';
 
 const $ = id => document.getElementById(id);
@@ -39,7 +40,7 @@ const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); 
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: false, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; shadowPass(renderer.shadowMap);
 renderer.debug.checkShaderErrors = false;   // не ждать видеокарту после каждого шейдера
 const scene = new THREE.Scene();
 // собрать шейдеры заранее и в фоне — под тот же буфер, в который рисует игра (иначе они собираются второй раз при первом кадре)
@@ -740,8 +741,14 @@ function editHere() {
   const m = getMed(); Object.assign(m.cam, { x: x + sn * 12, z: z + cs * 12, y: resume.y, dist: 95, yaw: P.psi + Math.PI, pitch: 0.72, p3: 0.72, top: false, k: 0 }); m.anim = null; Object.assign(m.vel, { x: 0, z: 0, yaw: 0 }); m.viewBtn();
   openMapEditor(); m.scene.add(car); car.userData.body.rotation.set(0, 0, 0); goText(); note('Меняй что хочешь и жми «Ехать дальше»');
 }
-// тень машины считается по кузову и колёсам: салон, фары и мелочи внутри кузова на неё не влияют, а весят половину
-function slimShadow() { car.traverse(o => { if (o.isMesh && o.castShadow && /interior|light|badge|engine|seat|steer|dash|cabin|grill|caliper|brake|disc/i.test(o.name + ' ' + (o.material?.name || ''))) o.castShadow = false; }); }
+// тень машины: вместо десятков деталей — по одному лёгкому силуэту на кузов и на каждое колесо (в гараже, вблизи, — настоящие детали)
+function slimShadow(on) {
+  const U = car.userData; if (!U.body) { U.slim = on; return; } if (!U.hulls) {
+    if (!on) { U.slim = on; return; } car.updateMatrixWorld(true); const W = new Set((U.wheels || []).flatMap(w => [w.spin, w.m])), M = new Map(), I = new THREE.Matrix4(); U.casters = [];
+    car.traverseVisible(o => { if (!o.isMesh || !o.castShadow) return; U.casters.push(o); if (/interior|light|badge|engine|seat|steer|dash|cabin|grill|cal+iper|brake|disc/i.test(o.name + ' ' + (o.material?.name || ''))) return; let n = o; while (n && n !== car && n !== U.body && !W.has(n)) n = n.parent; n ||= car; let L = M.get(n); if (!L) M.set(n, L = []); L.push([o.geometry, I.copy(n.matrixWorld).invert().multiply(o.matrixWorld).clone()]); });
+    U.hulls = [...M].map(([n, L]) => { const h = caster(new THREE.Mesh(hull(L, n === U.body || n === car ? 0.14 : 0.3, n === U.body || n === car ? 0.0045 : 0.025), SHM)); n.add(h); return h; }); }
+  U.slim = on; for (const o of U.casters) o.castShadow = !on; for (const o of U.hulls) o.userData.on = on;
+}
 // на то же место; если там теперь вода или дом — на ближайшую дорогу
 function backTo(r) { const m = med, h = city.surf(r.x, r.z, r.y, {}), bad = !h.tu && (h.y < 0.2 || !h.road && m.blocked(r.x, r.z, 1.2)); city.put(P, bad ? city.nearestSample(r.x, r.z) : { ...r, y: h.y }); }
 async function startCity(slot) {
@@ -761,7 +768,7 @@ async function startCity(slot) {
     const back = !!resume; resume = null; goText(); $('btn-edit').hidden = m.locked;
     playing = true; paused = false; if (!back) lastBiome = ''; scene.add(car);
     $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
-    slimShadow(); camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); setTimeout(() => $('fade').classList.remove('on'), 250);
+    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); setTimeout(() => $('fade').classList.remove('on'), 250);
   } catch (e) { console.error('city', e); $('menu').hidden = false; $('fade').classList.remove('on'); note('Не получилось открыть город: ' + e.message); } finally { cityBusy = false; }
 }
 // видеокарту могли отобрать (не хватило памяти, планшет долго лежал свёрнутым): вместо чёрного экрана страница открывается заново
@@ -2550,7 +2557,9 @@ function frame() {
   if (FRN) { const R = FRN; $('fr').hidden = false; $('fr').style.setProperty('--fc', FR_COL[R.col]); const d = Math.round(R.s - P.s); setT('fr-d', WM ? Math.round(Math.hypot(R.s - P.s, R.u - P.u)) + ' м' : (d >= 0 ? '+' : '−') + Math.abs(d) + ' м'); setT('fr-s', fmt(R.score)); setC('fr', 'crash', R.crashed); }
   else if (!$('fr').hidden) $('fr').hidden = true;
   tuner.update(dt);   // петли капота/дверей доезжают и вне гаража; камера — только в режиме тюнинга
-  renderPass.scene = tvNow ? tv.scene : medNow ? med.scene : inGarage ? garage.scene : scene; renderPass.camera = tvNow ? tv.camera : medNow ? med.camera : camera; inGarage = false; tvNow = false; medNow = false;
+  renderPass.scene = tvNow ? tv.scene : medNow ? med.scene : inGarage ? garage.scene : scene; renderPass.camera = tvNow ? tv.camera : medNow ? med.camera : camera;
+  const SC = renderPass.scene; if (SC === scene || medNow) { npcLights(SC, [traffic.group, med?.traffic.group]); for (const c of SC.children) c.matrixWorldAutoUpdate = c.visible; }   // спрятанные миры не пересчитываются
+  if (car && !car.userData.slim === !inGarage) slimShadow(!inGarage); inGarage = false; tvNow = false; medNow = false;
   composer.render();
 }
 

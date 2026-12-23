@@ -4,7 +4,7 @@
 // по материалам. Природа (кипарис, олива, пальма, сосна, дуб, куст, камень, скала) — экземплярами: вблизи полные
 // модели, вдали — картинки, как в игре.
 import * as THREE from 'three';
-import { pieces, lightTree, seen, turned, shadowOnly } from './lod.js';
+import { pieces, lightTree, seen, turned, shadowOnly, setShadow, part } from './lod.js';
 import { KIT, capture } from '../w/build.js';
 import { cypressGeo, cypressMat, tinted, OLIVE } from '../w/flora.js';
 import { fogHook } from '../sky.js';
@@ -368,8 +368,8 @@ class TreeLayer {
         let ti = 0; while (ti < T.length - 1 && (d2 > T[ti][1] ** 2 || cnt[ti] >= T[ti][2])) ti++;
         if (cnt[ti] >= T[ti][2] || d2 > T[ti][1] ** 2) { if (cover === RH) cover = Math.sqrt(d2); continue; }
         this.mat4(k, it); for (const im of k.tierM[ti]) im.setMatrixAt(cnt[ti], M4); cnt[ti]++; }
-      k.tierM.forEach((L, ti) => { for (const im of L) { im.count = cnt[ti]; im.visible = cnt[ti] > 0; im.instanceMatrix.needsUpdate = true; } });
-      for (const im of k.shM) { im.userData.sh = ns; im.visible = ns > 0; im.instanceMatrix.needsUpdate = true; }
+      k.tierM.forEach((L, ti) => { for (const im of L) { im.count = cnt[ti]; im.visible = cnt[ti] > 0; if (cnt[ti]) part(im.instanceMatrix, cnt[ti] * 16); } });
+      for (const im of k.shM) setShadow(im, ns);
       if (k.hide) k.hide.value.set(p.x, p.y, p.z, cover - 0.3);
     }
   }
