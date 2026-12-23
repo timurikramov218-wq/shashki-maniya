@@ -23,6 +23,7 @@ import { wedge } from './lod.js';
 import { CityTraffic } from './traffic.js';
 import { loadWalls } from '../textures.js';
 import { Vault, bundled, isAuthor } from './vault.js';
+import { District } from '../tc/district.js';
 import { Share, core, TOKEN_URL, REPO_NAME } from './share.js';
 import { BST, stepH } from './bridge.js';
 import { HM, NV, N2, clamp, lerp } from './common.js';
@@ -95,10 +96,11 @@ export class MapEditor {
     this.ready = this.use(o.slot || 'city');
   }
   // какая карта открыта: у автора всегда город; у гостя город — только для поездок, а строит он на своей карте
-  get locked() { return !this.author && this.slot === 'city'; }
+  // tc — готовый район Ташкент-Сити: своя карта в игре, её никто не меняет и она никуда не сохраняется
+  get locked() { return this.slot === 'tc' || !this.author && this.slot === 'city'; }
   use(slot) { return this.ready = (this.ready || Promise.resolve()).then(async () => {
-    this.author = await isAuthor(); if (this.author) slot = 'city'; if (this.slot === slot) return; if (this.slot && !this.locked && !this.saved) await this.saveLocal();
-    this.busy(slot === 'own' ? 'Открываю твою карту…' : 'Открываю город…'); try { this.slot = slot; this.vault = new Vault(DBS[slot]); await this.walls; await this.loadLocal(); } finally { this.busy(null); }
+    this.author = await isAuthor(); if (this.author && slot !== 'tc') slot = 'city'; if (this.slot === slot) return; if (this.slot && !this.locked && !this.saved) await this.saveLocal();
+    this.busy(slot === 'own' ? 'Открываю твою карту…' : 'Открываю город…'); if (this.tc) { this.tc.dispose(); this.tc = null; } try { this.slot = slot; this.vault = new Vault(DBS[slot] || DBS.own); await this.walls; await this.loadLocal(); } finally { this.busy(null); }
   }); }
   // ---------- вход и выход ----------
   open() {
@@ -255,7 +257,7 @@ export class MapEditor {
     const P = this.$('.me-panel'), k = this.tool; let h = '';
     const item = (v, n, on, a) => `<button class="me-item${on ? ' on' : ''}" data-a="${a}:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${n}</span></button>`, more = (c, cur, a) => inCat(c).map(([v, p]) => item(v, p.n, v === cur, a)).join('');
     const chips = (list, cur, a) => list.map(([v, n]) => `<button class="me-chip${v === cur ? ' on' : ''}" data-a="${a}:${v}">${n}</button>`).join('');
-    if (k === 'road') h = `<div class="me-row">${chips(Object.entries(RT).map(([v, t]) => [v, t.name]), this.roadT, 'rt')}</div>
+    if (k === 'road') h = `<div class="me-row">${chips(Object.entries(RT).filter(([, t]) => !t.hid).map(([v, t]) => [v, t.name]), this.roadT, 'rt')}</div>
       <div class="me-row">${chips([['road', 'По точкам'], ['draw', 'Рисовать'], ['lights', 'Светофоры']], this.roadMode, 'rm')}${this.roadMode === 'lights' ? '<button class="me-chip" data-a="tlall">Поставить везде</button>' : ''}<button class="me-chip${this.traffic?.on ? ' on' : ''}" data-a="cars">Машины</button><button class="me-chip me-tun${this.tunOn ? ' on' : ''}" data-a="tun"${this.roadMode === 'lights' ? ' disabled' : ''}>Туннель</button><button class="me-chip me-tun${this.brgOn ? ' on' : ''}" data-a="brg"${this.roadMode === 'lights' ? ' disabled' : ''}>Мост</button><button class="me-chip me-go" data-a="done"${this.chain == null ? ' disabled' : ''}>Готово</button></div>
       ${this.brgOn && this.roadMode !== 'lights' ? `<div class="me-row">${chips(Object.entries(BST), String(this.bs), 'bst')}<span class="me-lab">Высота ${this.bh} м</span><button class="me-chip" data-a="bht:-">−</button><button class="me-chip" data-a="bht:+">+</button></div>` : ''}`;
     else if (k === 'build') h = `<div class="me-row">${chips(BCATS, this.bldCat, 'bcat')}<button class="me-chip" data-a="square">⊞ Выровнять все</button></div><div class="me-pal">${Object.entries(BLD).filter(([v]) => (BWAS[v] || 'bld') === this.bldCat).map(([v, b]) => `<button class="me-item${v === this.item ? ' on' : ''}" data-a="item:${v}"><canvas data-th="${v}" width="112" height="84"></canvas><span>${b.name}</span></button>`).join('')}${more(this.bldCat, this.item, 'item')}</div>`;
@@ -353,7 +355,7 @@ export class MapEditor {
         <div class="me-row">${btn('copy', 'Копия')}${btn('del', 'Удалить', 'me-red')}</div>`; }
     else if (this.sel?.edge != null) { const e = this.roads.edges.get(this.sel.edge); if (e) { const A = this.roads.nodes.get(e.a), B = this.roads.nodes.get(e.b);
       h = `<b>${RT[e.t].name}</b><small>${Math.round(Math.hypot(B.x - A.x, B.z - A.z))} м${e.bs ? ' · мост ' + BST[e.bs].toLowerCase() + (e.up ? ', высота ' + Math.round(e.up) + ' м' : '') : e.br ? ' · есть мост' : ''}${e.tun ? e.cov ? ' · туннель' : ' · туннель короткий: мало места под землёй' : ''}</small>
-        <div class="me-row">${Object.entries(RT).map(([v, t]) => btn('t:' + v, t.name, v === e.t ? 'on' : '')).join('')}</div>
+        <div class="me-row">${Object.entries(RT).filter(([, t]) => !t.hid).map(([v, t]) => btn('t:' + v, t.name, v === e.t ? 'on' : '')).join('')}</div>
         <div class="me-row">${btn('brg', e.bs ? 'Мост: да' : 'Мост: нет', e.bs ? 'on' : '')}${btn('brgall', e.bs ? 'Вся дорога — на землю' : 'Вся дорога — мост')}</div>
         ${e.bs || e.br ? `<div class="me-row">${Object.entries(BST).map(([v, n]) => btn('bs' + v, n, +v === (e.bs || 1) ? 'on' : '')).join('')}</div>` : ''}
         ${e.bs ? `<div class="me-row"><span class="me-lab">Высота ${e.bh}</span>${btn('bh-', '−')}${btn('bh+', '+')}</div>` : ''}
@@ -813,6 +815,7 @@ export class MapEditor {
   }
   // при запуске: самая свежая из копий на устройстве; если их нет — копия из облака страницы; если и её нет — город из игры
   async loadLocal() {
+    if (this.slot === 'tc') { try { const d = JSON.parse(await bundled('tashkent')); this.tc = new District(this, d.tc); await this.apply(d); await this.tc.build(); } catch (e) { console.warn('tc', e); this.tc?.dispose(); this.tc = null; this.toast('Ташкент-Сити не загрузился — проверь интернет'); this.slot = null; } this.saved = true; this.dirtyT = 0; return; }
     if (this.locked) { try { let s = null; try { s = await this.share.pull(); } catch (e) { console.warn('share', e.message); } s ||= this.share.text; try { if (!s) throw 0; await this.apply(JSON.parse(s)); } catch (e) { s = await bundled(); await this.apply(JSON.parse(s)); } this.shown = JSON.parse(s); } catch (e) { console.warn('load', e); this.toast('Город не загрузился — проверь интернет'); this.slot = null; } this.parkN = this.medN = this.sgnN = this.resN = this.strN = this.farmN = this.oakN = this.litN = 0; this.saved = true; this.dirtyT = 0; return; }
     let s = null; try { s = localStorage.getItem(KEYS[this.slot]); } catch (e) {}
     const L = []; if (s) try { L.push(JSON.parse(s)); } catch (e) {}
@@ -830,7 +833,7 @@ export class MapEditor {
   // ---------- общий город ----------
   // гость едет по городу, а автор его поменял: новое встаёт на место без перезагрузки. true — что-то изменилось
   async live() {
-    if (!this.locked || this.liveB || !this.shown) return false; this.liveB = true;
+    if (!this.locked || this.slot !== 'city' || this.liveB || !this.shown) return false; this.liveB = true;
     try {
       const s = await this.share.pull(); if (!s) return false; const d = JSON.parse(s), o = this.shown, T = this.ter, land = d.h !== o.h || d.p !== o.p, road = JSON.stringify([d.nodes, d.edges]) !== JSON.stringify([o.nodes, o.edges]); if (d.app !== 'shashki-mania-map') return false;
       const add = [], id = new Map(o.objs.map(q => [q[0], JSON.stringify(q)])); for (const q of d.objs) { if (id.get(q[0]) === JSON.stringify(q)) id.delete(q[0]); else if (BLD[q[1]] || NAT[q[1]] || PROP[q[1]]) add.push(q); }

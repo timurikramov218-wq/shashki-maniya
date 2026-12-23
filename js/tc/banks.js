@@ -1,0 +1,71 @@
+// Ташкент-Сити — деловая сторона: четыре банковские башни, круглый павильон метро, управление и офис рядом.
+import { H0, clamp, lerp, rng, frame, frAt, fillet, path, strip, ring, band, flat, off, obb, quad, box, cyl, bar, rect, walls, tube, cen, len2, circ, lathe } from './kit.js';
+import { def } from './mat.js';
+
+def('alo', 'glass', { mv: 0.05, mh: 0.06, sp: 0.9, f0: 0.28, tilt: 0.012, fr: 0x86a3ab, sc: 0x37636f, lit: 0.42, bl: 0.35, lc: 0xf4f0dc });
+def('aloF', 'glass', { mv: 0.05, mh: 0.06, sp: 0.8, f0: 0.24, tilt: 0.01, fr: 0x6f8890, sc: 0x24424d, lit: 0.35, bl: 0.3, fd: 0.42, fw: 0.07, fn: 1, dk: 0.4 });
+def('sqb', 'glass', { mv: 0.05, mh: 0.05, sp: 1.15, f0: 0.3, tilt: 0.014, fr: 0x9db4c6, sc: 0x4e7fa3, lit: 0.42, bl: 0.35, lc: 0xf2efe0 });
+def('sqbF', 'glass', { mv: 0.05, mh: 0.05, sp: 0.8, f0: 0.22, tilt: 0.01, fr: 0xb9c3cb, sc: 0x3c5b75, lit: 0.3, fd: 0.5, fw: 0.09, fn: 2, dk: 0.4 });
+def('asa', 'glass', { mv: 0.06, mh: 0.05, sp: 0.7, f0: 0.3, tilt: 0.008, fr: 0x4b606f, sc: 0x213646, lit: 0.36, bl: 0.3, dk: 0.45 });
+def('bomi', 'glass', { mv: 0.06, mh: 0.06, sp: 1.0, f0: 0.28, tilt: 0.012, fr: 0xd8dde0, sc: 0x4a5d6d, lit: 0.36, bl: 0.35, fd: 0.35, fw: 0.16, fn: 1 });
+def('offW', 'win', { mx: 0.5, si: 0.9, tp: 0.7, dep: 0.25, nx: 2, tr: 0.7, fr: 0xdfe2e2, lit: 0.4, cur: 0.4 });
+def('crown', 'slat', { p: 1.2, gp: 0.8, dep: 0.6, sc: 0x8fa9b5, r: 0.4, g: 0.1 });
+
+const roofKit = (G, x, z, y, r, s = 1) => { G.s('metal', 0xa3abb1); box(G, x - 5 * s, y, z - 3 * s, 8 * s, 2.8, 5 * s, r); box(G, x + 6 * s, y, z + 2 * s, 5 * s, 2.2, 7 * s, r); G.s('louver', 0x8b9298, 2, 0.35); box(G, x + 1 * s, y, z - 6 * s, 6 * s, 3.4, 3 * s, r); };
+// люлька для мойки окон на крыше
+const crane = (G, x, z, y, r) => { G.s('smooth', 0xe8eaeb); box(G, x, y, z, 2.2, 1.6, 2.2, r); cyl(G, x, z, y + 1.6, y + 4.2, 0.35, 0.3, 8); const c = Math.cos(r), s = Math.sin(r); tube(G, [[x - c * 3, y + 4.4, z + s * 3], [x + c * 7, y + 5.4, z - s * 7]], 0.22, 6); box(G, x + c * 7, y + 4.6, z - s * 7, 1.6, 0.7, 0.8, r); };
+const base = (D, G, R, h, col = 0x9cb2bb) => { G.s('shop', col, 2, h, 7); walls(G, R, H0 + 0.1, H0 + h, { nv: 1, cw: 2 }); };
+
+export function aloqa(D) {
+  const R = D.B.get(1091887670).R, p = D.part('aloqa'), G = p.core, y = H0 + 7, t = H0 + 100, n = 23, fh = (t - y) / n, I = R; base(D, G, R, 7); G.s('alo', 0x6fa9b6, 1.5, fh, 3); walls(G, I, y, t, { nv: n, cw: 1.5 }); const W = path(I);
+  G.s('alu', 0xb9c6ca, 3, 1); for (let i = 0; i <= n; i++) band(G, W, y + i * fh - 0.1, 0.2, 0.32, 0, 'otb'); G.s('alu', 0xcfd6d8, 3, 1); band(G, W, t - 0.2, 2.2, 0.2, -0.4); G.s('gravel', 0x8b8984); flat(G, off(R, -0.4), t + 0.2);
+  // выступающий объём с вертикальными рёбрами на северном фасаде и консольная терраса
+  const e = R.map((a, i) => frame(a, R[(i + 1) % R.length], 0)), nf = e.filter(f => f.nz < -0.8).sort((a, b) => b.len - a.len)[0], wf = e.filter(f => f.nx < -0.8).sort((a, b) => b.len - a.len)[0], a = nf.len * 0.3, ff = Math.round((96 - 30) / fh);
+  G.s('aloF', 0x4f8794, 1.5, 66 / ff, 9); rect(G, nf, a, nf.len + 0.02, H0 + 30, H0 + 96, 2.4, Math.round((nf.len - a) / 1.5), ff); G.s('alu', 0x8ea2a9, 2.4, 2); bar(G, nf, a, nf.len, H0 + 30, H0 + 96, 0, 2.39, 'lrtb'); G.s('aloF', 0x4f8794, 1.5, 66 / ff, 13); rect(G, wf, 0, wf.len * 0.42, H0 + 30, H0 + 96, 0.9, Math.round(wf.len * 0.42 / 1.5), ff); G.s('alu', 0x8ea2a9, 2.4, 2); bar(G, wf, 0, wf.len * 0.42, H0 + 30, H0 + 96, 0, 0.89, 'lrtb');
+  G.s('alu', 0xdfe5e6, 3, 1); bar(G, nf, a - 1, nf.len + 4.2, H0 + 72, H0 + 73.3, 0, 6, 'flrtb'); bar(G, wf, -6, wf.len * 0.5, H0 + 72, H0 + 73.3, 0, 4.4, 'flrtb'); p.glass.s('smooth', 0xcfe6ea).ao(0.55); bar(p.glass, nf, a - 1, nf.len + 4.2, H0 + 73.3, H0 + 74.5, 5.9, 5.95, 'f'); bar(p.glass, wf, -6, wf.len * 0.5, H0 + 73.3, H0 + 74.5, 4.3, 4.35, 'f'); G.s('glow', 0xdff4ff); bar(G, nf, a - 1, nf.len + 4.2, H0 + 71.9, H0 + 71.98, 5.6, 5.8, 'fb');
+  // башня повыше: верх — прозрачный каркас
+  const T = D.P.get(1454173901).R, q = off(T, 0.6), m = Math.round(16 / fh); G.s('aloF', 0x5a94a1, 1.5, fh, 21); walls(G, q, y, t, { nv: n, cw: 1.5 }); G.s('crown', 0xc9d6da, 1.5, 4); walls(G, q, t, H0 + 120, { nv: 5, cw: 1.5 }); G.s('alu', 0xcfd6d8, 3, 1); const V = path(q); for (let i = 0; i <= 5; i++) band(G, V, t + i * 4 - 0.15, 0.3, 0.12, -0.2); G.s('gravel', 0x77787a); flat(G, off(q, -0.3), H0 + 116); band(G, V, H0 + 119.7, 0.5, 0.25, -0.6);
+  roofKit(G, -128, 300, t + 0.2, 0.08); crane(G, -116, 296, t + 0.2, 0.4); D.signs.add('LOLA BANK', nf, nf.len * 0.66, H0 + 89.5, 2.95, 3.6, { c: '#eefcff' });
+  const L = D.led; L.s('ledV', 0x4fe0d0); bar(L, nf, a + 0.1, a + 0.4, H0 + 30, H0 + 96, 2.4, 2.6, 'f'); bar(L, nf, nf.len - 0.4, nf.len - 0.1, H0 + 30, H0 + 96, 2.4, 2.6, 'f'); band(L, V, H0 + 119.5, 0.4, 0.4, 0.2, 'o'); for (const f of [nf, wf]) for (const u of [0.25, 0.75]) { const s = f.p(f.len * u, 0, 3); D.light(s[0], s[2], 18, '225,240,255', 0.5); }
+  entry(D, G, nf, nf.len * 0.5, 0x5b6b72);
+}
+// входной козырёк со стеклянными дверями
+function entry(D, G, F, u, c = 0x4a5056, w = 9) { const f = F.at(u - w / 2, 0, w, H0 + 0.1); G.s('dark', c); bar(G, f, 0, w, 4.1, 4.5, 0, 3.6); for (const x of [0.4, w - 0.4]) { const q = f.p(x, 0, 3.2); cyl(G, q[0], q[2], H0, H0 + 4.2, 0.16, 0.16, 8); D.circ.push([q[0], q[2], 0.2, H0 - 1, 5]); } G.s('glow', 0xfff0d0); bar(G, f, 0.6, w - 0.6, 4.05, 4.1, 0.6, 3, 'b'); const q = f.p(w / 2, 0, 3); D.light(q[0], q[2], 12, '255,232,190', 0.7); }
+
+export function sqb(D) {
+  const R = fillet(quad(...(o => [o.x, o.z, o.c, o.s, o.w, o.h])(obb(D.B.get(1091887669).R))), 3.6, 15), p = D.part('sqb'), G = p.core, y = H0 + 8, t = H0 + 142, n = 33, fh = (t - y) / n; base(D, G, R, 8); G.s('sqb', 0x74a9d0, 1.5, fh, 3); walls(G, R, y, t, { nv: n, cw: 1.5, dg: 20 }); const W = path(R); G.s('alu', 0xaebfcc, 3, 1); for (let i = 0; i <= n; i += 1) band(G, W, y + i * fh - 0.06, 0.12, 0.16, 0, 'otb'); G.s('gravel', 0x8b8984); flat(G, off(R, -0.4), t);
+  const Q = quad(...(o => [o.x, o.z, o.c, o.s, o.w, o.h])(obb(D.B.get(1091887669).R)));
+  Q.forEach((a, i) => { const F = frame(a, Q[(i + 1) % 4], 0), L = F.len; G.s('sqb', 0x86b7d8, 1.5, 4, 17); rect(G, F, 3.4, L / 2 - 4, t, H0 + 150, 0, undefined, 2); rect(G, F, L / 2 + 4, L - 3.4, t, H0 + 150, 0, undefined, 2); G.s('alu', 0xaebfcc, 3, 1); bar(G, F, 3.4, L / 2 - 4, H0 + 149.7, H0 + 150.2, -0.5, 0.15); bar(G, F, L / 2 + 4, L - 3.4, H0 + 149.7, H0 + 150.2, -0.5, 0.15); bar(G, F, 3.4, L / 2 - 4, t, H0 + 149.8, -0.5, -0.02, 'klr'); bar(G, F, L / 2 + 4, L - 3.4, t, H0 + 149.8, -0.5, -0.02, 'klr');
+    // угловые пилоны: частые рёбра и стальная корона
+    const u = L - 7.4; G.s('sqbF', 0x5d8db2, 1.5, fh, 23 + i); if (i % 2 === 0) { rect(G, F, u, L - 1.2, y, H0 + 151, 0.7, 4, n + 2); G.s('alu', 0xb8c4cd, 2, 2); bar(G, F, u, L - 1.2, y, H0 + 151, -0.6, 0.69, 'lrt'); G.s('metal', 0xc8d0d6); for (let k = 0; k <= 5; k++) { const q = F.p(u + k * 1.24, H0 + 151, 0.5); box(G, q[0], q[1], q[2], 0.16, 3.4, 0.16); } bar(G, F, u, L - 1.2, H0 + 154, H0 + 154.3, 0.3, 0.7); } });
+  const N = frame(Q[2], Q[3], 0); D.signs.add('FEROZ BANK', N, N.len * 0.3, H0 + 145.2, 0.25, 2.6, { c: '#1f3f8f' }); D.signs.add('FEROZ', frame(Q[3], Q[0], 0), 9, H0 + 145.2, 0.25, 2.6, { c: '#1f3f8f' });
+  roofKit(G, -132, 458, t, 0.05); crane(G, -118, 446, t, 0.8); const L = D.led; L.s('ledV', 0x3f7dff); band(L, W, H0 + 150.1, 0.35, 0.4, 0.2, 'o'); for (const i of [0, 2]) { const F = frame(Q[i], Q[(i + 1) % 4], 0); for (const u of [F.len - 7.3, F.len - 1.4]) bar(L, F, u - 0.1, u + 0.12, y, H0 + 151, 0.75, 0.9, 'f'); } for (let i = 0; i < 4; i++) { const F = frame(Q[i], Q[(i + 1) % 4], 0), q = F.p(F.len / 2, 0, 3); D.light(q[0], q[2], 20, '225,236,255', 0.5); } entry(D, G, N, N.len / 2);
+}
+
+export function asaka(D) {
+  const S = D.B.get(1091887668).R, p = D.part('asaka'), G = p.core, y = H0 + 7, t = H0 + 96, n = 22, fh = (t - y) / n; let k = 0; S.forEach((q, i) => { if (q[1] < S[k][1]) k = i; });
+  // северный фасад вогнутый: дуга между двумя верхними углами
+  const R = []; S.forEach((q, i) => { const b = S[(i + 1) % S.length], F = frame(q, b); R.push(q); if (F.nz < -0.75) for (let j = 1; j < 10; j++) { const v = j / 10, w = F.p(F.len * v, 0, -5.2 * Math.sin(Math.PI * v)); R.push([w[0], w[2]]); } });
+  base(D, G, R, 7); G.s('asa', 0x3f6b87, 1.6, fh, 5); walls(G, R, y, t, { nv: n, cw: 1.6 }); const W = path(R); G.s('alu', 0x7f95a3, 3, 1); for (let i = 0; i <= n; i += 2) band(G, W, y + i * fh - 0.05, 0.1, 0.14, 0, 'otb'); G.s('gravel', 0x85847f); flat(G, off(R, -0.5), t);
+  // корона: наклонная ферма, посередине ниже
+  const C = cen(S), top = W.P.map(q => H0 + 98 + Math.pow(Math.abs((q[0] - C[0]) * 0.86 + (q[1] - C[1]) * -0.5) / 22, 1.4) * 9); G.s('crown', 0xaebdc6, 1.6, 4); strip(G, W, () => [0, t], i => [0, top[i]], { cw: 1.6 }); strip(G, W, i => [-0.02, t], i => [-0.02, top[i]], { cw: 1.6, flip: 1 }); G.s('metal', 0xc3ccd2); tube(G, W.P.map((q, i) => [q[0], top[i], q[1]]), 0.28, 6); for (let i = 0; i < W.m - 1; i++) tube(G, [[W.P[i][0], i % 2 ? t : top[i], W.P[i][1]], [W.P[i + 1][0], i % 2 ? top[i + 1] : t, W.P[i + 1][1]]], 0.12, 4); const r = ring(W, -6); for (let i = 0; i < W.m - 1; i += 2) tube(G, [[W.P[i][0], top[i], W.P[i][1]], [r[i][0], t + 0.4, r[i][1]]], 0.1, 4);
+  // высокая стена-парус
+  const e = S.map((a, i) => frame(a, S[(i + 1) % S.length], 0)), wf = e.filter(f => f.nx < -0.75).sort((a, b) => b.len - a.len)[0]; G.s('sqbF', 0x6d8494, 1.5, fh, 31); const L = wf.len, z = [H0 + 101, H0 + 116]; const q = (u, v, d) => wf.p(u, v, d); G.q(q(0, y, 1.1), q(L, y, 1.1), q(L, z[1], 1.1), q(0, z[0], 1.1), wf.n, 0, 0, Math.round(L / 1.5), n); G.s('alu', 0xb4bec5, 2, 2); G.qn(q(0, y, 0), q(0, y, 1.1), q(0, z[0], 1.1), q(0, z[0], 0), 0, 0, 1, 40); G.qn(q(L, y, 1.1), q(L, y, 0), q(L, z[1], 0), q(L, z[1], 1.1), 0, 0, 1, 40); G.qn(q(0, z[0], 1.1), q(L, z[1], 1.1), q(L, z[1], 0), q(0, z[0], 0), 0, 0, 20, 1); G.q(q(L, t, 0), q(0, t, 0), q(0, z[0], 0), q(L, z[1], 0), [-wf.nx, 0, -wf.nz], 0, 0, 20, 8);
+  const nf = frame(S[k], S[(k + S.length - 1) % S.length]).nz < -0.7 ? frame(S[k], S[(k + S.length - 1) % S.length], 0) : e.filter(f => f.nz < -0.75)[0]; G.s('panel', 0xb52330, 3, 3); bar(G, nf, nf.len - 7.5, nf.len - 2.3, H0 + 84, H0 + 89.2, -0.6, 0.35, 'flrtb'); D.signs.add('S', nf, nf.len - 4.9, H0 + 84.9, 0.4, 2.7, { c: '#ffffff', f: '800' }); D.signs.add('SAMO BANK', wf, L * 0.5, H0 + 92, 1.35, 2.2, { c: '#ffffff' });
+  crane(G, -204, 384, t + 0.2, 1.2); const E = D.led; E.s('ledV', 0xff4a4a); strip(E, W, i => [0.3, top[i] - 0.15], i => [0.3, top[i] + 0.15]); bar(E, wf, L - 0.3, L, y, z[1], 1.1, 1.3, 'f'); for (const f of e) { const s = f.p(f.len / 2, 0, 3); D.light(s[0], s[2], 16, '235,238,255', 0.45); } entry(D, G, e.filter(f => f.nx > 0.7)[0] || e[0], 12);
+}
+
+export function bomi(D) {
+  const S = D.B.get(1330404732).R, p = D.part('bomi'), G = p.core, y = H0 + 9, t = H0 + 148, n = 34, fh = (t - y) / n; base(D, G, S, 9); G.s('bomi', 0x7b9fb9, 1.6, fh, 5); walls(G, S, y, t, { nv: n, cw: 1.6 }); const W = path(S); G.s('alu', 0xe6e9ea, 3, 1.5); for (let i = 0; i <= n; i += 8) band(G, W, y + i * fh - 0.5, 1, 0.55, 0, 'otb'); G.s('alu', 0xf0f2f2, 3, 1.5); band(G, W, t, 12, 0.6, -1, 'ob'); strip(G, W, () => [-1, t + 12], () => [-1, t]); band(G, W, t + 12, 0.3, 0.6, -1, 't'); G.s('gravel', 0x8b8984); flat(G, off(S, -1), t + 5);
+  const C = D.P.get(1454173902).R; G.s('louver', 0xdfe3e4, 3, 0.6); walls(G, C, t + 5, H0 + 172, { nv: 32 }); G.s('alu', 0xf0f2f2, 3, 1.5); band(G, path(C), H0 + 171.6, 0.8, 0.3, -0.5); G.s('gravel', 0x77787a); flat(G, off(C, -0.4), H0 + 171.8); S.forEach((a, i) => { const F = frame(a, S[(i + 1) % 4], 0); D.signs.add("NAVRO'Z BANK", F, F.len / 2, t + 3.6, 0.7, 4.6, { c: '#27313a', f: '600' }); const q = F.p(F.len / 2, 0, 3); D.light(q[0], q[2], 20, '255,238,205', 0.5); G.s('alu', 0xf0f2f2, 3, 1.5); for (const u of [0.45, F.len - 0.45]) bar(G, F, u - 0.55, u + 0.55, H0, t, 0, 0.6, 'flr'); });
+  const L = D.led; L.s('ledV', 0xfff2d8); for (let i = 0; i <= n; i += 8) band(L, W, y + i * fh - 0.62, 0.12, 0.6, 0.2, 'o'); band(L, W, t - 0.15, 0.2, 0.7, 0.2, 'o'); entry(D, G, frame(S[1], S[2], 0), 19, 0x4a5056, 12);
+}
+
+// круглый павильон станции метро: широкая плита-крыша на колоннах, стеклянное кольцо, открытый двор со спуском
+export function metro(D) {
+  const R = D.B.get(340877443).R, c = cen(R), p = D.part('metro'), G = p.core, r = 19.4, y = H0 + 0.12, o = [c[0], c[1]]; D.solid([R], 0); const Q = circ(o[0], o[1], r - 4.6, 48), In = circ(o[0], o[1], r - 11, 40);
+  G.s('stoneS', 0xb9b2a6, 1.2, 0.6); flat(G, circ(o[0], o[1], r + 0.4, 48), y + 0.02); G.s('shop', 0x9fb7bf, 2, 4, 5); walls(G, Q, y, y + 4, { nv: 1, cw: 2, dg: 60 }); walls(G, In.slice().reverse(), y, y + 4, { nv: 1, cw: 2, dg: 60 }); G.s('white', 0xe9e8e4); const W = path(circ(o[0], o[1], r + 1.4, 56)); strip(G, W, () => [-6, y + 3.98], () => [0, y + 4.5]); strip(G, W, () => [0, y + 4.5], () => [0, y + 5.3]); G.s('gravel', 0xa7a39a); flat(G, ring(W, 0), y + 5.3, true, [In]); G.s('white', 0xe9e8e4); walls(G, In.slice().reverse(), y + 4, y + 5.3, { nv: 1, dg: 60 }); G.s('glow', 0x8fd0ff); strip(G, W, () => [0.02, y + 4.62], () => [0.02, y + 4.72]);
+  G.s('stoneS', 0xd8d2c6, 1, 1); for (let i = 0; i < 20; i++) { const a = i / 20 * 6.2832, x = o[0] + Math.cos(a) * (r - 0.8), z = o[1] - Math.sin(a) * (r - 0.8); cyl(G, x, z, y, y + 4.6, 0.34, 0.34, 12); D.circ.push([x, z, 0.36, H0 - 1, 5]); if (i % 3 === 0) D.light(x, z, 10, '220,238,255', 0.6); }
+  D.solid([circ(o[0], o[1], r - 4.6, 40)], 1); G.s('dark', 0x24282b); flat(G, circ(o[0], o[1], r - 11, 40), y + 0.03); for (const a of [0.3, 2.4, 4.5]) { const F = frAt(o[0] + Math.sin(a) * (r + 1.45), o[1] + Math.cos(a) * (r + 1.45), a, 0, 0); D.signs.add('METRO', F, 0, y + 4.56, 0.03, 0.5, { c: '#1565c0' }); }
+  for (const [x, z] of [[o[0] + 26, o[1] - 8], [o[0] + 10, o[1] + 27]]) { G.s('metal', 0x9aa3aa); cyl(G, x, z, H0, H0 + 5.4, 0.12, 0.12, 8); const F = frAt(x, z, 0.8, 0, 0); G.s('panel', 0x1565c0, 2, 2); box(G, x, H0 + 5.4, z, 1.8, 1.8, 0.24, 0.8); D.signs.add('M', F, 0, H0 + 5.7, 0.14, 1.1, { c: '#ffffff', f: '800' }); D.signs.add('M', frAt(x, z, 0.8 + Math.PI, 0, 0), 0, H0 + 5.7, 0.14, 1.1, { c: '#ffffff', f: '800' }); D.circ.push([x, z, 0.2, H0 - 1, 5]); }
+}

@@ -10,8 +10,8 @@ import { clamp, lerp } from './common.js';
 import { BLD, dims } from './models.js';
 import { PROP } from './props.js';
 
-const LANES = { street: [1.8], avenue: [3.35, 6.85], road: [1.88], hwy: [3.475, 7.225, 10.8], dirt: [1.3], drag: [3] };
-const VMAX = { street: 12.5, avenue: 16, road: 18, hwy: 27, dirt: 8, drag: 10 }, RANK = { dirt: 0, drag: 0, street: 1, road: 2, avenue: 3, hwy: 4 }, DENS = { drag: 0, dirt: 0.35, street: 1.5, road: 1, avenue: 1.8, hwy: 0.75 };
+const LANES = { street: [1.8], st4: [1.78, 5.2], bul: [3.95, 7.45, 10.9], avenue: [3.35, 6.85], road: [1.88], hwy: [3.475, 7.225, 10.8], dirt: [1.3], drag: [3] };
+const VMAX = { street: 12.5, st4: 14, bul: 17, avenue: 16, road: 18, hwy: 27, dirt: 8, drag: 10 }, RANK = { dirt: 0, drag: 0, street: 1, st4: 2, road: 2, avenue: 3, bul: 3.5, hwy: 4 }, DENS = { drag: 0, dirt: 0.35, street: 1.5, st4: 1.9, bul: 2.1, road: 1, avenue: 1.8, hwy: 0.75 };
 const ACC = 2.3, DEC = 2.8, NEAR = 190, NREAL = 22, TAU = Math.PI * 2;
 const O = {}, Q = {}, M4 = new THREE.Matrix4(), QT = new THREE.Quaternion(), EU = new THREE.Euler(0, 0, 0, 'YXZ'), V = new THREE.Vector3(), S1 = new THREE.Vector3(), C1 = new THREE.Color();
 

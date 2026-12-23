@@ -1,0 +1,323 @@
+# Ташкент-Сити: карта района из открытых данных OpenStreetMap (© участники OpenStreetMap, ODbL) → maps/tashkent.json
+# Запуск: PYTHONPATH=<shapely> python3 gen.py <папка с выгрузкой m_*.json> <куда писать>
+# Выгрузка: https://api.openstreetmap.org/api/0.6/map.json?bbox=69.2370,41.3080,69.2580,41.3210 (и полоса до 41.3245)
+import json, math, sys, os, zlib, base64, random, glob
+from shapely.geometry import Polygon, LineString, Point, MultiPolygon, box
+from shapely.ops import unary_union
+from shapely import affinity, set_precision, STRtree
+SRC, OUT = sys.argv[1], sys.argv[2]
+E = {}
+for f in sorted(glob.glob(SRC + '/m_[an]*.json')):
+    try:
+        for e in json.load(open(f))['elements']: E.setdefault((e['type'], e['id']), e)
+    except Exception as x: print(f, x)
+N = {e['id']: e for e in E.values() if e['type'] == 'node'}; W = {e['id']: e for e in E.values() if e['type'] == 'way'}
+LA = 41.3145; KX = 111320 * math.cos(math.radians(LA)); KY = 110574; CX, CY = 50, 235   # центр карты в метрах от точки 69.2475, 41.3145
+loc = lambda lon, lat: ((lon - 69.2475) * KX, (lat - LA) * KY)
+g = lambda x, y: (x - CX, CY - y)                       # местные метры (восток, север) → координаты игры (x, z)
+G = lambda n: g(*loc(N[n]['lon'], N[n]['lat']))
+T = lambda e: e.get('tags', {})
+pts = lambda w: [G(n) for n in w['nodes'] if n in N]
+def poly(w):
+    p = pts(w)
+    if len(p) < 4: return None
+    q = Polygon(p); q = q if q.is_valid else q.buffer(0); return q if q.area > 0.3 else None
+
+# ---------- улицы: узлы и перегоны (метры от точки отсчёта, x — восток, y — север) ----------
+J = {'SW': (-503, -290), 'NW': (-401, 822), 'NE': (602, 740), 'SE': (494, -346), 'KS': (-414, -298), 'KP': (-43, -317), 'KY': (259, -334), 'EU': (521, -30), 'AH': (582, 634), 'EZ': (563, 395), 'NS': (-350, 824),
+     'SZ': (-387, 481), 'SR': (-371, 665), 'SH': (-369, 719), 'ZW': (-137, 458), 'ZH': (241, 424), 'ZY': (328, 416), 'UP': (-12, 13), 'UY': (288, -14), 'HJ': (248, 505), 'HR': (254, 608), 'HH': (263, 659)}
+S = [  # тип, точки
+ ('bul', 'SW', (-504, -264), (-476, -150), (-451, 158), (-427, 468), (-404, 763), 'NW'), ('bul', 'NW', 'NS'), ('bul', 'NS', (-243, 818), (-105, 805), (92, 787), (250, 771), (460, 752), (560, 743), 'NE'),
+ ('bul', 'NE', (590, 685), 'AH'), ('bul', 'AH', (572, 545), (567, 450), 'EZ'), ('bul', 'EZ', (555, 311), (525, 17), 'EU'), ('bul', 'EU', (511, -133), (506, -188), (500, -262), 'SE'),
+ ('bul', 'SE', (461, -345), 'KY'), ('bul', 'KY', (187, -330), (13, -321), 'KP'), ('bul', 'KP', (-118, -313), (-240, -306), (-344, -302), 'KS'), ('bul', 'KS', 'SW'),
+ ('st4', 'KS', (-424, -262), (-438, -210), (-438, -140), (-416, 90), (-403, 271), (-392, 413), 'SZ'), ('st4', 'SZ', (-378, 581), 'SR'), ('st4', 'SR', 'SH'), ('st4', 'SH', (-364, 765), 'NS'),
+ ('st4', 'SZ', (-342, 477), (-250, 469), 'ZW'), ('st4', 'ZW', (-85, 454), (67, 440), (189, 429), 'ZH'), ('st4', 'ZH', 'ZY'), ('st4', 'ZY', (469, 403), 'EZ'),
+ ('st4', 'ZW', (-140, 431), (-157, 253), (-175, 48), (-164, 30), (-76, 19), 'UP'), ('st4', 'UP', (119, 1), (160, -3), 'UY'), ('street', 'UY', (491, -27), 'EU'),
+ ('st4', 'ZY', (326, 398), (311, 241), (304, 168), (289, 9), 'UY'), ('st4', 'UY', (286, -33), (275, -149), (260, -310), 'KY'), ('street', 'UP', (-21, -76), (-29, -154), (-42, -293), 'KP'),
+ ('street', 'ZH', (244, 451), 'HJ'), ('street', 'HJ', (257, 588), 'HR'), ('street', 'HR', 'HH'), ('street', 'SR', (-276, 656), (-57, 636), 'HR'),
+ ('street', 'SH', (-208, 704), (-6, 685), (63, 678), 'HH'), ('street', 'HH', (375, 649), (521, 637), 'AH'), ('street', 'HJ', (352, 495), (455, 486)),
+ ('bul', 'NW', (-520, 832), (-660, 844)), ('bul', 'NW', (-396, 900), (-384, 985)), ('bul', 'NE', (606, 850), (614, 985)), ('bul', 'NE', (720, 731), (860, 720)), ('bul', 'SE', (486, -430), (480, -560)), ('bul', 'SE', (620, -352), (770, -360)),
+ ('bul', 'SW', (-600, -283), (-740, -272)), ('bul', 'SW', (-552, -385), (-618, -505)), ('st4', 'KS', (-388, -345), (-384, -440), (-396, -560))]
+LIT = {'SW', 'NW', 'NE', 'SE', 'KS', 'KY', 'EU', 'EZ', 'SZ', 'ZW', 'ZY', 'UY', 'NS', 'UP'}
+CW = {'bul': 12.7, 'st4': 7, 'street': 3.6}; SW = {'bul': 4, 'st4': 3, 'street': 3}; RAD = {'bul': 12, 'st4': 8, 'street': 6}
+nodes, edges, jid, lines = [], [], {}, []
+def nd(p):
+    if isinstance(p, str):
+        if p not in jid: jid[p] = len(nodes) + 1; x, z = g(*J[p]); nodes.append([jid[p], round(x, 1), round(z, 1), 1 if p in LIT else 0])
+        return jid[p]
+    x, z = g(*p); nodes.append([len(nodes) + 1, round(x, 1), round(z, 1), 0]); return len(nodes)
+for s in S:
+    ids = [nd(p) for p in s[1:]]
+    for a, b in zip(ids, ids[1:]): edges.append([len(edges) + 1, a, b, s[0], 1])
+    lines.append((s[0], LineString([(nodes[i - 1][1], nodes[i - 1][2]) for i in ids])))
+ring = [p for s in S[:11] for p in s[1:-1]]; RING = Polygon([g(*(J[p] if isinstance(p, str) else p)) for p in ring]); assert RING.is_valid
+asph = unary_union([l.buffer(CW[t], cap_style='flat', join_style='round') for t, l in lines] + [Point(l.coords[i]).buffer(CW[t]) for t, l in lines for i in (0, -1)])
+asph = asph.buffer(9).buffer(-9)                       # скругления на углах перекрёстков
+walk = unary_union([l.buffer(CW[t] + SW[t], cap_style='flat') for t, l in lines]).union(asph.buffer(3))
+REG = RING.difference(asph.buffer(1.3))                 # всё, что внутри кольца улиц (край земли прячется под тротуаром)
+
+# ---------- слои земли ----------
+def lay(w): return int(float(T(w).get('layer', 0) or 0))
+def wide(w, d):
+    try: return float(str(T(w).get('width', d)).split()[0])
+    except Exception: return d
+ways = [w for w in W.values() if len(w['nodes']) > 1]; near = REG.buffer(30)
+Zone = poly(W[547234535]); Park = poly(W[749136173]); lake = poly(W[790949359]).buffer(1.2).buffer(-1.2)
+bld, part = {}, {}
+for w in ways:
+    t = T(w); p = None
+    if 'building' in t or 'building:part' in t:
+        p = poly(w)
+        if p is None or not RING.contains(p.centroid): continue
+        (bld if 'building' in t else part)[w['id']] = (p, t)
+own = unary_union([p for p, t in bld.values()])            # части без общего контура (второй ряд Boulevard) — тоже дома
+solo = {i for i, (p, t) in part.items() if p.intersection(own).area < p.area * 0.4}
+L = {k: [] for k in ('grass', 'flower', 'pave', 'ped', 'asph', 'park', 'cyc', 'play', 'steps', 'pool', 'court')}; bridges = []; stairs = []; tunnels = []; lots = []; shel = []; foot = []
+for w in ways:
+    t = T(w); h = t.get('highway'); P = pts(w)
+    if len(P) < 2 or not LineString(P).intersects(near): continue
+    if 'building' in t or 'building:part' in t: continue
+    closed = P[0] == P[-1] and len(P) > 3; a = poly(w) if closed else None
+    if h and lay(w) < 0: tunnels.append(w['id']); continue
+    if h in ('footway', 'path', 'pedestrian'):
+        if t.get('indoor') == 'yes' or t.get('footway') == 'crossing': continue
+        if lay(w) > 0:
+            bridges.append((w['id'], a, P, wide(w, 3.2 if h == 'footway' else 6))); continue
+        if not a and t.get('covered') != 'yes': foot.append((LineString(P), wide(w, 3.0), h))
+        if t.get('area') == 'yes' and a: L['ped'].append(a)
+        elif h == 'pedestrian': L['ped'].append(LineString(P).buffer(wide(w, 7) / 2, join_style='round'))
+        else:
+            q = LineString(P); inpark = Park.contains(q.interpolate(0.5, normalized=True)); L['pave'].append(q.buffer(wide(w, 3.0 if inpark else 2.4) / 2, join_style='round'))
+    elif h == 'steps': q = LineString(P); L['steps'].append(q.buffer(wide(w, 3) / 2, cap_style='flat')); stairs.append((P, wide(w, 3)))
+    elif h == 'cycleway':
+        if w['id'] == 1472055919: continue                    # у северной улицы — ниже, вдоль проезжей части
+        if lay(w) > 0: bridges.append((w['id'], None, P, 3)); continue
+        L['cyc'].append(LineString(P).buffer(1.5))
+    elif h in ('service', 'living_street', 'residential', 'unclassified') and not t.get('tunnel'):
+        q = LineString(P)
+        if any(l.buffer(6).contains(q) for _, l in lines): continue
+        L['asph'].append(q.buffer(wide(w, 5.6 if h == 'service' else 6.4) / 2, join_style='round'))
+    elif a:
+        if t.get('landuse') == 'grass' or t.get('leisure') == 'garden': L['grass'].append(a)
+        elif t.get('landuse') in ('greenery', 'flowerbed'): L['flower'].append(a)
+        elif t.get('amenity') == 'parking' and lay(w) >= 0: L['park'].append(a); lots.append(a)
+        elif t.get('leisure') in ('playground', 'fitness_station', 'pitch'): L['play'].append(a) if t.get('leisure') != 'pitch' else L['court'].append(a)
+        elif t.get('amenity') == 'shelter': shel.append(a)
+        elif t.get('natural') == 'water' or t.get('amenity') == 'fountain':
+            if w['id'] != 790949359: L['pool'].append(a)
+# велодорожки вдоль улиц (красные, с жёлтым кантом) и полоса кустов у южной улицы
+def side(pp, off, x0, x1): l = LineString([g(*(J[q] if isinstance(q, str) else q)) for q in pp]).offset_curve(off); return l.intersection(box(x0 - CX, -999, x1 - CX, 999))
+SOUTH = [(-164, 30), (-76, 19), 'UP', (119, 1), (160, -3), 'UY']; NORTH = ['ZW', (-85, 454), (67, 440), (189, 429), 'ZH']
+trk = [side(SOUTH, -14.1, -122, 268), side(NORTH, 12, -122, 218)]; L['cyc'] += [l.buffer(1.3, cap_style='flat') for l in trk]
+hedge = unary_union([side(SOUTH, -11.4, a, b).buffer(1.25, cap_style='flat') for a, b in ((-112, -48), (22, 74), (156, 262))])
+# площадь у южного входа: цветочные полосы лучами
+RAYS = [((43.7, 196.2), (50.9, 205.9)), ((52.1, 193.3), (56.2, 200.2)), ((62.3, 191.7), (63.3, 197.8)), ((71.4, 192.6), (70.1, 203.2)), ((81.7, 194.8), (79.6, 205.4)), ((91.4, 200.6), (87.6, 211.0))]
+beds = unary_union([LineString(r).buffer(1.35, cap_style='flat') for r in RAYS])
+# красная дорожка вокруг озера: на снимке широкая, около 8 м, — от линии карты внутрь, к воде
+from shapely.ops import polygonize
+_rl = [LineString(pts(w)) for w in ways if T(w).get('highway') == 'cycleway' and all(abs(x) < 190 and abs(z) < 215 for x, z in pts(w))]
+RINGP = max(polygonize(unary_union(_rl)), key=lambda q: q.area, default=None); print('кольцо дорожки', RINGP and round(RINGP.area), 'м²', len(_rl))
+if RINGP: L['cyc'].append(RINGP.difference(RINGP.buffer(-6.4)))
+U = {k: unary_union(v).intersection(REG) if v else Polygon() for k, v in L.items()}
+base = unary_union([p for p, t in bld.values()] + [part[i][0] for i in solo])
+pool = U['pool'].difference(lake); water = lake.union(pool)
+land = REG.difference(base).difference(water)
+cl = lambda s, r=0.35: s.buffer(-r).buffer(r * 2).buffer(-r)          # убрать волоски и щели
+asphY = cl(U['asph'].union(U['park'])).difference(Park.buffer(-4)).intersection(land)
+cyc = U['cyc'].intersection(land).difference(asphY); play = U['play'].union(U['court']).intersection(land).difference(asphY); hedge = hedge.intersection(land).difference(cyc.buffer(.15)); beds = beds.intersection(land)
+ped = U['pave'].union(U['ped']).union(U['steps']).intersection(land)
+# где под ногами по умолчанию газон: парк, дворы, незастроенные участки у метро
+gard = poly(W[749136174]) if 749136174 in W else None                 # дворы жилых домов: дорожка вдоль стен, остальное — газон
+def yard(a, wall, road): return a.difference(base.buffer(wall, join_style='mitre')).difference(asphY.buffer(road)).buffer(-1.6).buffer(1.6)
+north = Polygon([g(-366, 716), g(-208, 702), g(255, 656), g(251, 613), g(-57, 640), g(-276, 660), g(-366, 669)]).buffer(-7)
+second = Polygon([g(-240, 440), g(-158, 440), g(-183, 70), g(-284, 74)])
+west = Polygon([g(-346, -122), g(-196, -118), g(-196, -196), g(-203, -262), g(-122, -262), g(-122, -286), g(-346, -276)])
+gz = [Park, yard(north, 5, 2), yard(second, 3.4, 1.5), yard(west, 6, 1.5)] + [yard(poly(w), 4.2, 2) for w in ways if T(w).get('landuse') == 'residential' and w['nodes'][0] == w['nodes'][-1] and poly(w) is not None and Zone.buffer(5).contains(poly(w).centroid)]
+green0 = unary_union(gz).intersection(land)
+for w in ways:                                                       # середина дворовых петель — газон
+    if T(w).get('highway') == 'service' and w['nodes'][0] == w['nodes'][-1] and len(w['nodes']) > 6:
+        a = poly(w)
+        if a and a.area > 300 and Zone.contains(a): green0 = green0.union(a.buffer(-3.4))
+flower = U['flower'].intersection(land)
+grass = unary_union([green0, U['grass'].intersection(land)]).difference(ped).difference(asphY).difference(play).difference(cyc).difference(flower).difference(hedge.buffer(3.2))
+grass = grass.buffer(-0.3).buffer(0.6, join_style='round').buffer(-0.3).intersection(land)
+flower = flower.difference(ped).difference(asphY).difference(play).difference(cyc).buffer(-0.15).buffer(0.15).difference(cyc.buffer(.4)).union(hedge).union(beds)
+grass = grass.difference(walk); flower = flower.difference(walk); play = play.difference(walk)      # под тротуарами улиц — только плитка
+cyc = cyc.difference(play); pave = land.difference(grass).difference(flower).difference(asphY).difference(play).difference(cyc)
+pave = pave.buffer(-0.05).buffer(0.05)
+play1 = U['court'].intersection(play); play0 = play.difference(play1)
+# мощение: у каждого квартала своя плитка (номер — рисунок в шейдере земли)
+def zone(q):
+    c = q.representative_point(); x, y = c.x + CX, CY - c.y
+    if y < 120 and x < -120: return 3 if y < -100 or x > -185 and y < 20 else 2
+    if Park.contains(c): return 0
+    if y > 625: return 7                                   # полоса у Навои
+    if y > 455 and x < 235: return 6                       # Gardens
+    if y > 430: return 5                                   # Central Plaza
+    if x > 295: return 1 if y > -20 else 5                 # молл; Nest One
+    if x < -120 and y > -110: return 2                     # Boulevard
+    if x < -40: return 3                                   # банки, метро
+    return 4                                               # Hilton, Congress Hall, опера
+LAY = {'grass': grass, 'flower': flower, 'pave': pave, 'asph': asphY, 'cyc': cyc, 'play': play0, 'court': play1}
+for k, v in LAY.items(): print(k, round(v.area), 'м²')
+
+if len(sys.argv) > 3: exec(open(sys.argv[3]).read())
+
+# ---------- предметы: деревья, скамейки, фонари, машины ----------
+random.seed(20); R = random.random; objs = []; oid = [0]
+def put(k, x, z, r=0.0, sc=1.0, v=0, s=0): oid[0] += 1; objs.append([oid[0], k, round(x, 1), round(z, 1), round(r % 6.2832, 2), s, 0, 0, 0, round(sc, 2), v])
+class Grid:                                              # быстрый поиск соседей
+    def __init__(s, c): s.c, s.d = c, {}
+    def add(s, x, z): s.d.setdefault((int(x // s.c), int(z // s.c)), []).append((x, z))
+    def near(s, x, z, r):
+        a, b = int(x // s.c), int(z // s.c); n = int(r // s.c) + 1
+        return any((p - x) ** 2 + (q - z) ** 2 < r * r for i in range(a - n, a + n + 1) for j in range(b - n, b + n + 1) for p, q in s.d.get((i, j), ()))
+from shapely.prepared import prep
+from shapely import contains_xy, prepare
+TG = Grid(8); hard = unary_union([asph.buffer(0.7), asphY.buffer(0.6), base.buffer(1.6), water.buffer(0.8), cyc.buffer(0.5), play.buffer(0.6), hedge, beds.buffer(.8), Point(65, 203).buffer(17)]); ped4 = ped.buffer(-0.4); base1 = base.buffer(1)
+for q in (REG, hard, ped4, base1): prepare(q)
+PARKMIX = [('linden', .38, .42, .66), ('birch', .18, .42, .64), ('oak', .1, .4, .56), ('n_fir', .1, .24, .44), ('pine', .05, .3, .46), ('cypress', .06, 3.6, 6), ('autumn', .08, .38, .54), ('sakura', .05, .34, .48)]
+def tree(x, z, mix=PARKMIX, big=1.0):
+    q, a = R(), 0
+    for k, w, lo, hi in mix:
+        a += w
+        if q <= a: break
+    put(k, x, z, R() * 6.28, (lo + (hi - lo) * R()) * big, int(R() * 6)); TG.add(x, z)
+for x, z, k in ((43.2, 195.4, .34), (51.4, 192.2, .36), (62.1, 190.9, .34), (71.6, 191.9, .36), (70.6, 199.4, .3), (81.9, 193.9, .34), (80.3, 201.8, .3), (91.9, 199.4, .34), (88.8, 207.6, .3), (47.9, 201.8, .3), (58.6, 203.2, .28)): put('linden', x, z, R() * 6.28, k, int(R() * 6)); TG.add(x, z)
+n0 = 0
+for e in N.values():
+    if T(e).get('natural') != 'tree': continue
+    x, z = G(e['id'])
+    if not contains_xy(REG, x, z) or contains_xy(hard, x, z) or TG.near(x, z, 2.2): continue
+    tree(x, z); n0 += 1
+STREET = [('linden', .72, .58, .8), ('oak', .28, .5, .66)]
+def along(line, step, off, fn, a=6):
+    n = max(1, int((line.length - 2 * a) // step))
+    for i in range(n + 1):
+        s = a + (line.length - 2 * a) * i / max(n, 1)
+        if s < 0 or s > line.length: continue
+        p, q = line.interpolate(max(0, s - .5)), line.interpolate(min(line.length, s + .5)); l = math.hypot(q.x - p.x, q.y - p.y) or 1; dx, dz = (q.x - p.x) / l, (q.y - p.y) / l
+        for sd in (-1, 1): fn(line.interpolate(s).x - dz * sd * off, line.interpolate(s).y + dx * sd * off, dx, dz, sd)
+def street_tree(x, z, dx, dz, sd):                        # аллеи вдоль тротуаров
+    if contains_xy(hard, x, z) or TG.near(x, z, 6.2) or contains_xy(ped4, x, z) and R() < .5: return
+    tree(x, z, STREET, .62 if Park.distance(Point(x, z)) < 9 else 1)        # у парка деревья молодые
+n1 = len(objs)
+for t, l in lines: along(l, 9.5, CW[t] + SW[t] + 1.3, street_tree, 16)
+def median(x, z, dx, dz, sd):
+    if sd > 0 and not TG.near(x, z, 7) and all(Point(x, z).distance(Point(*g(*J[p]))) > 24 for p in J): tree(x, z, STREET)
+for t, l in lines:
+    if t == 'bul': along(l, 12, 0, median, 14)
+n2 = len(objs); GP = grass.difference(Park).difference(base.buffer(4.5)).difference(ped.buffer(1)).difference(hard).buffer(-1.2)
+YARD = [('linden', .4, .6, .85), ('birch', .16, .55, .8), ('oak', .12, .5, .7), ('n_fir', .16, .6, 1), ('autumn', .06, .5, .65), ('sakura', .1, .4, .55)]
+for q in (GP.geoms if hasattr(GP, 'geoms') else [GP]):
+    if q.is_empty: continue
+    a = q.bounds; prepare(q)
+    for _ in range(int(q.area / 95 * 3)):
+        x, z = a[0] + R() * (a[2] - a[0]), a[1] + R() * (a[3] - a[1])
+        if R() * 3 < 3 and contains_xy(q, x, z) and not TG.near(x, z, 6.5): tree(x, z, YARD)
+print('деревья: на карте', n0, 'улицы', n2 - n1, 'дворы', len(objs) - n2)
+# скамейки: лицом к ближайшей дорожке
+PL = [l for l, w, h in foot]; TR = STRtree(PL); bench = []
+def facing(x, z):
+    i = TR.nearest(Point(x, z)); l = PL[i]; q = l.interpolate(l.project(Point(x, z))); dx, dz = q.x - x, q.y - z; d = math.hypot(dx, dz)
+    if d < .3:                                             # стоит прямо на дорожке — вдоль неё
+        s = l.project(Point(x, z)); a, b = l.interpolate(max(0, s - 1)), l.interpolate(min(l.length, s + 1)); return math.atan2(-(b.y - a.y), b.x - a.x) if a != b else 0
+    return math.atan2(dx, dz)
+for e in N.values():
+    t = T(e)
+    if t.get('amenity') == 'bench':
+        x, z = G(e['id'])
+        if contains_xy(REG, x, z): bench.append([x, z, facing(x, z)])
+bins = [G(e['id']) for e in N.values() if T(e).get('amenity') == 'waste_basket' and contains_xy(REG, *G(e['id']))]
+info = [[*G(e['id']), 1 if T(e).get('information') == 'terminal' else 0] for e in N.values() if T(e).get('tourism') == 'information' and contains_xy(REG, *G(e['id']))]
+# фонари вдоль дорожек парка и бульваров: через 22 м, по очереди справа и слева
+LG = Grid(12); lamps = []; bad = unary_union([base1, water, asphY, asph, cyc, play]); prepare(bad)
+def lampAt(x, z, r):
+    if contains_xy(bad, x, z) or LG.near(x, z, 13): return
+    LG.add(x, z); lamps.append([x, z, r])
+for l, w, h in sorted(foot, key=lambda q: -q[1] * 100 - q[0].length):
+    if l.length < 12 or not REG.contains(l.interpolate(.5, normalized=True)): continue
+    n = max(1, round(l.length / 22))
+    for i in range(n):
+        s = l.length * (i + .5) / n; p, q = l.interpolate(max(0, s - .5)), l.interpolate(min(l.length, s + .5)); m = math.hypot(q.x - p.x, q.y - p.y) or 1; dx, dz = (q.x - p.x) / m, (q.y - p.y) / m
+        for sd in ([1, -1] if h == 'pedestrian' else [1 if i % 2 else -1]):
+            o = w / 2 + .45; x, z = l.interpolate(s).x - dz * sd * o, l.interpolate(s).y + dx * sd * o; lampAt(x, z, math.atan2(dz * sd, -dx * sd))
+print('скамеек', len(bench), 'фонарей', len(lamps), 'урн', len(bins), 'указателей', len(info))
+# парковки: разметка мест и машины
+marks, cars = [], 0; MODEL = ['m_sedan', 'm_suv', 'm_hatch', 'm_compact', 'm_wagon', 'm_mini', 'm_coupe', 'm_off', 'm_sedan', 'm_suv']
+clear = unary_union([l.buffer(2.6) for l in [LineString(pts(w)) for w in ways if T(w).get('highway') == 'service' and len(pts(w)) > 1]])
+prepare(clear)
+for a in lots:
+    if not REG.contains(a.centroid) or a.area < 40: continue
+    a6 = a.buffer(.6); prepare(a6); m = a.minimum_rotated_rectangle; c = list(m.exterior.coords); e0 = math.dist(c[0], c[1]); e1 = math.dist(c[1], c[2]); o, u, v, LL, WW = (c[0], (c[1][0] - c[0][0], c[1][1] - c[0][1]), (c[3][0] - c[0][0], c[3][1] - c[0][1]), e0, e1) if e0 > e1 else (c[1], (c[2][0] - c[1][0], c[2][1] - c[1][1]), (c[0][0] - c[1][0], c[0][1] - c[1][1]), e1, e0)
+    u = (u[0] / LL, u[1] / LL); v = (v[0] / WW, v[1] / WW); W2 = a.area / LL
+    at = lambda s, t: (o[0] + u[0] * s + v[0] * t, o[1] + u[1] * s + v[1] * t)
+    if WW < 4.2: rows = [(WW / 2, 6.4, 0)]                  # вдоль бордюра
+    elif WW < 11: rows = [(min(WW / 2, 2.6) if WW < 8 else 2.6, 2.6, 1)]
+    else: rows = [(2.6, 2.6, 1), (WW - 2.6, 2.6, 1)] + ([(WW / 2 - 2.6, 2.6, 1), (WW / 2 + 2.6, 2.6, 1)] if WW > 24 else [])
+    for t0, st, per in rows:
+        n = int((LL - 1) // st)
+        for i in range(n):
+            s = .5 + (LL - 1 - n * st) / 2 + (i + .5) * st; x, z = at(s, t0); hl, hw = (2.5, 1.3) if per else (3.2, 1.05)
+            ax = (v if per else u); q = Polygon([(x + ax[0] * hl * p + ax[1] * hw * r, z + ax[1] * hl * p - ax[0] * hw * r) for p, r in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+            if not a6.contains(q) or clear.intersects(q) or base1.intersects(q): continue
+            marks.append([x, z, math.atan2(ax[0], ax[1]), 1 if per else 0])
+            if R() < .42: put(MODEL[int(R() * len(MODEL))], x + R() * .3 - .15, z + R() * .3 - .15, math.atan2(ax[0], ax[1]) + (math.pi if R() < .5 else 0) + (R() - .5) * .04, 1, int(R() * 8)); cars += 1
+print('мест', len(marks), 'машин', cars)
+
+# ---------- запись ----------
+def enc(r, k=100):                                      # кольцо: сантиметры, разности
+    o = []; px = pz = 0
+    for x, z in (r[:-1] if r[0] == r[-1] else r): a, b = round(x * k), round(z * k); o += [a - px, b - pz]; px, pz = a, b
+    return o
+def cw(r, on=True):                                     # обход по часовой на карте (z вниз): наружу смотрит (dz, −dx)
+    s = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(r, r[1:])); return r if (s > 0) == on else r[::-1]
+def polys(s): return [q for q in (s.geoms if hasattr(s, 'geoms') else [s]) if q.geom_type == 'Polygon' and q.area > .05]
+def rings(p): return [enc(cw(list(p.exterior.coords)))] + [enc(cw(list(i.coords), False)) for i in p.interiors if Polygon(i).area > .05]
+TILE = 150; tiles = [box(x, z, x + TILE, z + TILE) for x in range(-600, 600, TILE) for z in range(-600, 600, TILE)]
+ground = {}
+for k, s in LAY.items():
+    s = s.simplify(.035); o = []
+    for b in tiles:
+        c = s.intersection(b)
+        if not c.is_empty: o += [rings(p) for p in polys(c)]
+    ground[k] = o
+cut = [Polygon([g(-600, -100), g(-215, -100), g(-190, 22), g(0, 22), g(0, -400), g(-600, -400)])]      # банки и метро — отдельно от Boulevard
+blocks = [(zone(p), p) for q in polys(REG) for p in (polys(q.intersection(cut[0])) + polys(q.difference(cut[0])))]; ground['pave'] = []       # [номер плитки, кольца…]
+for z, q in blocks:
+    c = pave.intersection(q).simplify(.035); parts = [c.intersection(Park), c.difference(Park)] if q.intersects(Park) and z == 0 else [c]
+    for i, c1 in enumerate(parts):
+        for b in tiles:
+            c2 = c1.intersection(b)
+            if not c2.is_empty: ground['pave'] += [[z if i == 0 else 4, *rings(p)] for p in polys(c2)]
+def curb(s, skip):
+    b = unary_union([LineString(r) for p in polys(s.simplify(.05)) for r in [p.exterior, *p.interiors]]).difference(skip); o = []
+    from shapely.ops import linemerge
+    b = linemerge(b) if b.geom_type != 'LineString' else b
+    for l in (b.geoms if hasattr(b, 'geoms') else [b]):
+        if l.length > .6: o.append([1 if l.is_closed else 0, *enc(list(l.coords) if not l.is_closed else list(l.coords))])
+    return o
+edge = unary_union([base.buffer(.12), REG.boundary.buffer(.1), water.buffer(.12)])
+curbs = {'g': curb(grass.union(flower), edge), 'a': curb(asphY, unary_union([edge, grass.union(flower).buffer(.06)]))}
+KEEP = {'height': 'h', 'building:levels': 'l', 'name': 'n', 'min_height': 'm', 'building': 'b'}
+def bt(t): return {v: (float(str(t[k]).split()[0]) if k in ('height', 'building:levels', 'min_height') else t[k]) for k, v in KEEP.items() if k in t}
+B = {str(i): [rings(p.simplify(.04)), bt(t)] for i, (p, t) in bld.items()}; Pt = {str(i): [rings(p.simplify(.04)), {**bt(t), **({'solo': 1} if i in solo else {})}] for i, (p, t) in part.items()}
+outer = []                                              # дома вокруг района — простым фоном
+for w in ways:
+    t = T(w)
+    if 'building' not in t: continue
+    p = poly(w)
+    if p is None or p.area < 90 or RING.buffer(18).intersects(p) or walk.intersects(p): continue
+    lv = float(str(t.get('building:levels') or 0).split(';')[0] or 0) or (4 if p.area > 900 else 2); outer.append([enc(cw(list(p.simplify(.5).exterior.coords)), 10), lv])
+r1 = lambda q: [round(v, 2) for v in q]
+tc = {'src': '© участники OpenStreetMap (ODbL)', 'ground': ground, 'curbs': curbs, 'lake': rings(lake.simplify(.05)), 'lakeIn': [rings(p) for p in polys(lake.buffer(-5).simplify(.15))], 'pool': [rings(p) for p in polys(pool)], 'reg': [rings(p.simplify(.4)) for p in polys(REG)], 'park': rings(Park.simplify(.2)),
+      'b': B, 'part': Pt, 'outer': outer, 'bridge': [[i, rings(a) if a else 0, [r1(q) for q in P], w] for i, a, P, w in bridges], 'stairs': [[[r1(q) for q in P], w] for P, w in stairs], 'shel': [rings(a) for a in shel],
+      'bench': [r1(q) for q in bench], 'lamp': [r1(q) for q in lamps], 'bins': [r1(q) for q in bins], 'info': [r1(q) for q in info], 'marks': [r1(q) for q in marks],
+      'cyc': [[r1(q) for q in pts(w)] for w in ways if T(w).get('highway') == 'cycleway'], 'trk': [[r1(q) for q in l.coords] for l in trk], 'hedge': [rings(p) for p in polys(hedge)], 'play': [rings(a) for a in L['play']], 'court': [rings(a) for a in L['court']]}
+def pack(b): c = zlib.compressobj(9, zlib.DEFLATED, -15); return 'z:' + base64.b64encode(c.compress(b) + c.flush()).decode()
+NV = 513; H = bytearray()
+for j in range(NV): H += (30).to_bytes(2, 'little', signed=True) + bytes(2 * (NV - 1))        # ровно 3 м
+d = {'v': 1, 'app': 'shashki-mania-map', 'name': 'Ташкент-Сити', 'saved': '2026-12-23T00:00:00.000Z', 'cam': [0, 0, 900, 0, 1.0, 0, .78], 'lights': 1, 'oaks': 2, 'farm': 1, 'resort': 2, 'street': 1, 'park': 1, 'signs': 3, 'gas': 2,
+     'nodes': nodes, 'edges': edges, 'objs': objs, 'h': pack(bytes(H)), 'p': pack(bytes(NV * NV * 4)), 'tc': tc}
+s = json.dumps(d, ensure_ascii=False, separators=(',', ':')); open(OUT, 'w').write(s); print(OUT, len(s) // 1024, 'КБ, сжато', len(zlib.compress(s.encode(), 9)) // 1024, 'КБ; узлов', len(nodes), 'дорог', len(edges), 'предметов', len(objs), 'домов', len(B), len(Pt), 'вокруг', len(outer))
+for k in tc: print(' ', k, len(json.dumps(tc[k], separators=(',', ':'))) // 1024, 'КБ', end=';')

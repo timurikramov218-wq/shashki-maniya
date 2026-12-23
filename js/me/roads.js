@@ -21,10 +21,13 @@ export const RT = {
   road: { name: 'Дорога', cw: 3.75, med: 0, sw: 0, sh: 1.4, R: 10, bend: 45, lamp: 40, lamps: false },
   hwy: { name: 'Автострада', cw: 11.25, med: 1.6, sw: 0, sh: 2.6, R: 18, bend: 140, lamp: 44, lamps: true },
   dirt: { name: 'Грунтовка', cw: 2.6, med: 0, sw: 0, sh: 0, R: 7, bend: 14, lamp: 0, lamps: false, dirt: true },
+  // только для карты Ташкент-Сити (в конструкторе не предлагаются): улица в 4 полосы без разделителя и широкий проспект по 3 полосы в сторону
+  st4: { name: 'Улица, 4 полосы', cw: 7, med: 0, sw: 3, sh: 0, R: 8, bend: 22, lamp: 30, lamps: true, city: true, hid: true },
+  bul: { name: 'Широкий проспект', cw: 10.5, med: 2.2, sw: 4, sh: 0, R: 12, bend: 46, lamp: 32, lamps: true, city: true, hid: true },
   drag: { name: 'Драг-полоса', cw: 6, med: 0, sw: 0, sh: 2.4, R: 10, bend: 60, lamp: 44, lamps: true, drag: true },   // прямая для гонок: поток сюда не заезжает
 };
 for (const t of Object.values(RT)) { t.hwC = t.med + t.cw; t.hwO = t.hwC + Math.max(t.sw, t.sh); t.lift = t.sw > 0 ? 0.1 : -0.05; }
-const SMOOTH = { drag: 8, hwy: 10, road: 5, avenue: 4, street: 3, dirt: 3 };
+const SMOOTH = { drag: 8, hwy: 10, road: 5, avenue: 4, bul: 4, st4: 3, street: 3, dirt: 3 };
 const WHITE = [255, 255, 255], CURB = [222, 216, 204], POLE = [40, 43, 46];
 
 // светофоры: зелёный 10.5 с, жёлтый 2.7 с, секунда — всем красный; у каждого перекрёстка свой сдвиг. 2 — зелёный, 1 — жёлтый, 0 — красный
@@ -444,7 +447,7 @@ export class EdRoads {
       else if (R.sh > 0) rib(G.gravel, p, sd * hw, -0.03, sd * ho, -0.03, { us: 3, f: 'u' });
     }
     // разделитель: газон на бордюре (проспект), бетонный отбойник (автострада)
-    if (R.city && md > 0) { { for (let a = 0; a + 1 < p.length;) { const cv = p[a].tu > 0; let b = a + 1; while (b + 1 < p.length && (p[b].tu > 0) === cv) b++; rib(cv ? G.pave : G.grass, p.slice(a, b + 1), -md, 0.15, md, 0.15, { world: true, us: 3, f: 'u' }); a = b; } }   // в туннеле посередине плитка, а не газон
+    if (R.city && md > 0) { { for (let a = 0; a + 1 < p.length;) { const cv = p[a].tu > 0; let b = a + 1; while (b + 1 < p.length && (p[b].tu > 0) === cv) b++; if (this.ed.tc && !cv) this.ed.tc.med.push([p.slice(a, b + 1), md]); else rib(cv ? G.pave : G.grass, p.slice(a, b + 1), -md, 0.15, md, 0.15, { world: true, us: 3, f: 'u' }); a = b; } }   // в туннеле посередине плитка, а не газон
       for (const sd of [-1, 1]) rib(G.trim, p, sd * md, 0.15, sd * md, 0, { vy: true, c: CURB, f: sd }); }
     else if (md > 0) { rib(G.conc, p, -0.3, 0.01, -0.12, 0.9); rib(G.conc, p, -0.12, 0.9, 0.12, 0.9); rib(G.conc, p, 0.12, 0.9, 0.3, 0.01); }
     // разметка
@@ -452,8 +455,8 @@ export class EdRoads {
     const dash = (u, a, b, w = 0.15) => { for (let s = sA + a / 2; s + a < sB; s += a + b) { const q = piece(p, s, s + a); rib(M, q, u - w / 2, 0.012, u + w / 2, 0.012, { f: 'u' }); } };
     const line = (u, w = 0.15) => { if (sB - sA < 1) return; const q = p.filter(x => x.s >= sA && x.s <= sB); if (q.length < 2) return; rib(M, q, u - w / 2, 0.012, u + w / 2, 0.012, { f: 'u' }); };
     if (!R.dirt) {
-      if (R.city && md === 0) dash(0, 3, 5);
-      if (R.city && md > 0) for (const sd of [-1, 1]) dash(sd * (md + 3.5), 3, 6);
+      if (R.city && md === 0) { if (hw > 5) { line(-0.13, 0.12); line(0.13, 0.12); for (const sd of [-1, 1]) dash(sd * 3.5, 3, 6); } else dash(0, 3, 5); }
+      if (R.city && md > 0) for (const sd of [-1, 1]) for (let u = 3.5; u + 1 < R.cw; u += 3.5) dash(sd * (md + u), 3, 6);
       if (R.drag) { line(0, 0.22); for (const sd of [-1, 1]) line(sd * (hw - 0.25), 0.25); }
       else if (!R.city && md === 0) { dash(0, 4, 8); for (const sd of [-1, 1]) line(sd * (hw - 0.25), 0.18); }
       if (!R.city && md > 0) { for (const sd of [-1, 1]) { line(sd * (md + 0.2), 0.18); line(sd * (hw - 0.3), 0.22); dash(sd * (md + 3.75), 6, 12); dash(sd * (md + 7.5), 6, 12); } }

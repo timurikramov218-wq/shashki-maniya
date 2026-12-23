@@ -826,7 +826,7 @@ function updSnd() { const b = $('btn-snd'); if (!b) return; const off = audio.mu
 $('btn-snd').onclick = e => { e.stopPropagation(); audio.init(); const c = audio.ctx; if (c && c.state !== 'running') { audio.unlock(); if (audio.muted) audio.setMute(false); } else audio.setMute(!audio.muted); setTimeout(updSnd, 300); updSnd(); };
 setInterval(updSnd, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && audio.ctx) audio.unlock(); });
-$('btn-run').onclick = openPicker; $('btn-world').onclick = () => openMapEditor(); $('btn-city').onclick = () => startCity('city');
+$('btn-run').onclick = openPicker; $('btn-world').onclick = () => openMapEditor(); $('btn-city').onclick = () => startCity('city'); $('btn-tc').onclick = () => startCity('tc');
 isAuthor().then(a => { if (location.hash.includes('author=')) { history.replaceState(null, '', location.pathname + location.search); note(a ? 'Готово: на этом устройстве город можно менять' : 'Код не подошёл'); } author = a; $('btn-world').hidden = !a; $('btn-city').textContent = a ? 'Мой город' : 'Город'; });
  $('btn-again').onclick = () => drag ? startDrag() : startRun(); $('btn-restart').onclick = () => drag ? startDrag() : WM && WM === track ? startTrack(track.def, lap?.mode === 'race' ? 'hot' : lap?.mode, { test: lap?.test }) : WM?.isCity ? startCity() : WM ? startWorld() : startRun();
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;

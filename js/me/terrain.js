@@ -94,7 +94,7 @@ export class EdTerrain {
   // ---------- высоты ----------
   sample(A, x, z) { const fx = clamp((x + HM) / RES, 0, NV - 1.0001), fz = clamp((z + HM) / RES, 0, NV - 1.0001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = j * NV + i;
     return lerp(lerp(A[k], A[k + 1], u), lerp(A[k + NV], A[k + NV + 1], u), v); }
-  h(x, z) { return Math.abs(x) > HM || Math.abs(z) > HM ? -34 : this.sample(this.D, x, z); }
+  h(x, z) { if (this.over) { const q = this.over.y(x, z); if (q !== undefined) return q; } return Math.abs(x) > HM || Math.abs(z) > HM ? -34 : this.sample(this.D, x, z); }
   hr(x, z) { return Math.abs(x) > HM || Math.abs(z) > HM ? -34 : this.sample(this.H, x, z); }
   surf(x, z) { return Math.max(this.h(x, z), 0); }   // то, во что упирается взгляд: земля или вода
   // заготовки новой карты: со всех сторон море, чтобы макет был «островом» на столе
@@ -138,6 +138,7 @@ export class EdTerrain {
         if (d < 6) v = ty; else if (d < 6 + F) v = lerp(ty, h, sst(6, 6 + F, d));
         if (br) v = Math.min(v, h); if (v > Bc[k]) v = Bc[k]; }   // под мостом землю не поднимаем, но склон, который закрыл бы полотно, срезаем
       if (v < Bt[k]) v = Math.max(v, Math.min(h, Bt[k]));
+      if (this.over && this.over.sunk(-HM + i * RES, -HM + j * RES)) v = Math.min(v, h - 1.6);   // район со своей землёй: рельеф под ней ниже
       D[k] = v;
     }
     // участки домов: ровно на высоте двора, вокруг — плавный откос; полотно дорог не трогаем

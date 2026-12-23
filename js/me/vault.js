@@ -48,7 +48,7 @@ export const isAuthor = () => own ||= (async () => {
   return false;
 })();
 // город, который лежит в самой игре
-export async function bundled() {
-  const x = window.__EXT?.mycity, r = await fetch(x || 'maps/my-city.json'); if (!r.ok) throw new Error('нет сети'); if (!x) return r.text();
+export async function bundled(name = 'my-city') {
+  const x = window.__EXT?.[name.replace('-', '')], r = await fetch(x || `maps/${name}.json`); if (!r.ok) throw new Error('нет сети'); if (!x) return r.text();
   const b = atob(await r.text()), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new TextDecoder().decode(u);
 }
