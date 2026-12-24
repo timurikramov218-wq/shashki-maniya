@@ -36,7 +36,7 @@ export const ENGINE = {
   batur: { lay: 'v12', pipes: [2.5, 2.6], muff: 2300, drone: 85, drive: 1.3, vary: 0.04, jit: 0.04, vol: 0.85 },
   bentayga: { pipes: [2.8, 3], muff: 1800, drone: 80, drive: 1.4, vary: 0.06, jit: 0.06, vol: 0.75 },
   maybach: { pipes: [3, 3.1], muff: 1300, drone: 70, drive: 1.1, vary: 0.04, jit: 0.04, vol: 0.5 },
-  smaybach: { lay: 'v12', pipes: [3, 3.1], muff: 1200, drone: 70, drive: 1.05, vary: 0.02, jit: 0.02, vol: 0.45 },
+  b850: { lay: 'v12', pipes: [2.7, 2.8], muff: 2100, drone: 78, drive: 1.7, vary: 0.04, jit: 0.04, vol: 0.8 },   // Brabus V12 Biturbo: спортивный выпуск с заслонками
   vantage: { pipes: [1.9, 2.3], muff: 3100, drone: 105, drive: 2.3, vary: 0.12, jit: 0.12 },
   cayenne: { pipes: [2.2, 2.5], muff: 2800, drone: 95, drive: 2.1, vary: 0.09, jit: 0.09, vol: 0.9 },
   dbx: { pipes: [2.0, 2.4], muff: 2900, drone: 95, drive: 2.4, vary: 0.12, jit: 0.12 },

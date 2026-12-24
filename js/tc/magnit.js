@@ -1,10 +1,11 @@
 // Ташкент-Сити — гастроном Magnit Premium: первый ряд «Бульвара», сторона парка. Две витрины в тёмном алюминии под чёрными вывесками,
 // каменная решётка на простенке, раздвижная дверь, за стеклом — зал: шкафы красного дерева с соусами, холодная горка с фруктами в корзинах.
 // Место — по карте магазина, вид — по его фотографиям.
-import { H0, rng, frame, bar, rect, box, ball, flat, area } from './kit.js';
+import { H0, rng, frame, bar, rect, box, ball, flat, area, cyl, disc, tube } from './kit.js';
 import { def } from './mat.js';
 import { TAN, GF } from './clas.js';
-import { wall, goods, BAYD } from './mari.js';
+import { wall, goods, BAYD, vien } from './mari.js';
+import { site } from './shops.js';
 
 def('gLat', 'lat', { pat: 1, w: 0.17, dep: 0.05, bk: 0, sc: 0x33343a, r: 0.6, g: 0.3 });
 def('mah', 'panel', { j: 0.006, jd: 0.5, tv: 0.12, g: 0.4, r: 0.32, bv: 0.6 });
@@ -34,6 +35,28 @@ function produce(p, F, a, b) {
     for (let u = a + 0.06; u < b - 0.4; u += 0.5) { N.s('mWv', 0xa9783c, 0.09, 0.05); bar(N, F, u, u + 0.46, v, v + 0.13, d0 + 0.12, d1 - 0.04, 'flrk'); const c = FRUIT[r() * 8 | 0], q = 0.042 + r() * 0.014; N.s('smooth', c); for (let x = u + 0.05; x < u + 0.43; x += q * 2.05) for (let d = d0 + 0.2; d < d1 - 0.05; d += q * 2.05) { const e = F.p(x, v + 0.1 + r() * 0.035, d); ball(N, e[0], e[1], e[2], q, 5); } } }
 }
 
+// столик на улице, как на фото магазина: белая круглая столешница на чёрной литой ножке, чёрные стулья; k = 0 — доска с сырами, медом и лимонадом, 1 — кофе
+export function gastroSet(G, k) {
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; vien(G, Math.sin(a) * 0.82, Math.cos(a) * 0.82, a + Math.PI, 0x141517, 0xe6dfd0); }
+  G.s('smooth', 0x101113); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; tube(G, [[0, 0.16, 0], [Math.sin(a) * 0.14, 0.1, Math.cos(a) * 0.14], [Math.sin(a) * 0.29, 0.02, Math.cos(a) * 0.29]], 0.018, 6); ball(G, Math.sin(a) * 0.29, 0.02, Math.cos(a) * 0.29, 0.024, 6); }
+  cyl(G, 0, 0, 0.1, 0.22, 0.05, 0.04, 10); cyl(G, 0, 0, 0.22, 0.6, 0.026, 0.026, 10); cyl(G, 0, 0, 0.6, 0.71, 0.03, 0.11, 10); G.s('white', 0xf4f3f0); cyl(G, 0, 0, 0.71, 0.738, 0.42, 0.425, 32); disc(G, 0, 0.738, 0, 0.425, 32);
+  const y = 0.74, jar = (x, z, r, h, c, m) => { G.s('smooth', c); cyl(G, x, z, y, y + h, r, r, 12); G.s('gold', m); cyl(G, x, z, y + h, y + h + 0.014, r * 1.03, r * 1.03, 12, 't'); }, bot = (x, z, c) => { G.s('smooth', c); cyl(G, x, z, y, y + 0.13, 0.03, 0.03, 12); cyl(G, x, z, y + 0.13, y + 0.17, 0.03, 0.012, 12); cyl(G, x, z, y + 0.17, y + 0.225, 0.012, 0.012, 8); G.s('white', 0xf3f1ec); cyl(G, x, z, y + 0.035, y + 0.1, 0.031, 0.031, 12); cyl(G, x, z, y + 0.225, y + 0.236, 0.015, 0.015, 8, 't'); };
+  if (k) { for (const [x, z] of [[0.21, 0.08], [-0.2, -0.1]]) { G.s('white', 0xfbfaf6); disc(G, x, y + 0.006, z, 0.075, 16); cyl(G, x, z, y, y + 0.006, 0.06, 0.075, 16); cyl(G, x, z, y + 0.006, y + 0.062, 0.024, 0.039, 14); G.s('smooth', 0xc89a6a); disc(G, x, y + 0.057, z, 0.036, 12); } G.s('smooth', 0x17181a); disc(G, 0.02, y + 0.002, 0.2, 0.07, 4); jar(0.02, -0.2, 0.03, 0.05, 0xb8742a, 0xc9a24a); return; }
+  G.s('wood', 0x5b341e); cyl(G, 0.02, 0.06, y, y + 0.018, 0.165, 0.17, 24); disc(G, 0.02, y + 0.018, 0.06, 0.17, 24); const t = y + 0.018, r = rng(9); G.s('smooth', 0xefc45a); for (let i = 0; i < 9; i++) box(G, 0.04 + (r() - 0.5) * 0.12, t, 0.02 + (r() - 0.5) * 0.07, 0.02, 0.018, 0.02, r() * 3, 'flrkt'); G.s('white', 0xf7f1df); for (let i = 0; i < 5; i++) box(G, 0.09 + (r() - 0.5) * 0.06, t, 0.1 + (r() - 0.5) * 0.06, 0.036, 0.022, 0.022, r() * 3, 'flrkt'); G.s('smooth', 0xd9a65a); for (let i = 0; i < 4; i++) box(G, -0.05 + i * 0.022, t + i * 0.004, 0.15 - i * 0.006, 0.05, 0.006, 0.05, 0.4 + i * 0.2, 'flrkt'); G.s('smooth', 0x5a1a30); for (let i = 0; i < 11; i++) ball(G, -0.09 + r() * 0.06, t + 0.012 + (i > 7 ? 0.018 : 0), 0.0 + r() * 0.07, 0.013, 6); G.s('smooth', 0xf08a1e); for (let i = 0; i < 5; i++) ball(G, 0.1 + r() * 0.03, t + 0.012, -0.02 + r() * 0.03, 0.013, 6);
+  jar(0, -0.09, 0.036, 0.075, 0xd98a1c, 0xd8b25a); jar(0.24, 0.17, 0.034, 0.045, 0x8a4a1c, 0xd8b25a); jar(0.06, -0.24, 0.032, 0.05, 0x9a5a24, 0xd8b25a); bot(0.2, -0.2, 0x2fb8b0); bot(-0.24, -0.12, 0xb01c3c); G.s('smooth', 0xf07fa0); cyl(G, -0.17, -0.02, y, y + 0.05, 0.034, 0.036, 12, 't');
+}
+// терраса: восемь столиков, вокруг — ящики из светлого известняка с лавандой; напротив двери проход
+function terrace(D, p, F, L) {
+  site(D); const N = p.near, G = p.core, ry = Math.atan2(F.nx, F.nz), LAV = [], free = (x, z, r) => [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(([i, j]) => D.cls(x + i, z + j) === 3) && !D.circ.some(c => Math.hypot(c[0] - x, c[1] - z) < c[2] + r) && !D.wood.near(x, z, r + 0.35);
+  const E = 6.45, U0 = -0.25, U1 = L + 0.45, GAP = [6.0, 7.75], box1 = (a, b, d, side) => { // ящик вдоль фасада (side = 0) или поперёк
+    const m = (a + b) / 2, q = side ? F.p(d, 0, m) : F.p(m, 0, d), l = b - a - 0.1, K = side ? F.side(d, 1, a + 0.05, b - 0.05) : F.at(a + 0.05, d, l); if (![-0.35, 0, 0.35].every(k => { const v = side ? F.p(d, 0, m + k * l) : F.p(m + k * l, 0, d); return D.cls(v[0], v[2]) === 3 && !D.wood.near(v[0], v[2], 0.5); })) return;
+    G.s('stoneS', 0xdccfae, 0.9, 0.55); bar(G, K, 0, K.len, 0, 0.56, -0.27, 0.27, 'flrk'); for (const [x0, x1, y0, y1] of [[0, K.len, 0.215, 0.27], [0, K.len, -0.27, -0.215], [0, 0.055, -0.215, 0.215], [K.len - 0.055, K.len, -0.215, 0.215]]) bar(G, K, x0, x1, 0.5, 0.56, y0, y1, 'flrkt'); N.s('dark', 0x17181a); for (const s of [-1, 1]) bar(N, K, 0.05, K.len - 0.05, 0.52, 0.575, s * 0.215 - 0.008, s * 0.215 + 0.008, 'fkt'); G.s('hedge', 0x2b2118); bar(G, K, 0.05, K.len - 0.05, 0.5, 0.53, -0.21, 0.21, 't');
+    for (let u = 0.2; u < K.len - 0.1; u += 0.27) for (const w of [-0.09, 0.09]) LAV.push(K.p(u + w * 0.6, 0.5, w)); (D.boxes ||= []).push([q[0], q[2], side ? ry + Math.PI / 2 : ry, K.len, 0.54, 1.1]);
+  }, run = (a, b, d, side) => { const n = Math.max(1, Math.round((b - a) / 1.7)); for (let i = 0; i < n; i++) box1(a + (b - a) * i / n, a + (b - a) * (i + 1) / n, d, side); };
+  let j = 0; for (const d of [2.45, 4.85]) for (const u of [1.05, 3.05, 5.05, 8.55]) { const q = F.p(u + (u < 6 && d > 3 ? -0.05 : 0), 0, d); if (!free(q[0], q[2], 0.95)) continue; D.tset.push([q[0], Y, q[2], ry + (j % 2 ? 0.75 : 0.02), 1, 4 + (j * 2 + (d > 3 ? 1 : 0)) % 3 % 2, 0]); j++; D.circ.push([q[0], q[2], 0.6, H0 - 1, 1.1]); if (j % 2) D.light(q[0], q[2], 5, '255,220,165', 0.3); }
+  run(U0, GAP[0], E, 0); run(GAP[1], U1, E, 0); run(1.35, E - 0.3, U0, 1); run(1.35, E - 0.3, U1, 1);
+  D.grow.push(B2 => { const r = rng(31); LAV.forEach((v, i) => { if (i % 2) B2.clump(v[0], v[1], v[2], r() * 6.28, 0.5 + r() * 0.16, 'fountain', [0.46, 0.66, 0.6]); B2.clump(v[0], v[1] + (i % 3 ? 0.03 : 0.13), v[2], r() * 6.28, 0.8 + r() * 0.24, 'salvia', i % 4 ? [0.27, 0.13, 0.62] : [0.42, 0.28, 0.72]); }); });
+}
 export function magnit(D) {
   const F = D.mari?.m; if (!F) return; const p = D.part('magnit'), G = p.core, N = p.near, k = F.len / Math.round(F.len / 4.4), L = k * BAYD, IN = 0.4; p.r = 190; p.rg = 200;
   const X = [[0.98, k - 0.56], [k + 0.56, 2 * k - 0.56]], O = X.map(([a, b]) => [a, b, 0, T1]); G.s('stoneS', TAN, 1.6, 0.6); wall(G, F, L, O, GF - 0.9); G.s('stoneS', TAN, 1.6, 0.6); rect(G, F, 0, L, GF - 0.9, GF);
@@ -66,5 +89,5 @@ export function magnit(D) {
   { const c = (X[1][0] + X[1][1]) / 2 + 0.1, C = F.at(c - 0.95, -3.1, 1.9); cabinet(p, C, 0, 1.9, 515, 1); G.s('mah', MAH, 0.7, 2.6); bar(G, C, 0, 1.9, FL, 2.9, -0.04, 0, 'k'); }
   { const c = (X[0][0] + X[0][1]) / 2, C = F.at(c - 0.9, -2.9, 1.8); G.s('mah', 0x6b3a22, 0.6, 1); bar(G, C, 0, 1.8, FL, 0.92, 0, 0.8, 'flrk'); G.s('stoneS', 0xe6e0d4, 2, 1); bar(G, C, -0.04, 1.84, 0.92, 0.97, -0.04, 0.84, 'flrtk'); const r = rng(5); for (let i = 0; i < 9; i++) for (let j = 0; j < 2; j++) { N.s('smooth', [0xd9b47a, 0x7a3a2a, 0xc98f4f, 0xe8d3a0][r() * 4 | 0]); bar(N, C, 0.08 + i * 0.19, 0.22 + i * 0.19, 0.97, 1.16, 0.12 + j * 0.34, 0.2 + j * 0.34, 'flrt'); N.s('white', 0xeeeae2); bar(N, C, 0.08 + i * 0.19, 0.22 + i * 0.19, 1.1, 1.18, 0.115 + j * 0.34, 0.205 + j * 0.34, 'flrt'); } }
   // кадки с зеленью у витрин
-  const P = [[X[0][0] + 0.45, 0.62], [X[1][0] - 0.05, 0.62], [X[1][1] + 0.05, 0.62]]; for (const [u, d] of P) { const q = F.p(u, 0, d); G.s('smooth', 0x2a2d31); bar(G, F, u - 0.28, u + 0.28, 0, 0.42, d - 0.24, d + 0.24, 'flrtk'); D.circ.push([q[0], q[2], 0.36, H0 - 1, 1.6]); } D.grow.push((B2, sh) => { for (const [u, d] of P) { const q = F.p(u, 0, d); sh('boxS', q[0], Y + 0.36, q[2], 0.62); } });
+  const P = [[X[0][0] + 0.45, 0.62], [X[1][0] - 0.05, 0.62], [X[1][1] + 0.05, 0.62]]; for (const [u, d] of P) { const q = F.p(u, 0, d); G.s('smooth', 0x2a2d31); bar(G, F, u - 0.28, u + 0.28, 0, 0.42, d - 0.24, d + 0.24, 'flrtk'); D.circ.push([q[0], q[2], 0.36, H0 - 1, 1.6]); } D.grow.push((B2, sh) => { for (const [u, d] of P) { const q = F.p(u, 0, d); sh('boxS', q[0], Y + 0.36, q[2], 0.62); } }); terrace(D, p, F, L);
 }

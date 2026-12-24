@@ -161,7 +161,10 @@ if (C.paintAtlas) {
   }
 }
 // в модели нет текстур — координаты только мешают склеить вершины
-if (C.noUV) for (const m of root.listMeshes()) for (const p of m.listPrimitives()) for (const k of ['TEXCOORD_0', 'TEXCOORD_1', 'TANGENT', 'COLOR_0']) if (p.getAttribute(k)) p.setAttribute(k, null);
+// flat — картинка на детали почти одноцветная: берём средний цвет, картинку выбрасываем; keepUV — картинку (экраны, надписи) сохраняем
+for (const m of root.listMaterials()) if (RE('flat')?.test(m.getName()) && m.getBaseColorTexture()) m.setBaseColorTexture(null);
+const KUV = RE('keepUV'), hasUV = p => KUV && KUV.test(p.getMaterial()?.getName() || '');
+if (C.noUV) for (const m of root.listMeshes()) for (const p of m.listPrimitives()) if (!hasUV(p)) for (const k of ['TEXCOORD_0', 'TEXCOORD_1', 'TANGENT', 'COLOR_0']) if (p.getAttribute(k)) p.setAttribute(k, null);
 // 3г) правка атласов: яркость (gain) и снятие телесного оттенка (tint) с серых деталей — насыщенные красные и зелёные остаются
 for (const t of C.retex || []) {
   const re = new RegExp(t.mat, 'i'), seen = new Set();
@@ -177,7 +180,7 @@ await doc.transform(dedup(), join({ keepNamed: false }), weld());
 // убираем повторные грани, упрощаем с точностью errMM миллиметров и считаем нормали заново (острые рёбра остаются острыми)
 if (C.crease) {
   const FINE = RE('fine'), cosC = Math.cos(C.crease * Math.PI / 180); let t0 = 0, t1 = 0, dup = 0;
-  for (const m of root.listMeshes()) for (const p of m.listPrimitives()) {
+  for (const m of root.listMeshes()) for (const p of m.listPrimitives()) { if (hasUV(p)) continue;
     const a = p.getAttribute('POSITION'), P = a.getArray(), ix = p.getIndices()?.getArray() || Uint32Array.from({ length: a.getCount() }, (_, i) => i), map = new Map(), pos = [], id = new Uint32Array(a.getCount()), e = [];
     if (P.length !== a.getCount() * 3) throw new Error('stride');
     for (let i = 0; i < id.length; i++) { a.getElement(i, e); const k = Math.round(e[0] * 2e4) + ',' + Math.round(e[1] * 2e4) + ',' + Math.round(e[2] * 2e4); let q = map.get(k); if (q === undefined) { map.set(k, q = pos.length / 3); pos.push(e[0], e[1], e[2]); } id[i] = q; }

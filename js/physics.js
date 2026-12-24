@@ -23,7 +23,7 @@ export const CAR_SPECS = {
   m5cs:     { m: 1825, hp: 635, nm: 750,  vmax: 305, t100: 3.0, awd: 1, tg: 1.326 },
   maybach:  { m: 2785, hp: 558, nm: 730,  vmax: 250, t100: 4.9, awd: 1, tg: 0.752 },
   g63:      { m: 2560, hp: 585, nm: 850,  vmax: 240, t100: 4.4, awd: 1, tg: 0.844 },
-  smaybach: { m: 2355, hp: 612, nm: 900,  vmax: 250, t100: 4.5, awd: 1, tg: 0.758 },
+  b850: { m: 2350, hp: 850, nm: 1100, vmax: 250, t100: 4.1, awd: 1, tg: 0.758 },   // brabus.com: 850 л.с., момент ограничен до 1100 Н·м
   e63:      { m: 2000, hp: 800, nm: 1000, vmax: 300, t100: 3.0, awd: 1, tg: 1.181 },
   brabus:   { m: 2075, hp: 612, nm: 900, vmax: 300, t100: 3.5, awd: 1, tg: 1.095 },
   bentayga: { m: 2416, hp: 550, nm: 770,  vmax: 290, t100: 4.5, awd: 1, tg: 0.746 },

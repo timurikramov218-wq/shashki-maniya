@@ -1,0 +1,1 @@
+{"len":5.35,"noUV":1,"keepUV":"^(screen|dash|badge|carbon|grille)$","crease":35,"errMM":1.2,"errWheelMM":1.2,"fine":"^(paint|window|lens)$","errFineMM":0.3,"tyre":"^tyre$","cal":"caliper","notWheel":"^(paint|window|under|plast|gblack|lens)$","dropMat":"^drop$"}

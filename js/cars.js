@@ -662,7 +662,7 @@ export function buildVantage(id = 'vantage', len = 4.47) {
 
 // Range Rover Autobiography (akhanxd): материалы без имён деталей — роли разобраны по самой модели
 export function buildRover(id = 'rover', len = 5.0) {
-  return buildGroupedCar(id, len, 0x0b0c0f, (o, n, K) => {
+  return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
     K.tailTop = 1.15;   // верхний стоп-сигнал в той же сетке — ореолы ставим по основным фонарям
     if (ovl(o, n, K)) return;
     if (/^Doorrfok0021/.test(n)) { o.material = K.paint; return; }
@@ -787,16 +787,22 @@ export function buildE63(id = 'e63', len = 5.0) {
   }));
 }
 
-// Mercedes-Maybach S-Class (2021)
-export function buildSMaybach(id = 'smaybach', len = 5.47) {
+// Brabus 850 на базе S-Class W223 (nisarashariff24): V12, диски чёрные; материалы разложены по смыслу в tools/prep_cfg/b850_mat.py
+export function buildB850(id = 'b850', len = 5.35) {
+  const P = { gblack: [0.012, 0.3, 0.1, 1.4], rim: [0.012, 0.55, 0.22, 1.3], tyre: [0.02, 0, 0.9, 0.5], plast: [0.018, 0, 0.6, 0.7], under: [0.015, 0, 0.9, 0.4], chrome: [0.62, 1, 0.14, 1.4], leather_d: [0.03, 0, 0.62, 0.8], leather_g: [0.16, 0, 0.6, 0.9],
+    stitch: [0.45, 0, 0.7, 0.8], lampin: [0.05, 0.6, 0.2, 1.2], disc: [0.3, 1, 0.35, 1], caliper: [0.03, 0.4, 0.35, 1], carbon: [0.5, 0.3, 0.2, 1.3], grille: [0.8, 0.6, 0.4, 1] };
   return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
-    if (n === 'Mphong4SG1' || n === 'Mphong6SG1') { o.material = K.paint; return; }
-    if (n === 'Mphong3SG1') { o.material = K.brake; K.tails.push(o); return; }
-    const m = o.material = o.material.clone(); m.envMapIntensity = 1.2;
-    if (n === 'Mphong13SG1') { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.opacity = 0.45; m.depthWrite = false; m.envMapIntensity = 1.6; }
-    else if (n === 'Mphong11SG1') { m.roughness = 0.1; m.metalness = 0.5; K.lights.push(o); }
-    else if (n === 'Mphong7SG1' || n === 'Mphong22SG1') { m.metalness = 1; m.roughness = 0.12; m.envMapIntensity = 1.5; }
-    else if (n === 'Material_2125663091' || n === 'Material_2125663093') { m.color.setRGB(0.03, 0.03, 0.03); m.metalness = 0; m.roughness = 0.88; m.envMapIntensity = 0.5; }
+    if (n === 'paint') { o.material = K.paint; return; }
+    if (n === 'red') { o.material = K.brake; K.tails.push(o); return; }
+    if (n === 'headlight_running') { o.material = K.headM; K.heads.push(o); return; }
+    const m = o.material = o.material.clone(), p = P[n];
+    if (p) { m.color.setScalar(p[0]); m.metalness = p[1]; m.roughness = p[2]; m.envMapIntensity = p[3]; }
+    else if (n === 'window') tint(m);
+    else if (n === 'lens') { m.color.setRGB(0.05, 0.05, 0.055); m.metalness = 0; m.roughness = 0.03; m.opacity = 0.2; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (n === 'reflect') { m.color.setRGB(0.35, 0.01, 0.01); m.roughness = 0.2; }
+    else if (n === 'int_RGB') { m.color.setRGB(0.02, 0.03, 0.09); m.emissive.setRGB(0.03, 0.09, 0.5); }
+    else if (n === 'screen' || n === 'dash') { m.emissive.setScalar(0.9); m.emissiveMap = m.map; m.roughness = 0.25; }
+    else if (n === 'badge') { m.metalness = 0.7; m.roughness = 0.25; }
   });
 }
 
