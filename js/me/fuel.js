@@ -68,6 +68,9 @@ function near(car, f, lat, len, wid, hgt) {
   return out;
 }
 
+// дуга топлива вокруг тахометра слева (координаты — как у холста тахометра: 440 × 440, центр 220, 206): внизу пусто, вверху полный бак
+const AC = (r, a) => [220 + Math.cos(a * Math.PI / 180) * r, 206 + Math.sin(a * Math.PI / 180) * r].map(v => v.toFixed(1)).join(' '), ARCP = `M${AC(244, 136)}A244 244 0 0 1 ${AC(244, 226)}`;
+const ARC = `<svg viewBox="0 0 440 440"><path class="bg" d="${ARCP}"/><path class="tr" d="${ARCP}"/><path class="lv" pathLength="100" d="${ARCP}"/>${[136, 158.5, 181, 203.5, 226].map((a, i) => `<path class="tk" d="M${AC(260, a)}L${AC(i % 2 ? 266 : 272, a)}"/>`).join('')}<g transform="translate(${AC(246, 126).split(' ').map(v => v - 17).join(' ')}) scale(1.42)"><path class="ic" d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M6.5 6h5v4h-5zM14 11h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3"/></g></svg>`;
 export class Fuel {
   constructor(play) { this.play = play; this.c = play.c; this.st = 'off'; this.tank = get(); this.pos = new V(); this.q = new THREE.Quaternion(); this.ray = new THREE.Raycaster(); }
   enter() {
@@ -82,7 +85,7 @@ export class Fuel {
   get id() { return this.car?.userData.id || this.c.carId || 'car'; }
   get level() { return this.tank[this.id] ?? 24; }
   set level(v) { this.tank[this.id] = Math.round(v * 1000) / 1000; this.dirty = true; }
-  gauge(on) { let e = this.g; if (!e && on) { e = this.g = document.createElement('div'); e.className = 'fuelg'; e.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M6.5 6h5v4h-5zM14 11h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3"/></svg><span><i></i></span>'; document.getElementById('hud').append(e); this.gi = e.querySelector('i'); } if (e) e.hidden = !on || !this.L.length; }
+  gauge(on) { let e = this.g; if (!e && on) { e = this.g = document.createElement('div'); e.className = 'fuelg'; e.innerHTML = ARC; document.querySelector('#hud .gauge').append(e); this.gi = e.querySelector('.lv'); } if (e) e.hidden = !on || !this.L.length; }
   say(h, cls = '') { let b = this.el; if (h === null) { if (b) b.hidden = true; this.html = null; return; } if (!b) { b = this.el = document.createElement('div'); document.getElementById('hud').append(b); } b.hidden = false; if (h !== this.html) { this.html = h; b.className = 'cdrag cfuel ' + cls; b.innerHTML = h; } }
   // ---------- где на машине лючок: луч сбоку в заднее крыло ----------
   filler(w) {
@@ -118,7 +121,7 @@ const real = CAP[this.c.carId]; for (const [b, h] of [...(real ? [[0.5 - real[0]
   update(dt, x, z, P) {
     if (!this.L?.length) return; const car = P._car; if (!car) return; if (car !== this.car) { this.end(); this.car = car; this.gone = null; }
     const v = Math.abs(P.vx), s = Math.hypot(v, P.vy || 0); let L = this.level; if (v > 0.5) { L = Math.max(3, L - s * dt / 1000 * PER_KM); this.level = L; } if (this.dirty && (this.pT = (this.pT || 0) + dt) > 5) { this.pT = 0; this.dirty = false; put(this.tank); }
-    const lo = L < TANK * 0.14; if ((this.gT = (this.gT || 0) - dt) < 0 || this.st === 'fill') { this.gT = 0.25; this.gi.style.transform = `scaleX(${(L / TANK).toFixed(3)})`; this.g.classList.toggle('low', lo); this.g.classList.toggle('on', this.st === 'fill'); let near = null, nd = 1e9; for (const S of this.L) { const d = Math.hypot(S.o.x - x, S.o.z - z); S.m.visible = d < 170; if (d < nd) { nd = d; near = S; } } this.near = near; this.nd = nd; }
+    const lo = L < TANK * 0.14; if ((this.gT = (this.gT || 0) - dt) < 0 || this.st === 'fill') { this.gT = 0.25; this.gi.style.strokeDasharray = `${(L / TANK * 100).toFixed(1)} 200`; this.g.classList.toggle('low', lo); this.g.classList.toggle('on', this.st === 'fill'); let near = null, nd = 1e9; for (const S of this.L) { const d = Math.hypot(S.o.x - x, S.o.z - z); S.m.visible = d < 170; if (d < nd) { nd = d; near = S; } } this.near = near; this.nd = nd; }
     if (this.w) return this.run(dt, v, P); if (this.msg > 0 && (this.msg -= dt) <= 0) this.say(null);
     if (lo && !this.low && !this.play.html) { this.low = 90; this.tip = false; this.msg = 5; this.say(`<b>Мало бензина</b><small>до заправки ${this.nd < 950 ? Math.round(this.nd / 10) * 10 + ' м' : num(this.nd / 1000) + ' км'}</small>`, 'bad'); } if (this.low) this.low = Math.max(0, this.low - dt);
     if (this.nd > 60 || P.air || P.crashed) { this.wait = 0; this.gone = null; if (this.tip) { this.tip = false; this.say(null); } return; }

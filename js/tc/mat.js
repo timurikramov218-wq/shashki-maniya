@@ -86,6 +86,7 @@ float pat(vec2 p, float k){
   if (k < 1.5) { vec2 q = fract(p) - 0.5; vec2 r = vec2(q.x + q.y, q.x - q.y) * 0.70710678; float a = 0.35355; return abs(min(box2(q, vec2(a)), box2(r, vec2(a)))); }
   if (k < 2.5) { float d = 1.0; for (int i = 0; i < 3; i++) { float a = float(i) * 1.0471976; float x = dot(p, vec2(cos(a), sin(a))) * 1.1547; d = min(d, abs(fract(x) - 0.5)); } return d * 0.866; }
   if (k < 3.5) { vec2 r = vec2(p.x + p.y, p.x - p.y); vec2 q = abs(fract(r) - 0.5); return min(q.x, q.y) * 0.7071; }
+  if (k > 4.5) { vec2 e = 0.5 - abs(fract(p) - 0.5); return e.x + e.y; }
   vec2 q = fract(p) - 0.5; vec2 r = vec2(q.x + q.y, q.x - q.y) * 0.70710678; float a = 0.29, s = abs(min(box2(q, vec2(a)), box2(r, vec2(a)))); vec2 g = abs(q); float o = max(max(g.x, g.y), (g.x + g.y) * 0.70710678); float l = min(min(g.x, g.y), abs(g.x - g.y) * 0.7071); return min(s, max(l, 0.40 - o)); }
 float mapSun(vec3 N){ return 1.0; }
 `;

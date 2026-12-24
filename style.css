@@ -611,13 +611,11 @@ a.me-chip { display: inline-flex; align-items: center; text-decoration: none; }
 .cdrag small { display: block; font-size: 14px; line-height: 1.35; opacity: 0.86; }
 .cdrag.go { height: auto; min-width: 0; letter-spacing: normal; text-transform: none; transition: none; } .cdrag.cfuel { min-width: 230px; }
 /* указатель бензина */
-.fuelg { position: absolute; right: calc(max(14px, env(safe-area-inset-right)) + 65px); bottom: max(3px, calc(env(safe-area-inset-bottom) - 7px)); width: 120px; display: flex; align-items: center; gap: 7px; pointer-events: none; color: #fff; }
-.fuelg[hidden] { display: none; } .fuelg svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; filter: drop-shadow(0 1px 3px rgba(0,0,0,0.6)); }
-.fuelg span { flex: 1; height: 6px; border-radius: 3px; background: rgba(10,12,16,0.55); overflow: hidden; } .fuelg i { display: block; height: 100%; background: #fff; transform-origin: 0 50%; } .fuelg.on i { background: #7dffa0; } .fuelg.low { color: #ff7a5c; } .fuelg.low i { background: #ff7a5c; }
-@media (pointer: coarse) { .fuelg { right: calc(max(146px, env(safe-area-inset-right) + 146px) + 50px); bottom: auto; top: calc(max(4px, env(safe-area-inset-top)) + 205px); width: 110px; } }
-/* спидометр чуть выше, чтобы указатель бензина встал под полоску нитро */
-#hud:has(.fuelg:not([hidden])) .gauge { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 8px); }
-@media (pointer: coarse) { #hud:has(.fuelg:not([hidden])) .gauge { bottom: auto; } }
+.fuelg { position: absolute; inset: 0; pointer-events: none; color: #fff; }
+.fuelg[hidden] { display: none; } .fuelg svg { width: 100%; height: 100%; overflow: visible; fill: none; stroke-linecap: round; filter: drop-shadow(0 1px 3px rgba(0,0,0,0.6)); }
+.fuelg .bg { stroke: rgba(10,12,16,0.5); stroke-width: 21; } .fuelg .tr { stroke: rgba(255,255,255,0.2); stroke-width: 13; } .fuelg .lv { stroke: #fff; stroke-width: 13; stroke-linecap: butt; transition: stroke-dasharray 0.25s linear; }
+.fuelg .tk { stroke: rgba(255,255,255,0.65); stroke-width: 2.5; } .fuelg .ic { stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.fuelg.on .lv { stroke: #7dffa0; } .fuelg.low { color: #ff7a5c; } .fuelg.low .lv { stroke: #ff7a5c; }
 .cdrag.go b { color: #7dffa0; } .cdrag.bad b { color: #ff7a5c; } .cdrag.rec b { color: #ffd257; }
 .cflash { position: absolute; inset: 0; background: #fff; pointer-events: none; animation: cflash 0.4s ease-out forwards; }
 @keyframes cflash { from { opacity: 0.75; } to { opacity: 0; } }

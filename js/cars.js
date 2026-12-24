@@ -520,7 +520,12 @@ function buildGroupedCar(id, len, paintHex, mat) {
   const tailBox = boxOf(K.tails); if (K.tailTop) tailBox.max.y = Math.min(tailBox.max.y, K.tailTop); const headBox = boxOf(K.heads), v = new THREE.Vector3();
   // фары внутри общей сетки фонарей (Porsche) — берём её переднюю часть
   for (const o of K.lights) { const pa = o.geometry.attributes.position, mw = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
-    for (let i = 0; i < pa.count; i += 3) { v.fromBufferAttribute(pa, i).applyMatrix4(mw); if (v.z > size.z * 0.3) headBox.expandByPoint(v); } }
+    for (let i = 0; i < pa.count; i += 3) { v.fromBufferAttribute(pa, i).applyMatrix4(mw); if (v.z > size.z * 0.3) headBox.expandByPoint(v); }
+    // включённая фара: светятся сами линзы и диоды — светлые места картинки в передней части сетки
+    if (o.material.map && !o.material.transparent) { const m = o.material, e = mw.elements; K.lens ||= { value: 0 }; m.onBeforeCompile = sh => { fogHook(sh); sh.uniforms.uLens = K.lens; sh.uniforms.uLz = { value: new THREE.Vector4(e[2], e[6], e[10], e[14]) }; sh.uniforms.uLf = { value: size.z * 0.3 };
+      sh.vertexShader = 'uniform vec4 uLz; varying float vLz;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLz = dot(uLz.xyz, position) + uLz.w;');
+      sh.fragmentShader = 'uniform float uLens, uLf; varying float vLz;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { float l = dot(diffuseColor.rgb, vec3(0.333)); totalEmissiveRadiance += vec3(1.0, 0.96, 0.9) * uLens * smoothstep(0.1, 0.55, l) * step(uLf, vLz); }'); };
+      m.customProgramCacheKey = () => 'car-lens'; } }
   const out = []; let R = 0.34;
   for (const k of ['FL', 'FR', 'RL', 'RR']) {
     const w = sc.getObjectByName('WHEEL_' + k), cal = sc.getObjectByName('CAL_' + k); if (!w) continue;
@@ -531,7 +536,7 @@ function buildGroupedCar(id, len, paintHex, mat) {
     out.push({ m: steer, spin, front: steer.position.z > 0, side: Math.sign(steer.position.x) });
   }
   const blurMat = wheelBlur(out, R, g);
-  g.userData = { paints: [K.paint], len: size.z, wid: size.x * 0.96, wheels: out, brake: K.brake, head: K.headM, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox, headBox: headBox.isEmpty() ? null : headBox, blurMat };
+  g.userData = { paints: [K.paint], len: size.z, wid: size.x * 0.96, wheels: out, brake: K.brake, head: K.headM, lens: K.lens, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox, headBox: headBox.isEmpty() ? null : headBox, blurMat };
   return g;
 }
 
@@ -838,7 +843,7 @@ export const NPC_SPECS = {
 const NPC2 = k => /^[PC]_/.test(k);
 const npcMats = new Map();
 export const NPC_HEAD = { mat: null };
-const npcHull = new Map();
+const npcHull = new Map(), npcLamp = new Map();
 // огни всех машин потока: светящиеся точки, лучи и пятна света на асфальте — по одному вызову на всё; погашенные не рисуются
 const NL = { cap: 1100, M: new THREE.Matrix4(), N: new THREE.Matrix4(), V: new THREE.Vector3(), q: null };
 export function npcLights(scene, groups) {
@@ -846,12 +851,12 @@ export function npcLights(scene, groups) {
   if (!L.q) {
     const g = new THREE.InstancedBufferGeometry(), p = new THREE.PlaneGeometry(1, 1); for (const k of ['position', 'uv']) g.setAttribute(k, p.attributes[k]); g.setIndex(p.index); const at = n => { const a = new THREE.InstancedBufferAttribute(new Float32Array(L.cap * n), n); a.setUsage(THREE.DynamicDrawUsage); return a; };
     g.setAttribute('iP', L.p = at(3)); g.setAttribute('iS', L.s = at(2)); g.setAttribute('iC', L.c = at(4)); const m = new THREE.MeshBasicMaterial({ map: TEX.glow, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    m.onBeforeCompile = sh => { fogHook(sh); sh.vertexShader = 'attribute vec3 iP; attribute vec2 iS; attribute vec4 iC; varying vec4 vGl;\n' + sh.vertexShader.replace('#include <project_vertex>', 'vGl = iC; vec4 mvPosition = viewMatrix * vec4(iP, 1.0); mvPosition.xy += position.xy * iS; gl_Position = projectionMatrix * mvPosition;'); sh.fragmentShader = 'varying vec4 vGl;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor *= vGl;'); }; m.customProgramCacheKey = () => 'npc-glow';
+    m.onBeforeCompile = sh => { fogHook(sh); sh.vertexShader = 'attribute vec3 iP; attribute vec2 iS; attribute vec4 iC; varying vec4 vGl; varying float vBr;\n' + sh.vertexShader.replace('#include <project_vertex>', 'vGl = iC; vec4 mvPosition = viewMatrix * vec4(iP, 1.0); vBr = iS.y < 0.0 ? 1.0 : 0.0; vec2 sz = abs(iS); if (vBr > 0.5) { float fc = dot(iC.xy, normalize(cameraPosition.xz - iP.xz)); vGl = vec4(1.0, 0.965, 0.9, iC.a * smoothstep(0.12, 0.45, fc)); sz.x *= max(fc, 0.0); } mvPosition.xy += position.xy * sz; gl_Position = projectionMatrix * mvPosition;'); sh.fragmentShader = 'varying vec4 vGl; varying float vBr;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n if (vBr > 0.5) { vec2 q = abs(vMapUv - 0.5) * 2.0; diffuseColor = vec4(vec3(1.0), (1.0 - smoothstep(0.82, 1.0, q.x)) * (1.0 - smoothstep(0.45, 1.0, q.y))); } diffuseColor *= vGl;'); }; m.customProgramCacheKey = () => 'npc-glow';
     L.q = new THREE.Mesh(g, m); L.b = new THREE.InstancedMesh(H.beamGeo, H.beam, 240); L.f = new THREE.InstancedMesh(H.poolGeo, H.pool, 120); for (const o of [L.q, L.b, L.f]) { o.frustumCulled = false; o.matrixAutoUpdate = false; o.renderOrder = 2; o.userData.keep = true; } L.f.renderOrder = 1;
   }
   if (L.q.parent !== scene) scene.add(L.q, L.b, L.f); let n = 0, b = 0, f = 0; const on = H.beam.uniforms.uO.value > 1e-4, P = L.p.array, S = L.s.array, C = L.c.array;
   for (const G of groups) { if (!G?.visible) continue; for (const m of G.children) { const U = m.userData; if (!m.visible || !U.glows) continue; m.updateMatrix(); U.body.updateMatrix(); L.M.multiplyMatrices(m.matrix, U.body.matrix);
-    for (const [v, w, h, t] of U.glows) { if (t.opacity < 0.004 || n >= L.cap) continue; L.V.copy(v).applyMatrix4(L.M); const c = t.color; P[n * 3] = L.V.x; P[n * 3 + 1] = L.V.y; P[n * 3 + 2] = L.V.z; S[n * 2] = w; S[n * 2 + 1] = h; C[n * 4] = c.r; C[n * 4 + 1] = c.g; C[n * 4 + 2] = c.b; C[n * 4 + 3] = t.opacity; n++; }
+    for (const [v, w, h, t] of U.glows) { if (t.opacity < 0.004 || n >= L.cap) continue; L.V.copy(v).applyMatrix4(L.M); const c = t.color, e = L.M.elements, br = h < 0; P[n * 3] = L.V.x; P[n * 3 + 1] = L.V.y; P[n * 3 + 2] = L.V.z; S[n * 2] = w; S[n * 2 + 1] = h; C[n * 4] = br ? e[8] : c.r; C[n * 4 + 1] = br ? e[10] : c.g; C[n * 4 + 2] = c.b; C[n * 4 + 3] = t.opacity; n++; }
     if (on) { for (const v of U.beams) if (b < 240) L.b.setMatrixAt(b++, L.N.multiplyMatrices(L.M, v)); if (f < 120) L.f.setMatrixAt(f++, L.N.multiplyMatrices(m.matrix, U.fan)); } } }
   L.q.visible = n > 0; L.q.geometry.instanceCount = n; if (n) { part(L.p, n * 3); part(L.s, n * 2); part(L.c, n * 4); } for (const [o, k] of [[L.b, b], [L.f, f]]) { o.visible = k > 0; o.count = k; if (k) part(o.instanceMatrix, k * 16); }
 }
@@ -978,10 +983,9 @@ export function buildNPC(key) {
     wheels.push({ m: pivot, spin: pivot, front: false });
   }
   // фонари: ореолы стоп-сигналов и фар (текстура кузова сама не светится)
-  // фары: круглое яркое ядро + мягкий ореол (текстура glow) и слабый конус луча; без текстуры спрайт был квадратом
+  // фары: без круглых ореолов — узкая светящаяся полоска самой лампы (высота со знаком «минус» = полоска) и луч
   if (!NPC_HEAD.mat) {
-    NPC_HEAD.mat = new THREE.SpriteMaterial({ map: TEX.glow, color: 0xfff6e6, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-    NPC_HEAD.halo = new THREE.SpriteMaterial({ map: TEX.glow, color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    NPC_HEAD.mat = { bar: 1, color: new THREE.Color(0xfff6e6), opacity: 0 };
     NPC_HEAD.beam = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uO: { value: 0 } },
       vertexShader: 'varying float vT, vD; varying vec3 vN, vV; void main(){ vT = uv.y; vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0); vD = length(mv.xyz); vN = normalize(normalMatrix * (mat3(instanceMatrix) * normal)); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'uniform float uO; varying float vT, vD; varying vec3 vN, vV; void main(){ float e = pow(abs(dot(vN, vV)), 1.5); gl_FragColor = vec4(vec3(1.0, 0.93, 0.8) * uO * vT * vT * e * smoothstep(6.0, 18.0, vD), 1.0); }' });
@@ -990,10 +994,12 @@ export function buildNPC(key) {
   const brake = new THREE.SpriteMaterial({ map: TEX.glow, color: 0xff1a10, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false });
   const big = cls === 'truck' || cls === 'semi', W = size.x, ty = big ? 0.95 : cls === 'van' ? 1.0 : Math.min(1.0, Math.max(0.72, size.y * 0.55)), hy = big ? 1.0 : Math.min(0.95, Math.max(0.7, size.y * 0.54));
   // все огни потока рисует npcLights() тремя вызовами на весь поток; здесь — только места огней на кузове: [точка, ширина, высота, материал]
+  // где на самом деле поверхность фары: луч спереди в кузов, один раз на модель
+  let hd = npcLamp.get(key); if (!hd) { g.updateMatrixWorld(true); const rc = new THREE.Raycaster(); hd = [-1, 1].map(sx => { rc.set(new THREE.Vector3(sx * (W / 2 - 0.45), hy, size.z / 2 + 2), new THREE.Vector3(0, 0, -1)); const q = rc.intersectObject(body, true)[0]; return q && q.point.z > size.z / 2 - 1.2 ? q.point.z : size.z / 2 - 0.1; }); npcLamp.set(key, hd); }
   const glows = [], beams = [], spot = (x, y, z, w, h, m) => glows.push([new THREE.Vector3(x, y, z), w, h, m]);
   for (const sx of [-1, 1]) {
-    const hx = sx * (W / 2 - 0.45), hz = size.z / 2 + 0.12;   // у скруглённых углов кузова фара стоит ближе к центру
-    spot(sx * (W / 2 - 0.25), ty, -size.z / 2 - 0.05, 1, 0.7, brake); spot(hx, hy, hz, 0.38, 0.3, NPC_HEAD.mat); spot(hx, hy, hz + 0.05, 1.5, 0.75, NPC_HEAD.halo); beams.push(new THREE.Matrix4().makeRotationX(0.06).setPosition(hx, hy, hz + 0.1));
+    const hx = sx * (W / 2 - 0.45), hz = hd[sx > 0 ? 1 : 0] + 0.03;
+    spot(sx * (W / 2 - 0.25), ty, -size.z / 2 - 0.05, 1, 0.7, brake); spot(hx, hy, hz, 0.34, -0.07, NPC_HEAD.mat); beams.push(new THREE.Matrix4().makeRotationX(0.06).setPosition(hx, hy, hz));
   }
   // поворотники: оранжевые огни по углам кузова, свои материалы у каждой машины — мигают независимо
   const sig = [-1, 1].map(sx => {

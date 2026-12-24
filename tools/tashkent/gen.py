@@ -554,5 +554,9 @@ NV = 513; H = bytearray()
 for j in range(NV): H += (30).to_bytes(2, 'little', signed=True) + bytes(2 * (NV - 1))        # ровно 3 м
 d = {'v': 1, 'app': 'shashki-mania-map', 'name': 'Ташкент-Сити', 'saved': '2026-12-23T00:00:00.000Z', 'cam': [0, 0, 900, 0, 1.0, 0, .78], 'lights': 1, 'oaks': 2, 'farm': 1, 'resort': 2, 'street': 1, 'park': 1, 'signs': 3, 'gas': 2,
      'nodes': nodes, 'edges': edges, 'objs': objs, 'h': pack(bytes(H)), 'p': pack(bytes(NV * NV * 4)), 'tc': tc}
+# падел-корты у северо-западного угла молла (js/tc/padel.js): велостоянка с этого места убрана
+court = lambda x, z: any(abs((x - a) * .9964 + (z - b) * .0849) < 11.5 and abs((z - b) * .9964 - (x - a) * .0849) < 6.5 for a, b in ((306.5, -156.6), (339, -153.9)))
+d['objs'] = [o for o in d['objs'] if not court(o[2], o[3])]; tc['rack'] = [q for q in tc['rack'] if not court(q[0], q[1])]
+T = tc['trees']; tc['trees'] = [v for i in range(0, len(T), 5) if abs(T[i + 1] - 4284) > 4 or abs(T[i + 2] + 1559) > 4 for v in T[i:i + 5]]   # липа закрывала буквы SUMMIT
 s = json.dumps(d, ensure_ascii=False, separators=(',', ':')); open(OUT, 'w').write(s); print(OUT, len(s) // 1024, 'КБ, сжато', len(zlib.compress(s.encode(), 9)) // 1024, 'КБ; узлов', len(nodes), 'дорог', len(edges), 'предметов', len(objs), 'домов', len(B), len(Pt), 'вокруг', len(outer))
 for k in tc: print(' ', k, len(json.dumps(tc[k], separators=(',', ':'))) // 1024, 'КБ', end=';')

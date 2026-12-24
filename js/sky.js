@@ -23,6 +23,12 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
 #endif`;
 export function fogHook(sh) { sh.uniforms.fogSunDir = FOG.dir; sh.uniforms.fogSunColor = FOG.col; }
 THREE.Material.prototype.onBeforeCompile = fogHook;
+// ночью отражение луны (и фонаря) на лаке машины раздувалось свечением в большое белое пятно у фары — ограничиваем; дневной блик солнца не тронут
+{ const D = '#if ( NUM_RECT_AREA_LIGHTS > 0', c = THREE.ShaderChunk.lights_fragment_begin, i = c.indexOf(D);
+  if (i > 0) THREE.ShaderChunk.lights_fragment_begin = c.slice(0, i) + `#if defined( USE_CLEARCOAT ) && NUM_DIR_LIGHTS > 0
+  { float lim = 0.4 + max( 0.0, directionalLights[ 0 ].color.r - 1.3 ) * 40.0; clearcoatSpecularDirect = min( clearcoatSpecularDirect, vec3( lim ) ); reflectedLight.directSpecular = min( reflectedLight.directSpecular, vec3( lim ) ); }
+#endif
+` + c.slice(i); }
 
 // ---------- бесшовная текстура шума (R, B — fbm, G — ячеистый шум для «клубов») ----------
 function noiseTexture(N = 256) {

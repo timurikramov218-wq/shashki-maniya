@@ -136,7 +136,8 @@ function paintMat() {
     fogHook(sh); sh.uniforms.macroMap = { value: TEX.macro };
     sh.vertexShader = 'varying vec2 vWxz;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWxz = (modelMatrix * vec4(position, 1.0)).xz;');
     sh.fragmentShader = 'uniform sampler2D macroMap; varying vec2 vWxz;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        { float a = texture2D(macroMap, vWxz * 0.11).r, b = texture2D(macroMap, vWxz * 0.73 + 0.4).r, w = smoothstep(0.52, 0.86, a * 0.55 + b * 0.6); diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.86, 1.0, b), vec3(0.05, 0.052, 0.056), w * 0.42); }`);
+        { float a = texture2D(macroMap, vWxz * 0.11).r, b = texture2D(macroMap, vWxz * 0.73 + 0.4).r, w = smoothstep(0.52, 0.86, a * 0.55 + b * 0.6); diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.86, 1.0, b), vec3(0.05, 0.052, 0.056), w * 0.42); }`)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.25));');   // разметка не слепит в свете фар
   };
   m.customProgramCacheKey = () => 'med-paint'; return m;
 }

@@ -2273,25 +2273,21 @@ function lighting(dt, t) {
   if (L.key !== lastBiome && playing) { lastBiome = L.key; if (WM) banner(...(WM.title || ['Альпы · Шашкомания', 'Открытый мир · озеро, море, городок, курорт'])); else banner(BIOMES[L.key].name, 'Локация ' + (ORDER.indexOf(L.key) + 1) + ' из ' + ORDER.length); }
 }
 
-// ---------- фары игрока: прожекторы, видимые лучи в воздухе, ореолы ламп ----------
-const HL = { spots: [], beams: [], glows: [], streaks: [], fan: null, on: 0, high: 0, flash: 0 };
+// ---------- фары игрока: прожекторы, видимые лучи в воздухе ----------
+const HL = { spots: [], beams: [], fan: null, on: 0, high: 0, flash: 0 };
 const beamMat = new THREE.ShaderMaterial({
   uniforms: { uI: { value: 0 }, uCol: { value: new THREE.Color(0xfff0d8) } },
   vertexShader: 'varying float vT; varying vec3 vN, vV, vA; void main(){ vT = 1.0 - uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vA = normalize(normalMatrix * vec3(0.0, 0.0, 1.0)); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
   // яркость ~ длина пути взгляда через конус: максимум сбоку, слабее при взгляде вдоль луча; у лампы — мягкое начало
-  fragmentShader: 'uniform float uI; uniform vec3 uCol; varying float vT; varying vec3 vN, vV, vA; void main(){ vec3 v = normalize(vV); float e = pow(abs(dot(normalize(vN), v)), 2.0); float along = abs(dot(normalize(vA), v)); float a = uI * e * (1.0 - 0.85 * along * along) * pow(1.0 - vT, 2.0) * smoothstep(0.02, 0.3, vT); gl_FragColor = vec4(uCol * a, 1.0); }',
+  fragmentShader: 'uniform float uI; uniform vec3 uCol; varying float vT; varying vec3 vN, vV, vA; void main(){ vec3 v = normalize(vV); float e = pow(abs(dot(normalize(vN), v)), 2.0); float along = abs(dot(normalize(vA), v)); float a = uI * e * (1.0 - 0.93 * along * along) * pow(1.0 - vT, 1.4) / (0.35 + vT * 5.0) * smoothstep(0.0, 0.02, vT); gl_FragColor = vec4(uCol * a, 1.0); }',
   transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
 });
 function buildHeadlights() {
   const hb = car.userData.headBox, y = hb ? (hb.min.y + hb.max.y) / 2 + 0.03 : 0.65, z = hb ? hb.max.z + 0.04 : car.userData.len / 2 - 0.1, xs = hb ? hb.max.x - 0.17 : 0.62;
-  const cone = new THREE.ConeGeometry(2.6, 16, 24, 1, true).rotateX(-Math.PI / 2).translate(0, 0, 8);
+  const cone = new THREE.ConeGeometry(1.15, 18, 28, 1, true).rotateX(-Math.PI / 2).translate(0, 0, 9);
   for (const sx of [-1, 1]) {
-    const sp = new THREE.SpotLight(0xfff1dc, 0, 140, 0.5, 0.65, 1.5); sp.position.set(sx * xs, y, z); sp.target.position.set(sx * 1.2, 0, 26); car.add(sp, sp.target); HL.spots.push(sp);
+    const sp = new THREE.SpotLight(0xfff1dc, 0, 140, 0.5, 0.65, 0.9); sp.position.set(sx * xs, y, z); sp.target.position.set(sx * 1.2, 0, 26); car.add(sp, sp.target); HL.spots.push(sp);
     const bm = new THREE.Mesh(cone, beamMat); bm.position.set(sx * xs, y, z); bm.rotation.set(0.05, sx * 0.03, 0); bm.renderOrder = 3; car.add(bm); HL.beams.push(bm);
-    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: 0xfff3e0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    gl.position.set(sx * xs, y, z + 0.02); car.add(gl); HL.glows.push(gl);
-    const st = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: 0xcfe0ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    st.position.copy(gl.position); st.scale.set(4.2, 0.12, 1); car.add(st); HL.streaks.push(st);
   }
   // световой след на асфальте — веер лучей от фар (сам прожектор даёт мягкий свет без резкого круга)
   const fan = new THREE.Mesh(FAN_GEO(), new THREE.MeshBasicMaterial({ map: beamFanTex(), color: 0xfff0d8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }));
@@ -2304,16 +2300,14 @@ function updateHeadlights(dt, lit) {
   let kk = 14; if (HL.flash > 0) { HL.flash -= dt; const t = 0.75 - HL.flash, f = HL.flash > 0 && (t % 0.375) < 0.2 ? 1 : 0; if (f) { want = 1; high = 1; } else if (save.lights !== 2) high = 0; kk = 40; }
   const k = 1 - Math.exp(-dt * kk); HL.on += (want - HL.on) * k; HL.high += (high - HL.high) * k;
   const on = HL.on * (1 - 0.94 * (WM?.isCity ? WM.ed.objs.props.lots.dim : 0)), dark = Math.max(lit, 0.08);   // в гараже дома — только габариты: стена в метре от фар
-  for (const sp of HL.spots) { sp.intensity = on * (270 + HL.high * 700); sp.angle = 0.52 - HL.high * 0.1; sp.penumbra = 1; sp.distance = 190 + HL.high * 150; }
-  if (HL.fan) { HL.fan.material.opacity = on * dark * (0.7 + HL.high * 0.25); HL.fan.scale.z = FAN_L * (1 + HL.high * 0.6); }
+  for (const sp of HL.spots) { sp.intensity = on * (32 + HL.high * 51); sp.angle = 0.52 - HL.high * 0.1; sp.penumbra = 1; sp.distance = 190 + HL.high * 150; }
+  const front = THREE.MathUtils.smoothstep(car.worldToLocal(V1.copy(camera.position)).z, 1.6, 6);   // спереди световой след под углом слепил белым пятном
+  if (HL.fan) { HL.fan.material.opacity = on * dark * (0.7 + HL.high * 0.25) * (1 - 0.72 * front); HL.fan.scale.z = FAN_L * (1 + HL.high * 0.6); }
   HL.spots.forEach((sp, i) => sp.target.position.set((i ? 1 : -1) * 1.8, 0.35 + HL.high * 0.6, 34 + HL.high * 50));   // почти горизонтально: след на асфальте — вытянутый веер, а не круг
-  beamMat.uniforms.uI.value = on * dark * (0.07 + HL.high * 0.05);
+  beamMat.uniforms.uI.value = on * dark * (0.55 + HL.high * 0.25);
   for (const b of HL.beams) { b.rotation.x = 0.05 - HL.high * 0.04; b.scale.set(1 - HL.high * 0.25, 1 - HL.high * 0.25, 1 + HL.high * 0.9); }
-  // ореол и блик видны только спереди (сзади их закрывает кузов, а широкий блик торчал бы по бокам)
-  const front = THREE.MathUtils.smoothstep(car.worldToLocal(V1.copy(camera.position)).z, 1.6, 4);
-  for (const g of HL.glows) { g.material.opacity = (0.25 + on * 0.55) * (0.3 + front * 0.7); const sc = 0.3 + on * (0.3 + dark * 0.35 + HL.high * 0.2); g.scale.set(sc, sc, 1); }
-  for (const st of HL.streaks) st.material.opacity = on * dark * front * (0.3 + HL.high * 0.3);
-  if (car.userData.head) car.userData.head.emissiveIntensity = 1.2 + on * 7;
+  // круглых ореолов у ламп нет: только лучи. Сами лампы светят своей формой и не дают круга свечения
+  if (car.userData.head) car.userData.head.emissiveIntensity = 1 + on * 4; if (car.userData.lens) car.userData.lens.value = on * (0.5 + dark * 1.3);
   $('btn-lights').classList.toggle('on', want > 0);
 }
 
@@ -2495,7 +2489,7 @@ function frame() {
   curL = LAT();
   if (playing && !paused) {
     if (drag) dragStep(dt); else { if (lap?.cd > 0) raceHold(); else { physics(dt); if (lap) lapStep(dt); } if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); } if (WM) run.odo = (run.odo || 0) + P.v * dt;
-    if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
+    if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.beam.uniforms.uO.value = hn * 0.1; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
     if (WM) { P._car = car; WM.audio = audio; WM.carId = save.car; WM.paint = save.paint?.[save.car] || '#f2f2ee'; WM.update(dt, t, -P.u, P.s, P); } else road.update(P.s); updateBounce(dt); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
     // интерфейс: в DOM пишем только изменившееся (каждая запись — пересчёт стилей, на iPad это заметно)
@@ -2517,7 +2511,7 @@ function frame() {
     sky.position.copy(med.camera.position);
     const ch = skySys.update({ sun: med.sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, glow: 1, skyI: 1, night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark: 1, time: t });
     if (!envRT || t - envT > 3 || (ch && t - envT > 0.5)) { envT = t; updateEnv(L.night); }
-    med.scene.environment = envRT.texture; if (NPC_HEAD.mat) { NPC_HEAD.mat.opacity = L.night * 0.7; NPC_HEAD.halo.opacity = L.night * 0.14; NPC_HEAD.beam.uniforms.uO.value = L.night * 0.035; if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = L.night * 0.42; }
+    med.scene.environment = envRT.texture; if (NPC_HEAD.mat) { NPC_HEAD.mat.opacity = L.night * 0.7; NPC_HEAD.beam.uniforms.uO.value = L.night * 0.1; if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = L.night * 0.42; }
     const G = L.grade || GRADE.desert; u.uSat.value = G[0]; u.uCon.value = G[1]; u.uTint.value.setRGB(...G[2]); u.uVig.value = 0.3; u.uGrain.value = 0.015; u.uTime.value = t % 100;
     u.uSunI.value = 0; u.uBars.value = 0; u.uBlur.value = 0; if (u.uStreak) u.uStreak.value = 0.3 + L.night * 0.6;
   } else if (!playing && (!$('trkm').hidden || !$('tked').hidden)) {
@@ -2527,7 +2521,7 @@ function frame() {
     renderer.toneMappingExposure = 1; bloom.strength = 0.1; grade.uniforms.uSunI.value = 0; grade.uniforms.uTint.value.setRGB(1, 1, 1); grade.uniforms.uBlur.value = 0; grade.uniforms.uBars.value = 0; if (grade.uniforms.uStreak) grade.uniforms.uStreak.value = 0;
   } else if (picking) {
     pickDrive(dt); trafficStep(dt);
-    if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
+    if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.beam.uniforms.uO.value = hn * 0.1; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     road.update(P.s); updateBounce(dt); placePlayer(dt); pickCam(dt); lighting(dt, t); audio.update(null, false);
   } else if (wreck > 0 && !playing) {
     // авария: замедленная съёмка, камера медленно облетает машину
@@ -2549,9 +2543,9 @@ function frame() {
     }
     lighting(dt, t); audio.update(null, false);
     renderer.toneMappingExposure = 0.92; bloom.strength = 0.22; grade.uniforms.uSunI.value = 0; grade.uniforms.uTint.value.setRGB(1, 1, 1); grade.uniforms.uBlur.value = 0;
-    for (const o of HL.spots) o.intensity = 0; for (const o of [...HL.beams, ...HL.glows, ...HL.streaks, ...brakeGlow]) o.visible = false;
+    for (const o of HL.spots) o.intensity = 0; for (const o of [...HL.beams, ...brakeGlow]) o.visible = false;
   } else audio.update(null, false);
-  if (!inGarage && HL.beams[0] && !HL.beams[0].visible) for (const o of [...HL.beams, ...HL.glows, ...HL.streaks, ...brakeGlow]) o.visible = true;
+  if (!inGarage && HL.beams[0] && !HL.beams[0].visible) for (const o of [...HL.beams, ...brakeGlow]) o.visible = true;
   // хост: друг едет, а я в меню или на паузе — поток вокруг друга всё равно живёт
   if (!tTick && worldReady && hostMore()) traffic.update(rdt, null, BIOMES[curL.key].traffic, curL.night, hostMore());
   tTick = false; netTick(rdt); remoteUpdate(dt);
@@ -2688,8 +2682,8 @@ function prepCar(id) {
   if (!c.userData.hgt) c.userData.hgt = new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;
   c.userData.cams = carCams(c);
   addPlates(c, id);
-  const prev = car, keep = { spots: HL.spots, beams: HL.beams, glows: HL.glows, streaks: HL.streaks, bg: [...brakeGlow] }; car = c;
-  HL.spots = []; HL.beams = []; HL.glows = []; HL.streaks = []; HL.fan = null; brakeGlow.length = 0;
+  const prev = car, keep = { spots: HL.spots, beams: HL.beams, bg: [...brakeGlow] }; car = c;
+  HL.spots = []; HL.beams = []; HL.fan = null; brakeGlow.length = 0;
   // свечение стоп-сигналов (ореол вокруг фонарей)
   const tb = c.userData.tailBox;
   if (tb) for (const x of [tb.min.x + 0.16, tb.max.x - 0.16]) {
@@ -2701,8 +2695,8 @@ function prepCar(id) {
   // мягкая тень-пятно под машиной
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(c.userData.wid * 1.5, c.userData.len * 1.25).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.NormalBlending }));
   sh.material.alphaMap = TEX.glow; sh.position.y = 0.03; sh.renderOrder = 1; c.add(sh);
-  c.userData.hl = { spots: HL.spots, beams: HL.beams, glows: HL.glows, streaks: HL.streaks, bg: [...brakeGlow] };
-  car = prev; Object.assign(HL, { spots: keep.spots, beams: keep.beams, glows: keep.glows, streaks: keep.streaks }); brakeGlow.splice(0, brakeGlow.length, ...keep.bg); return c;
+  c.userData.hl = { spots: HL.spots, beams: HL.beams, bg: [...brakeGlow] };
+  car = prev; Object.assign(HL, { spots: keep.spots, beams: keep.beams }); brakeGlow.splice(0, brakeGlow.length, ...keep.bg); return c;
 }
 function selectCar(id) {
   if (!CARS[id]) id = DEF_CAR;
@@ -2711,7 +2705,7 @@ function selectCar(id) {
   const parent = car?.parent || garage.scene;
   if (car && car !== c) parent.remove(car);
   car = c; parent.add(car);
-  Object.assign(HL, { spots: c.userData.hl.spots, beams: c.userData.hl.beams, glows: c.userData.hl.glows, streaks: c.userData.hl.streaks }); brakeGlow.splice(0, brakeGlow.length, ...c.userData.hl.bg); headL = HL.spots;
+  Object.assign(HL, { spots: c.userData.hl.spots, beams: c.userData.hl.beams }); brakeGlow.splice(0, brakeGlow.length, ...c.userData.hl.bg); headL = HL.spots;
   save.car = id; persist();
   $('car-name').textContent = CARS[id].name; { const C = CAR_SPECS[id]; $('car-sub').textContent = CARS[id].sub.replace(/ · 0–100 за [\d,]+ с/, '') + (C ? ` · макс. ${C.vmax} км/ч · 0–100 за ${String(C.t100).replace('.', ',')} с` : ''); tuneTag(); }
   if (bounce.on) toggleBounce(); bounce.amp = 0; for (const b of ['btn-bounce', 'btn-bounce2']) $(b).hidden = !CARS[id].bounce;
