@@ -1071,7 +1071,7 @@ export class Road {
       R[node.name] = { parts: list, box };
     }
     // стекло плафонов фонаря: светится ночью (M.lampOn)
-    if (R.lamp) { const b = R.lamp.box, gl = []; for (const zz of [-1, 1]) gl.push(new THREE.BoxGeometry(0.34, 0.07, 0.9).translate(0, b.max.y - 0.32, zz * (b.max.z - 0.55)));
+    if (R.lamp) { const b = R.lamp.box, gl = []; for (const zz of [-1, 1]) gl.push(new THREE.SphereGeometry(1, 14, 8).scale(0.15, 0.06, 0.36).translate(0, b.max.y - 0.3, zz * (b.max.z - 0.55)));
       const g = mergeGeometries(gl); this.shared.add(g); R.lamp.parts.push([g, this.M.lampOn]); }
     if (!this.M.zebra) {
       const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d'); x.clearRect(0, 0, 256, 64);

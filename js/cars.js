@@ -824,6 +824,24 @@ function buildRR(id, len, hex, C) {
     if (c) { m.color.setHex(c); m.metalness = 0; m.roughness = n === 'wood' ? 0.16 : n === 'carpet' ? 0.95 : 0.55; m.envMapIntensity = 0.9; }
   });
 }
+// Cadillac Escalade (2021, Ddiaz Design): детали разложены по смыслу в tools/prep_cfg/esc_mat.py; экраны и приборы — из самой модели
+export function buildEscalade(id = 'escalade', len = 5.382) {
+  const P = { gblack: [0.012, 0.3, 0.1, 1.4], gblack_i: [0.014, 0.2, 0.18, 0.9], rim: [0.62, 1, 0.16, 1.4], rimb: [0.015, 0.4, 0.3, 1.2], tyre: [0.02, 0, 0.9, 0.5], plast: [0.018, 0, 0.55, 0.8], under: [0.012, 0, 0.9, 0.4], chrome: [0.72, 1, 0.12, 1.5], chrome_i: [0.42, 0.95, 0.32, 0.9], rubber: [0.016, 0, 0.85, 0.5],
+    lampin: [0.4, 0.9, 0.25, 1.2], disc: [0.3, 1, 0.35, 1], caliper: [0.05, 0.5, 0.4, 1], mirror: [0.7, 1, 0.04, 1.5], speaker: [0.4, 0.95, 0.4, 0.9], g_grey: [0.5, 1, 0.25, 1.2], int: [0.02, 0, 0.62, 0.8], int_floor: [0.02, 0, 0.95, 0.4] }, CI = { int_seat: 0xb9a78c, int_door: 0xb9a78c, int_roof: 0x35312d };
+  return buildGroupedCar(id, len, 0x0b0c0e, (o, n, K) => {
+    if (n === 'paint') { o.material = K.paint; return; }
+    if (n === 'red') { o.material = K.brake; K.tails.push(o); return; }
+    const m = o.material = o.material.clone(), p = P[n];
+    if (n === 'tail') { K.tails.push(o); m.emissive.setRGB(1, 0.05, 0.03); m.emissiveMap = m.map; m.emissiveIntensity = 1.2; }
+    if (n === 'drl') { K.heads.push(o); m.emissive.setRGB(0.95, 0.97, 1); m.emissiveIntensity = 0.6; }
+    if (CI[n]) { m.color.setHex(CI[n]); m.roughness = n === 'int_roof' ? 0.95 : 0.55; m.envMapIntensity = 0.8; }
+    else if (p) { m.color.setScalar(p[0]); m.metalness = p[1]; m.roughness = p[2]; m.envMapIntensity = p[3]; }
+    else if (n === 'badge') { m.color.setScalar(0.3); m.metalness = 0.9; m.roughness = 0.25; }
+    else if (n === 'window') tint(m);
+    else if (n === 'lens') { m.color.setRGB(0.05, 0.05, 0.055); m.metalness = 0; m.roughness = 0.03; m.opacity = 0.16; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (/^scr_/.test(n)) { m.color.setScalar(0.02); m.emissive.setScalar(0.95); m.emissiveMap = m.map; m.map = null; m.roughness = 0.12; m.envMapIntensity = 0.7; }
+  });
+}
 // эмблема на решётке и багажнике Ghost: в модели таблички пустые — закрашиваем буквами RR
 function rrPlates(g) {
   if (!g) return g; if (!rrPlates.t) { const W = 190, H = 300, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), b = x.createLinearGradient(0, 0, W, H); b.addColorStop(0, '#eef0f1'); b.addColorStop(0.5, '#b9bec2'); b.addColorStop(1, '#e4e6e8'); x.fillStyle = b; x.fillRect(0, 0, W, H); x.strokeStyle = '#1a1c1f'; x.lineWidth = 6; x.strokeRect(9, 9, W - 18, H - 18);

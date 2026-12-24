@@ -3,7 +3,7 @@
 // вода на высоте 0: цвет и прозрачность по глубине, пена у берега, рябь.
 import * as THREE from 'three';
 import { fogHook } from '../sky.js';
-import { TEX, PHOTO, normalFrom } from '../textures.js';
+import { TEX, PHOTO } from '../textures.js';
 import { BIOMES } from '../biomes.js';
 import { MEADOW, DRY, meadowUni } from '../grass.js';
 import { fbm, ridged } from '../w/map.js';
@@ -13,6 +13,16 @@ const DK = 14;   // глубина воды в текстуре: 0…14 м
 export const TEMPLATES = { plain: 'Равнина', island: 'Остров', coast: 'Побережье', valley: 'Долина в горах' };
 
 const VT = new THREE.Vector3(), TC = 18, tEdge = a => Math.round(a * (NV - 1) / TC), tOf = i => { let a = Math.min(TC - 1, Math.floor(i * TC / (NV - 1))); while (tEdge(a) > i) a--; while (tEdge(a + 1) <= i) a++; return a; };
+// карта волн: сумма синусов случайных направлений, чем короче волна, тем она ниже, — рисунок без видимого повтора и прямых полос
+function waveMap() {
+  const N = 256, H = new Float32Array(N * N), sx = new Float32Array(N), cx = new Float32Array(N), sy = new Float32Array(N), cy = new Float32Array(N); let r = 7; const R = () => (r = (r * 16807) % 2147483647) / 2147483647, X = new Float32Array(N * N), Y = new Float32Array(N * N);
+  for (let w = 0; w < 110; w++) { const f = 2 + 34 * R() ** 1.7, a = (R() - 0.5) * 2.7, u = Math.round(Math.cos(a) * f), v = Math.round(Math.sin(a) * f), k = Math.hypot(u, v); if (!k) continue; const A = 1 / k ** 1.45, p = R() * 6.283, T = 6.28319 / N;
+    for (let i = 0; i < N; i++) { sx[i] = Math.sin(u * i * T + p); cx[i] = Math.cos(u * i * T + p); sy[i] = Math.sin(v * i * T); cy[i] = Math.cos(v * i * T); }
+    for (let y = 0, q = 0; y < N; y++) for (let x = 0; x < N; x++, q++) { const s = sx[x] * cy[y] + cx[x] * sy[y], c = cx[x] * cy[y] - sx[x] * sy[y]; H[q] += A * s; X[q] += A * u * c; Y[q] += A * v * c; } }
+  let h2 = 0, g2 = 0; for (let q = 0; q < N * N; q++) { h2 += H[q] * H[q]; g2 += X[q] * X[q] + Y[q] * Y[q]; } const kh = 0.2 / Math.sqrt(h2 / N / N), kg = 0.34 / Math.sqrt(g2 / N / N / 2), D = new Uint8Array(N * N * 4), b = v => Math.max(0, Math.min(255, Math.round(v * 255)));
+  for (let q = 0; q < N * N; q++) { const h = H[q] * kh, sh = 1 + h * 0.9; D[q * 4] = b(0.5 + X[q] * kg * sh * 0.5); D[q * 4 + 1] = b(0.5 + Y[q] * kg * sh * 0.5); D[q * 4 + 2] = 255; D[q * 4 + 3] = b(0.5 + h); }
+  const t = new THREE.DataTexture(D, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+}
 export class EdTerrain {
   constructor(road) {
     this.H = new Float32Array(N2); this.D = new Float32Array(N2); this.P = new Uint8Array(N2 * 4);   // P: камень, горная трава, сухая земля, песок
@@ -56,6 +66,14 @@ export class EdTerrain {
       rep('if (wB > 0.004) mapN = mix(mapN, tx(nB, uS.y), wB);', ''); rep('float eR = 1.0 - wR', `if (wB > 0.004) wB = smoothstep(0.12, 0.82, wB + (texture2D(macro, vWP.xz * 0.043 + 0.7).r - 0.5) * 0.9 * (1.0 - abs(wB * 2.0 - 1.0)));\n          float eR = 1.0 - wR`);
       rep('if (wB > 0.004) gc = mix(gc, anti(tB, uS.y), wB);', `if (wB > 0.004) { vec3 dm = gMead(vWP.xz * 1.07 + 3.7, pX.xz, pY.xz), ds = gDry(dm, vWP.xz); float dp = smoothstep(0.56, 0.74, textureLod(macro, vWP.xz * 0.061 + 0.13, 0.0).r); if (dp > 0.01) ds = mix(ds, vec3(dot(anti(tB, uS.y), vec3(0.4, 0.45, 0.15))) * vec3(1.02, 0.8, 0.55), dp * 0.5); gc = mix(gc, ds * vec3(${TT}), wB); }`);
       rep('if (wB > 0.004) av = mix(av, textureLod(tB, G * uS.y, 9.0).rgb, wB);', `if (wB > 0.004) av = mix(av, gDry(vec3(0.076, 0.108, 0.023) * gTone(vWP.xz), vWP.xz) * vec3(${TT}), wB);`);
+      // песок: вблизи видны зерно, рябь и ракушки, у воды он тёмный и мокрый, на линии прибоя — полоска водорослей
+      rep('if (wS > 0.004) gc = mix(gc, anti(tS, 0.038), wS);', `if (wS > 0.004) { vec2 sp = vWP.xz; float sd = length(vWP - cameraPosition), nr = 1.0 - smoothstep(18.0, 70.0, sd), s1 = textureLod(macro, sp * 0.013 + 0.31, 0.0).r, s2 = textureLod(macro, sp * 0.071 + 0.7, 0.0).r;
+            vec3 sc = anti(tS, 0.038); float gr = 0.5, pb = 0.5; if (nr > 0.01) { sc *= mix(1.0, dot(tx(tS, 0.31), vec3(0.33)) / 0.42, 0.55 * nr); gr = textureGrad(macro, sp * 1.9, pX.xz * 1.9, pY.xz * 1.9).r; pb = textureGrad(macro, sp * 0.83 + 0.4, pX.xz * 0.83, pY.xz * 0.83).r; } wNr = nr; sc *= vec3(1.05, 0.985, 0.87) * mix(0.8, 1.14, s1) * mix(0.9, 1.08, s2);
+            sc *= 1.0 + (gr - 0.5) * 0.5 * nr; sc = mix(sc, sc * vec3(0.5, 0.47, 0.43), smoothstep(0.7, 0.8, pb) * 0.7 * nr);
+            float hy = vWP.y + (s2 - 0.5) * 0.35 + (s1 - 0.5) * 0.3; wWet = (1.0 - smoothstep(0.22, 0.6, hy)) * wS; float wr = exp(-pow((hy - 0.62) * 13.0, 2.0)) * smoothstep(0.45, 0.62, pb * 0.5 + gr * 0.5); sc = mix(sc, vec3(0.055, 0.045, 0.028), wr * 0.6); sc *= mix(vec3(1.0), vec3(0.44, 0.4, 0.37), wWet); gc = mix(gc, sc, wS); }`);
+      rep('if (wS > 0.004) mapN = mix(mapN, tx(nS, 0.038) * 2.0 - 1.0, wS);', 'if (wS > 0.004) { vec3 sn = tx(nS, 0.038) * 2.0 - 1.0; sn.xy *= 1.25; if (wNr > 0.01) sn.xy += (tx(nS, 0.23).xy * 2.0 - 1.0) * 0.7 * wNr; sn.xy *= 1.0 - 0.75 * wWet; mapN = mix(mapN, sn, wS); }');
+      rep('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.3, wWet);');
+      sh.fragmentShader = 'float wWet = 0.0, wNr = 0.0;\n' + sh.fragmentShader;
       sh.fragmentShader = 'uniform float uGrid; uniform vec3 uGridC; uniform vec4 uBrush; uniform vec3 uBrushC;\n' + sh.fragmentShader.replace('#include <fog_fragment>', `{
         vec2 q = vWP.xz / 8.0, fq = max(fwidth(q), vec2(1e-4)), a = abs(fract(q - 0.5) - 0.5) / fq; float l1 = 1.0 - min(min(a.x, a.y), 1.0);
         vec2 q2 = vWP.xz / 64.0, f2 = max(fwidth(q2), vec2(1e-5)), b = abs(fract(q2 - 0.5) - 0.5) / (f2 * 1.6); float l2 = 1.0 - min(min(b.x, b.y), 1.0);
@@ -72,28 +90,30 @@ export class EdTerrain {
   }
   // вода: мелко — бирюзовая и прозрачная, глубже — синяя; пена у берега, рябь двумя слоями
   makeWater() {
-    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), img = g.createImageData(256, 256);
-    const W = [[3, 1, 0.5, 0.1], [1, 4, 0.35, 1.3], [5, -2, 0.25, 2.1], [-2, 7, 0.18, 0.7], [9, 3, 0.12, 3.3], [-6, 11, 0.08, 4.1]];
-    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { let h = 0; for (const [a, b, amp, ph] of W) h += amp * Math.sin((a * x + b * y) / 256 * Math.PI * 2 + ph); const v = 128 + h * 120, i = (y * 256 + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
-    g.putImageData(img, 0, 0);
-    const nrm = normalFrom(c, 3.2);
-    const m = new THREE.MeshStandardMaterial({ color: 0x0e4b63, roughness: 0.06, metalness: 0, transparent: true, normalMap: nrm, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.1, depthWrite: false });
-    const U = this.WU = { uDep: { value: this.depT }, uT: { value: 0 }, uShal: { value: new THREE.Color(0x2fa8a4) }, uDeep: { value: new THREE.Color(0x0b3d58) } };
+    const nrm = waveMap();
+    const m = new THREE.MeshStandardMaterial({ color: 0x0e4b63, roughness: 0.07, metalness: 0, transparent: true, normalMap: nrm, envMapIntensity: 1.1, depthWrite: false });
+    const U = this.WU = { uDep: { value: this.depT }, uT: { value: 0 }, uShal: { value: new THREE.Color(0x3c8580) }, uDeep: { value: new THREE.Color(0x0a2c3d) } };
     m.onBeforeCompile = sh => {
       fogHook(sh); Object.assign(sh.uniforms, U);
       sh.vertexShader = 'varying vec3 vW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = `uniform sampler2D uDep; uniform float uT; uniform vec3 uShal, uDeep; varying vec3 vW; float wDepth, wFoam;\n` + sh.fragmentShader
+      // волны четырёх размеров бегут в разные стороны; xy — наклон, a — высота
+      sh.fragmentShader = `uniform sampler2D uDep; uniform float uT; uniform vec3 uShal, uDeep; varying vec3 vW; float wDepth, wFoam, wDist; vec4 wA, wB, wC2, wD;\n` + sh.fragmentShader
         .replace('#include <color_fragment>', `vec2 duv = (vW.xz - vec2(${GX.toFixed(1)}, ${GZ.toFixed(1)})) / ${RES.toFixed(1)}; const float dN = ${(NV - 1).toFixed(1)};
           wDepth = (duv.x < 0.0 || duv.y < 0.0 || duv.x > dN || duv.y > dN) ? ${(DK * 2).toFixed(1)} : texture2D(uDep, (duv + 0.5) / (dN + 1.0)).r * ${DK.toFixed(1)};
           if (wDepth < 0.003) discard;   // под сушей воды нет (видно в выемках туннелей)
-          float nz = texture2D(normalMap, vW.xz * 0.05 + uT * vec2(0.013, 0.009)).r;
-          wFoam = (1.0 - smoothstep(0.0, 0.55, wDepth + (nz - 0.5) * 0.5)) * step(0.004, wDepth);
-          diffuseColor.rgb = mix(uShal, uDeep, smoothstep(0.0, 9.0, wDepth));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.96), wFoam * 0.75);
-          diffuseColor.a = mix(0.3, 0.93, smoothstep(0.0, 4.0, wDepth)) + wFoam * 0.5;`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.7, wFoam);')
-        .replace('#include <normal_fragment_maps>', `vec3 mapN = (texture2D(normalMap, vW.xz * 0.045 + uT * vec2(0.021, 0.012)).xyz * 2.0 - 1.0) + (texture2D(normalMap, vW.xz * 0.017 - uT * vec2(0.011, 0.016)).xyz * 2.0 - 1.0);
-          mapN.xy *= normalScale; normal = normalize(tbn * normalize(mapN));`);
+          wDist = length(vW - cameraPosition); vec2 p = vW.xz; mat2 r1 = mat2(0.86, 0.51, -0.51, 0.86), r2 = mat2(0.62, -0.785, 0.785, 0.62);
+          vec2 gx = dFdx(p), gy = dFdy(p); wA = wB = vec4(0.5, 0.5, 1.0, 0.5); if (wDist < 140.0) wA = textureGrad(normalMap, p / 5.3 + uT * vec2(0.05, 0.031), gx / 5.3, gy / 5.3); if (wDist < 900.0) wB = textureGrad(normalMap, r1 * p / 14.7 + uT * vec2(0.033, 0.012), r1 * gx / 14.7, r1 * gy / 14.7); wC2 = texture2D(normalMap, r2 * p / 47.0 + uT * vec2(0.012, 0.019)); wD = texture2D(normalMap, r1 * p / 171.0 - uT * vec2(0.006, 0.004));
+          float hh = wA.a * 0.25 + wB.a * 0.4 + wC2.a * 0.35;
+          // прибой: гребни идут к берегу, у кромки рассыпаются пеной
+          float wob = (wC2.a - 0.5) * 2.4 + (wD.a - 0.5) * 3.0, ph = wDepth * 1.15 + uT * 0.085 + wob * 0.4, cr = fract(ph), near = 1.0 - smoothstep(0.7, 2.6, wDepth), br = wA.a * 0.55 + wB.a * 0.45;
+          float line = smoothstep(0.55, 0.97, cr) * (1.0 - smoothstep(0.97, 1.0, cr)); wFoam = line * near * smoothstep(0.42, 0.66, br + 0.22 * line);
+          float edge = 0.16 + 0.1 * sin(uT * 0.55 + wob * 3.0); wFoam = max(wFoam, (1.0 - smoothstep(edge * 0.4, edge * 1.9, wDepth + (br - 0.5) * 0.4)) * smoothstep(0.3, 0.6, br + 0.12)); wFoam = max(wFoam, smoothstep(0.78, 0.92, hh) * 0.35 * (1.0 - smoothstep(60.0, 260.0, wDist)) * smoothstep(2.0, 6.0, wDepth));
+          float ab = 1.0 - exp(-wDepth * 0.34); diffuseColor.rgb = mix(uShal, uDeep, ab) * mix(0.82, 1.2, wD.a) * mix(0.9, 1.12, hh);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.85), wFoam * 0.85);
+          diffuseColor.a = min(1.0, mix(0.22, 0.97, 1.0 - exp(-wDepth * 0.62)) + wFoam * 0.7);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(roughnessFactor, 0.24, smoothstep(40.0, 900.0, wDist)), 0.8, wFoam);')
+        .replace('#include <normal_fragment_maps>', `vec2 sl = (wA.xy * 2.0 - 1.0) * 0.42 * (1.0 - smoothstep(25.0, 140.0, wDist)) + (wB.xy * 2.0 - 1.0) * r1 * 0.6 * (1.0 - smoothstep(90.0, 850.0, wDist)) + (wC2.xy * 2.0 - 1.0) * r2 * 0.42 + (wD.xy * 2.0 - 1.0) * r1 * 0.2;
+          sl *= mix(0.45, 1.0, smoothstep(0.0, 3.0, wDepth)) * 0.62; normal = normalize((viewMatrix * vec4(normalize(vec3(-sl.x, 1.0, -sl.y)), 0.0)).xyz);`);
     };
     m.customProgramCacheKey = () => 'med-water';
     const w = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000, 1, 1).rotateX(-Math.PI / 2), m);

@@ -10,7 +10,8 @@ import { Signals } from './signals.js';
 import { tiles } from './lod.js';
 import { TEX, PHOTO, normalFrom } from '../textures.js';
 import { fogHook } from '../sky.js';
-import { LAMP } from '../road.js';
+import { LAMP, NIGHT } from '../road.js';
+import { CityLight } from './citylight.js';
 import { bufGeo } from './models.js';
 import { TUN, Tunnels, dive, classify } from './tunnel.js';
 import { buildBridge, rise, BGAP } from './bridge.js';
@@ -155,7 +156,8 @@ function roadMat(map, key) {
   m.onBeforeCompile = sh => {
     fogHook(sh); sh.uniforms.uLamp = LAMP; sh.uniforms.macroMap = { value: TEX.macro };
     sh.vertexShader = 'attribute vec4 aLamp; varying vec4 vLamp; varying vec2 vWxz;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLamp = aLamp; vWxz = (modelMatrix * vec4(position, 1.0)).xz;');
-    sh.fragmentShader = `uniform float uLamp; uniform sampler2D macroMap; varying vec4 vLamp; varying vec2 vWxz;
+    sh.fragmentShader = `#define NO_CLM
+ uniform float uLamp; uniform sampler2D macroMap; varying vec4 vLamp; varying vec2 vWxz;
       float lampE(float s, float u, float sp, float lo) {
         if (sp < 1.0 || uLamp < 0.001) return 0.0;
         float k0 = floor(s / sp + 0.5), E = 0.0;
@@ -168,8 +170,8 @@ function roadMat(map, key) {
         diffuseColor.rgb *= mix(0.84, 1.12, mac * 0.5 + mac2 * 0.5);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.3));
-        { float E = lampE(vLamp.x, vLamp.y, vLamp.z, vLamp.w); vec3 lc = vec3(1.0, 0.8, 0.55) * E;
-          reflectedLight.directDiffuse += diffuseColor.rgb * lc * 1.5; reflectedLight.directSpecular += lc * pow(1.0 - roughnessFactor, 2.0) * 0.8; }`);
+        { float E = uCLr.w > 0.001 ? cityE(cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz, 1.0) : lampE(vLamp.x, vLamp.y, vLamp.z, vLamp.w); vec3 lc = vec3(1.0, 0.8, 0.55) * E;
+          reflectedLight.directDiffuse += diffuseColor.rgb * lc * (uCLr.w > 0.001 ? 1.05 : 1.5); reflectedLight.directSpecular += lc * pow(1.0 - roughnessFactor, 2.0) * 0.8; }`);
   };
   m.customProgramCacheKey = () => 'med-road-' + key;
   return m;
@@ -196,7 +198,7 @@ export class EdRoads {
       stone: new THREE.MeshStandardMaterial({ map: stoneTex(an), normalMap: pn('concrete'), color: 0xffffff, roughness: 0.94 }),
     };
     for (const m of [this.M.grass, this.M.gravel, this.M.conc, this.M.dirt, this.M.stone]) for (const t of [m.map, m.normalMap]) if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
-    this.bm = ed.objs.M; this.W = ed.objs.W; this.CH = []; this.tun = new Tunnels(ed, this.M.conc); this.lampL = new PropLayer(ed); this.group.add(this.lampL.group); this.sig = new Signals(ed, this.SIGT); this.group.add(this.sig.group); this.group.add(this.tun.group);
+    this.bm = ed.objs.M; this.W = ed.objs.W; this.CH = []; this.tun = new Tunnels(ed, this.M.conc); this.lampL = new PropLayer(ed); this.group.add(this.lampL.group); this.sig = new Signals(ed, this.SIGT); this.group.add(this.sig.group); this.group.add(this.tun.group); this.light = new CityLight(); this.group.add(this.light.pts);
   }
   // два светофора с короткой улицей между ними переключаются вместе — иначе перемычка запирается
   twins() { if (!this.ed.tc) return; for (const n of this.nodes.values()) n.sid = n.id; for (const c of this.CH) { if (!c.z) continue; const a = this.nodes.get(c.na), b = this.nodes.get(c.nb); if (!a?.tl || !b?.tl || a === b || Math.hypot(a.x - b.x, a.z - b.z) > 110) continue; a.sid = b.sid = Math.min(a.sid, b.sid); } }
@@ -206,9 +208,16 @@ export class EdRoads {
       for (const o of this.ed.objs.list.values()) { if (o.k !== 'd_tlight') continue; let b = null, bd = 45; for (const n of this.nodes.values()) if (n.tl && n.L?.length >= 3) { const d = Math.hypot(n.x - o.x, n.z - o.z); if (d < bd) { bd = d; b = n; } }
         let so = id(o) * 0.37 % 2; if (b) { let g = 0, m = -1; for (const l of b.L) { const q = Math.abs(l.dx * Math.sin(o.r) + l.dz * Math.cos(o.r)); if (q > m) { m = q; g = l.grp || 0; } } so = sigOff(g, b.id); } L.push({ x: o.x, y: o.y, z: o.z, r: o.r, so }); }
       this.sig.set(L); }
-    if (this.lampDirty && this.ed.road.propKit()) { this.lampDirty = false; this.lampL.set((this.lampPts || []).map(([x, z, y, fx, fz]) => ({ k: 'd_lamp', x, y, z, r: Math.atan2(fx, fz) }))); }
+    if (this.lampDirty && this.ed.road.propKit()) { this.lampDirty = false; this.lampL.set((this.lampPts || []).map(([x, z, y, fx, fz]) => ({ k: 'd_lamp', x, y, z, r: Math.atan2(fx, fz) }))); this.lightDirty = true; }
+    this.glow(); this.light.tick(NIGHT.value, this.ed.renderer.domElement.height, this.ed.scene.fog?.far || 3000);
     if (this.markDirty) { this.markDirty = false; this.signPaint(); }
     this.lampL.refresh(e.x, e.y, e.z, w); this.sig.refresh(e, w);
+  }
+  // лампы города: фонари улиц и поставленные предметом (двойной и старинный). Карта света пересчитывается, только если что-то поменялось
+  glow() {
+    const O = []; for (const o of this.ed.objs.list.values()) if (o.k === 'd_lamp' || o.k === 'c_lamp') O.push(o); if (!this.lightDirty && O.length === this.lightN) return; this.lightDirty = false; this.lightN = O.length;
+    const L = [], two = (x, y, z, dx, dz) => { for (const s of [-2.9, 2.9]) L.push([x + dx * s, y, z + dz * s, 10.7, 1.35, 34, 1.5]); };
+    for (const [x, z, y, dx, dz] of this.lampPts || []) two(x, y, z, dx, dz); for (const o of O) if (o.k === 'd_lamp') two(o.x, o.y, o.z, Math.sin(o.r), Math.cos(o.r)); else L.push([o.x, o.y, o.z, 3.9, 0.9, 15, 0.9]); this.light.set(L);
   }
   // разметка, которая зависит от знаков и предметов: цифры скорости, «СТОП», остановки, зебры, места стоянки. Меняется вместе с ними
   signPaint() {

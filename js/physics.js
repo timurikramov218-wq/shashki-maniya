@@ -26,6 +26,7 @@ export const CAR_SPECS = {
   b850: { m: 2350, hp: 850, nm: 1100, vmax: 250, t100: 4.1, awd: 1, tg: 0.758 },   // brabus.com: 850 л.с., момент ограничен до 1100 Н·м
   ghost:    { m: 2450, hp: 570, nm: 780,  vmax: 250, t100: 4.9, awd: 0, tg: 1.151 },   // topgear.com: 563 bhp, 780 Н·м, 2450 кг
   wraith:   { m: 2360, hp: 632, nm: 800,  vmax: 250, t100: 4.6, awd: 0, tg: 1.21 },   // carexpert.com.au: 632 л.с., 800 Н·м, 4,6 с
+  escalade: { m: 2640, hp: 426, nm: 623,  vmax: 200, t100: 6.1, awd: 1, tg: 0.6 },   // 6.2 V8: 426 л.с., 623 Н·м (460 lb-ft), полный привод; скорость ограничена
   e63:      { m: 2000, hp: 800, nm: 1000, vmax: 300, t100: 3.0, awd: 1, tg: 1.181 },
   brabus:   { m: 2075, hp: 612, nm: 900, vmax: 300, t100: 3.5, awd: 1, tg: 1.095 },
   bentayga: { m: 2416, hp: 550, nm: 770,  vmax: 290, t100: 4.5, awd: 1, tg: 0.746 },

@@ -45,7 +45,7 @@ def('glow', 'led', { md: 0, e: 2.2, dy: 0.1, da: 0xdadcd8 }); def('glowS', 'led'
 export { def };
 
 const HEAD = /* glsl */`
-uniform highp sampler2D uSty; uniform sampler2D uLM, uDt, uDn; uniform vec4 uLMr; uniform float uNt, uTm;
+uniform highp sampler2D uSty; \n#define NO_CLM\nuniform sampler2D uLM, uDt, uDn; uniform vec4 uLMr; uniform float uNt, uTm;
 flat varying vec4 vK; varying vec2 vU; varying vec4 vC; varying vec3 vWp; varying vec3 vWn;
 vec4 st(int i){ return texelFetch(uSty, ivec2(i, int(vK.x + 0.5)), 0); }
 float h1(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031 + vK.w * 0.0137); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -225,7 +225,7 @@ export function gndMat() {
     fogHook(sh); Object.assign(sh.uniforms, U);
     sh.vertexShader = 'attribute vec4 aK; flat varying vec4 vK; varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vK = aK; vWp = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D gd, gn, cd, cn, mac, uLM; uniform highp sampler2DArray bC, bN; uniform vec4 uLMr; uniform float uNt, uTm; flat varying vec4 vK; varying vec3 vWp;
+      \n#define NO_CLM\nuniform sampler2D gd, gn, cd, cn, mac, uLM; uniform highp sampler2DArray bC, bN; uniform vec4 uLMr; uniform float uNt, uTm; flat varying vec4 vK; varying vec3 vWp;
       float h1(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float n1(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
       float gl(float x, float w, float f){ f = max(f, 1e-5); float a = x + 0.5 * (w + f), b = x + 0.5 * (w - f); return clamp((floor(a) * w + min(fract(a), w) - floor(b) * w - min(fract(b), w)) / f, 0.0, 1.0); }
@@ -265,7 +265,7 @@ export function watMat(nrm) {
   m.onBeforeCompile = sh => {
     fogHook(sh); Object.assign(sh.uniforms, { uTm: TM, uNt: NT, ...LM });
     sh.vertexShader = 'attribute vec2 aW; varying vec2 vW2; varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW2 = aW; vWp = (modelMatrix * vec4(position, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n uniform float uTm, uNt; uniform sampler2D uLM; uniform vec4 uLMr; varying vec2 vW2; varying vec3 vWp;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n uniform float uTm, uNt; \n#define NO_CLM\nuniform sampler2D uLM; uniform vec4 uLMr; varying vec2 vW2; varying vec3 vWp;')
       .replace('#include <map_fragment>', `float e = smoothstep(0.0, 6.0, vW2.x); vec3 dp = mix(vec3(0.045, 0.13, 0.125), vec3(0.007, 0.038, 0.046), e); float g = max(gl2(vWp.x), gl2(vWp.z)) * (1.0 - e); diffuseColor.rgb = dp * (1.0 - g * 0.25);`)
       .replace('#include <common>', '#include <common>\n float gl2(float x){ float q = abs(fract(x) - 0.5); return smoothstep(0.46, 0.5, q); }')
       .replace('#include <normal_fragment_maps>', `vec3 mn = (texture2D(normalMap, vWp.xz * 0.11 + uTm * vec2(0.02, 0.013)).xyz * 2.0 - 1.0) + (texture2D(normalMap, vWp.xz * 0.037 - uTm * vec2(0.012, 0.017)).xyz * 2.0 - 1.0); normal = normalize((viewMatrix * vec4(normalize(vec3(mn.x * 0.11, 1.0, mn.y * 0.11)), 0.0)).xyz);`)

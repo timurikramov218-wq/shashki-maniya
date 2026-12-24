@@ -14,7 +14,8 @@ const KEYS = [
   { e: 20, sun: 0xffe0b4, sI: 3.2, sky: 0xd6e5f8, gnd: 0x56603e, hI: 0.82, fog: 0xd3dbe4, fN: 650, fF: 6000, ex: 0.82, bl: 0.22, night: 0, tu: 2.6, ra: 1.4 },
   { e: 45, sun: 0xfff3e0, sI: 3.4, sky: 0xcfe3ff, gnd: 0x5a6440, hI: 0.85, fog: 0xc4d8ea, fN: 800, fF: 6600, ex: 0.84, bl: 0.2, night: 0, tu: 2.2, ra: 1.2 },
 ];
-const GR = { day: [1.12, 1.07, [1.03, 1.01, 0.96]], gold: [1.14, 1.06, [1.07, 1.0, 0.94]], night: [1.12, 1.03, [0.96, 0.99, 1.06]], rain: [0.84, 1.04, [0.95, 1.0, 1.05]], fog: [0.9, 1.02, [1.0, 1.0, 1.02]] };
+// [насыщенность, контраст, оттенок]: цвета как у камеры, без «открыточной» яркости
+const GR = { day: [0.9, 1.05, [1.01, 1.0, 0.985]], gold: [0.98, 1.05, [1.04, 1.0, 0.96]], night: [0.94, 1.03, [0.985, 0.995, 1.03]], rain: [0.84, 1.04, [0.95, 1.0, 1.05]], fog: [0.9, 1.02, [1.0, 1.0, 1.02]] };
 export const WEATHER = { clear: 'Ясно', clouds: 'Облачно', rain: 'Дождь', fog: 'Туман' };
 const cA = new THREE.Color(), cB = new THREE.Color(), cC = new THREE.Color();
 const mixHex = (a, b, t) => cA.setHex(a).lerp(cB.setHex(b), t).getHex();

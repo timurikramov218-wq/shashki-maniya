@@ -27,7 +27,7 @@ void person() {
   b0 = b1 = b2 = vec4(0.0); float m = iB.z; if (iB.y < -0.5) { float w0 = float(d.y & 255u), w1 = float((d.y >> 8u) & 255u), k = 1.0 / max(w0 + w1, 1.0); int f = int(iB.x + 0.5); bf(f, int(d.x & 255u), w0 * k); if (w1 > 2.0) bf(f, int((d.x >> 8u) & 255u), w1 * k); } else for (int i = 0; i < 3; i++) { uint h = uint(i * 8); float w = float((d.y >> h) & 255u) / 255.0; if (w < 0.01) continue; int b = int((d.x >> h) & 255u); if (m < 0.999) bn(iB.x, b, w * (1.0 - m)); if (m > 0.001) bn(iB.y, b, w * m); }
   vec3 q = vec3(dot(b0, p), dot(b1, p), dot(b2, p)) * iB.w; n = normalize(vec3(dot(b0.xyz, n), dot(b1.xyz, n), dot(b2.xyz, n))); float s = sin(iA.w), k = cos(iA.w); pP = vec3(q.x * k + q.z * s, q.y, q.z * k - q.x * s) + iA.xyz; pN = vec3(n.x * k + n.z * s, n.y, n.z * k - n.x * s); }
 `;
-const FRAG = `precision highp sampler2DArray; uniform sampler2DArray uPC, uPM; uniform float uNt; uniform sampler2D uLM; uniform vec4 uLMr; varying vec3 vWp, vNw; varying vec2 vPu; flat varying vec4 vPk, vPt; float pHd = 0.0, pHr = 0.0;
+const FRAG = `precision highp sampler2DArray; uniform sampler2DArray uPC, uPM; uniform float uNt; \n#define NO_CLM\nuniform sampler2D uLM; uniform vec4 uLMr; varying vec3 vWp, vNw; varying vec2 vPu; flat varying vec4 vPk, vPt; float pHd = 0.0, pHr = 0.0;
 float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 `;
 

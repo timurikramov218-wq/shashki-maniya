@@ -21,7 +21,19 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   float fogSun = pow( max( dot( normalize( vFogDir ), fogSunDir ), 0.0 ), 6.0 );
   gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor + fogSunColor * fogSun, fogFactor );
 #endif`;
-export function fogHook(sh) { sh.uniforms.fogSunDir = FOG.dir; sh.uniforms.fogSunColor = FOG.col; }
+// ночной свет фонарей города (js/me/citylight.js): карта сверху — R: корень из силы света / 3, G: высота земли у столба. Работает во всех освещаемых материалах; rect.w = 0 — выключено
+export const CLM = { tex: { value: null }, rect: { value: new THREE.Vector4(0, 0, 1, 0) } };
+THREE.ShaderChunk.lights_pars_begin += `
+uniform sampler2D uCL; uniform vec4 uCLr;
+float cityE(vec3 w, float up) { vec2 q = (w.xz - uCLr.xy) * uCLr.z; if (uCLr.w < 0.001 || q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return 0.0;
+  vec2 t = textureLod(uCL, q, 0.0).rg; float h = w.y - (t.g * 440.0 - 60.0); return t.r * t.r * 3.0 * uCLr.w * smoothstep(13.0, 7.0, h) * smoothstep(-16.0, -5.0, h) * mix(0.1, 1.0, smoothstep(-0.7, 0.9, up)); }
+`;
+THREE.ShaderChunk.lights_fragment_end += `
+#ifndef NO_CLM
+if (uCLr.w > 0.001) { float ce = cityE(cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz, (vec4(normal, 0.0) * viewMatrix).y); vec3 cd = material.diffuseColor; cd = mix(cd, vec3(dot(cd, vec3(0.3, 0.55, 0.15))), 0.3); reflectedLight.directDiffuse += cd / (1.0 + 7.0 * max(cd.r, max(cd.g, cd.b))) * vec3(1.05, 0.8, 0.52) * ce; }   // светлые стены и плитка не выгорают добела
+#endif
+`;
+export function fogHook(sh) { sh.uniforms.fogSunDir = FOG.dir; sh.uniforms.fogSunColor = FOG.col; sh.uniforms.uCL = CLM.tex; sh.uniforms.uCLr = CLM.rect; }
 THREE.Material.prototype.onBeforeCompile = fogHook;
 // ночью отражение луны (и фонаря) на лаке машины раздувалось свечением в большое белое пятно у фары — ограничиваем; дневной блик солнца не тронут
 { const D = '#if ( NUM_RECT_AREA_LIGHTS > 0', c = THREE.ShaderChunk.lights_fragment_begin, i = c.indexOf(D);

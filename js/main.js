@@ -6,7 +6,7 @@ import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
-import { prefetchModel, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildB850, buildGhost, buildWraith, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRover, buildRRS, buildDefender, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L, npcLights } from './cars.js';
+import { prefetchModel, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildB850, buildGhost, buildWraith, buildEscalade, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRover, buildRRS, buildDefender, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L, npcLights } from './cars.js';
 import { seatDriver, tickDriver, driverInfo, eyeShift, turnHands, WHEEL } from './driver.js';
 import { rigWheel, swing } from './wheels.js';
 import { Traffic } from './traffic.js';
@@ -20,7 +20,7 @@ import { PRESETS, PIECES, checkTrack, loopOf, layPieces, trackPoints, difficulty
 import { launch, flyStep, flyPose } from './flight.js';
 import { newState, step, rail, applyCar, CAR_SPECS, SPEC, TUNE, perf } from './physics.js';
 import { Skids, Smoke } from './fx.js';
-import { SkySystem } from './sky.js';
+import { SkySystem, CLM } from './sky.js';
 import { DEM } from './dem.js';
 import { PHOTO } from './textures.js';
 import { makeTuner, prepTune, applyLook, stageBay, RIMS, CALS, FINISH } from './tuning.js';
@@ -263,7 +263,7 @@ const silentWav = () => { const n = 22050, b = new ArrayBuffer(44 + n * 2), v = 
 const ENG = {
   porsche: { turbo: 0, pops: 0.8, sport: 1 }, sf90: { turbo: 1, pops: 0.9, sport: 1 }, f812: { turbo: 0, pops: 1, sport: 1 }, bmw: { turbo: 1, pops: 0.7, sport: 0.9 }, e63: { turbo: 1, pops: 1, sport: 1 }, brabus: { turbo: 1, pops: 1, sport: 1 },
   g63: { turbo: 0.8, pops: 0.9, sport: 0.8 }, gle: { turbo: 1, pops: 0.8, sport: 0.9 }, m6: { turbo: 1, pops: 0.9, sport: 1 }, m5: { turbo: 1, pops: 0.8, sport: 1 }, m5cs: { turbo: 1, pops: 1, sport: 1 }, x7: { turbo: 1, pops: 0.6, sport: 0.8 }, vantage: { turbo: 1, pops: 1, sport: 1 }, cayenne: { turbo: 1, pops: 0.7, sport: 0.9 }, rover: { turbo: 0, pops: 0.6, sport: 0.8 }, rrs: { turbo: 1, pops: 0.6, sport: 0.9 }, defender: { turbo: 0.9, pops: 0.3, sport: 0.6 }, dbx: { turbo: 1, pops: 0.9, sport: 1 }, urus: { turbo: 0.9, pops: 0.8, sport: 1 }, sterrato: { turbo: 0, pops: 0.8, sport: 1 }, m4csl: { turbo: 1, pops: 1, sport: 1 }, puro: { turbo: 0, pops: 0.6, sport: 1 }, batur: { turbo: 0.7, pops: 0.4, sport: 0.8 }, bentayga: { turbo: 0.6, pops: 0.3, sport: 0.6 },
-  maybach: { turbo: 0.3, pops: 0, sport: 0.2 }, b850: { turbo: 0.8, pops: 0.7, sport: 0.8 }, ghost: { turbo: 0.25, pops: 0, sport: 0.1 }, wraith: { turbo: 0.35, pops: 0, sport: 0.25 },
+  maybach: { turbo: 0.3, pops: 0, sport: 0.2 }, b850: { turbo: 0.8, pops: 0.7, sport: 0.8 }, ghost: { turbo: 0.25, pops: 0, sport: 0.1 }, wraith: { turbo: 0.35, pops: 0, sport: 0.25 }, escalade: { turbo: 0, pops: 0.15, sport: 0.35 },
 };
 const ENGINE_SND = true;   // звук мотора — свой синтез (js/engine.js), без записей
 const audio = {
@@ -428,7 +428,7 @@ const audio = {
 const EXH = {
   porsche: { x: [0.06, -0.06], y: 0.27 }, sf90: { x: [0.23, -0.23], y: 0.62 }, f812: { x: [0.62, 0.52, -0.52, -0.62], y: 0.3 }, bmw: { x: [0.39, 0.29, -0.29, -0.39], y: 0.275 }, m6: { x: [0.63, 0.53, -0.53, -0.63], y: 0.34 },
   m5: { x: [0.63, 0.51, -0.51, -0.62], y: 0.36 }, m5cs: { x: [0.58, 0.47, -0.47, -0.57], y: 0.33 }, x7: { x: [0.79, 0.68, -0.68, -0.79], y: 0.47 },
-  maybach: { x: [0.6, -0.58], y: 0.37 }, g63: { x: [0.98, -0.98], y: 0.3, z: -0.95, side: true }, b850: { x: [0.61, -0.61], y: 0.3 }, ghost: { x: [0.49, -0.49], y: 0.32 }, wraith: { x: [0.55, -0.55], y: 0.33 },
+  maybach: { x: [0.6, -0.58], y: 0.37 }, g63: { x: [0.98, -0.98], y: 0.3, z: -0.95, side: true }, b850: { x: [0.61, -0.61], y: 0.3 }, ghost: { x: [0.49, -0.49], y: 0.32 }, wraith: { x: [0.55, -0.55], y: 0.33 }, escalade: { x: [0.62, -0.62], y: 0.4 },
   e63: { x: [0.56, -0.56], y: 0.26 }, brabus: { x: [0.68, 0.58, -0.58, -0.68], y: 0.23 }, bentayga: { x: [0.72, -0.7], y: 0.39 },
   gle: { x: [0.77, 0.58, -0.58, -0.77], y: 0.45 }, batur: { x: [0.68, -0.66], y: 0.37 },
   vantage: { x: [0.5, 0.39, -0.39, -0.5], y: 0.3 }, cayenne: { x: [0.12, -0.12], y: 0.33 }, rover: { x: [0.64, 0.53, -0.53, -0.64], y: 0.26 }, rrs: { x: [0.71, 0.54, -0.54, -0.71], y: 0.3 }, defender: { x: [0.45, -0.45], y: 0.36 },
@@ -439,7 +439,7 @@ const PLATE = {
   porsche: { f: 0.42, r: 0.48, n: { city: 'S', let: 'GT', num: '911', state: 'bw' } }, sf90: { f: 0.35, r: 0.37, n: { city: 'M', let: 'SF', num: '90', state: 'by' } }, f812: { f: 0.3, r: 0.42, n: { city: 'MO', let: 'FC', num: '812', state: 'bw' } }, bmw: { f: 0.44, r: 0.79, n: { city: 'M', let: 'MW', num: '3080', state: 'by' } },
   m6: { f: 0.455, r: 0.5, n: { city: 'M', let: 'MS', num: '6013', state: 'by' } }, m5: { f: 0.45, r: 0.79, n: { city: 'M', let: 'M', num: '5090', state: 'by' } },
   m5cs: { f: 0.37, r: 0.77, n: { city: 'M', let: 'CS', num: '535', state: 'by' } }, maybach: { f: 0.52, r: 0.78, n: { city: 'S', let: 'MB', num: '600', state: 'bw' } },
-  g63: { f: 0.47, r: 0.52, n: { city: 'S', let: 'G', num: '463', state: 'bw' } }, b850: { f: 0.4, r: 0.845, n: { city: 'BOT', let: 'BR', num: '850', state: 'nw' } }, ghost: { f: 0.42, r: 0.75, n: { city: 'M', let: 'RR', num: '66', state: 'by' } }, wraith: { f: 0.42, r: 0.62, n: { city: 'M', let: 'WR', num: '632', state: 'by' } },
+  g63: { f: 0.47, r: 0.52, n: { city: 'S', let: 'G', num: '463', state: 'bw' } }, b850: { f: 0.4, r: 0.845, n: { city: 'BOT', let: 'BR', num: '850', state: 'nw' } }, ghost: { f: 0.42, r: 0.75, n: { city: 'M', let: 'RR', num: '66', state: 'by' } }, wraith: { f: 0.42, r: 0.62, n: { city: 'M', let: 'WR', num: '632', state: 'by' } }, escalade: { f: 0.55, r: 1.113, n: { city: 'M', let: 'ES', num: '600', state: 'by' } },
   e63: { f: 0.38, r: 0.72, n: { city: 'BOT', let: 'E', num: '800', state: 'nw' } }, brabus: { f: 0.33, r: 0.52, n: { city: 'BOT', let: 'S', num: '063', state: 'nw' } },
   bentayga: { f: 0.51, r: 0.91, n: { city: 'B', let: 'BY', num: '778', state: 'be' } }, x7: { f: 0.46, r: 0.76, n: { city: 'M', let: 'X', num: '7760', state: 'by' } },
   vantage: { f: 0.36, r: 0.44, n: { city: 'GB', let: 'AM', num: '59', state: 'bw' } }, cayenne: { f: 0.42, r: 0.6, n: { city: 'S', let: 'GT', num: '640', state: 'bw' } },
@@ -2018,7 +2018,7 @@ const SEAT = {
   m6: { side: 0.38, y: 1.07, z: -0.25 }, m5: { side: 0.38, y: 1.17, z: -0.25 }, x7: { side: 0.4, y: 1.4, z: -0.15 },
   vantage: { side: 0.36, y: 1.0, z: -0.45 }, cayenne: { side: 0.4, y: 1.3, z: -0.2 },
   dbx: { side: 0.4, y: 1.3, z: -0.2 }, urus: { side: 0.4, y: 1.25, z: -0.2 }, sterrato: { side: 0.36, y: 1.0, z: -0.3 }, m4csl: { side: 0.36, y: 1.08, z: -0.45 }, puro: { side: 0.4, y: 1.2, z: -0.3 },
-  rover: { side: 0.4, y: 1.42, z: -0.15 }, rrs: { side: 0.435, y: 1.46, z: -0.12 }, gle: { side: 0.42, y: 1.435, z: -0.02 }, m5cs: { side: 0.367, y: 1.12, z: -0.26 }, defender: { side: 0.4, y: 1.52, z: 0.25 }, b850: { side: 0.4, y: 1.17, z: 0 }, ghost: { side: 0.4, y: 1.21, z: 0.02 }, wraith: { side: 0.4, y: 1.2, z: -0.08 },
+  rover: { side: 0.4, y: 1.42, z: -0.15 }, rrs: { side: 0.435, y: 1.46, z: -0.12 }, gle: { side: 0.42, y: 1.435, z: -0.02 }, m5cs: { side: 0.367, y: 1.12, z: -0.26 }, defender: { side: 0.4, y: 1.52, z: 0.25 }, b850: { side: 0.4, y: 1.17, z: 0 }, ghost: { side: 0.4, y: 1.21, z: 0.02 }, wraith: { side: 0.4, y: 1.2, z: -0.08 }, escalade: { side: 0.445, y: 1.6, z: 0.12 },
   // машин без записи здесь вида из салона нет
 };
 const camOK = i => !CAMS[i].seat || !!SEAT[save.car];
@@ -2275,7 +2275,7 @@ function lighting(dt, t) {
     u.uVig.value += ((film ? 0.5 : 0.35) - u.uVig.value) * k; u.uGrain.value += ((film ? 0.032 : 0.02) - u.uGrain.value) * k; u.uTint.value.lerp(new THREE.Color(...G[2]), k); u.uTime.value = t % 100;
     { const sp = V1.copy(camera.position).addScaledVector(sunDir, 3000).project(camera), front = sp.z < 1 && Math.abs(sp.x) < 1.3 && Math.abs(sp.y) < 1.3 ? 1 : 0;
       u.uSun.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); u.uSunI.value += (front * Math.max(0, 1 - 0.55 * (biomeW(P.s, 'coast') + biomeW(P.s, 'savanna')) - L.rain) * (1 - L.night) * (1 - (lighting.tun || 0)) * (sunDir.y > -0.02 ? 1 : 0) - u.uSunI.value) * Math.min(1, dt * 6); }
-    u.uStreak.value = 0.3 + L.night * 0.6 + (lighting.tun || 0) * 0.2;
+    u.uSplit.value = WM ? 0.18 : 0.55; u.uStreak.value = WM ? 0.14 + L.night * 0.16 : 0.3 + L.night * 0.6 + (lighting.tun || 0) * 0.2;
     u.uBars.value += (cineBars() - u.uBars.value) * (1 - Math.exp(-dt * 3));
     u.uBlur.value += ((playing ? (film ? Math.min(1.8, Math.max(0, P.v / 36 - 0.35) * 1.25) : Math.max(0, P.v / 80 - 0.45) * 1.6) + (input.nitro && P.nitroOK && P.thr > 0.5 ? 0.6 : 0) : 0) - u.uBlur.value) * (1 - Math.exp(-dt * 4)); }
   if (L.key !== lastBiome && playing) { lastBiome = L.key; if (WM) banner(...(WM.title || ['Альпы · Шашкомания', 'Открытый мир · озеро, море, городок, курорт'])); else banner(BIOMES[L.key].name, 'Локация ' + (ORDER.indexOf(L.key) + 1) + ' из ' + ORDER.length); }
@@ -2495,7 +2495,7 @@ function frame() {
   slowT = Math.max(0, slowT - rdt); timeScale += ((slowT > 0 ? 0.3 : 1) - timeScale) * Math.min(1, rdt * (slowT > 0 ? 14 : 3));
   const dt = rdt * timeScale; t += rdt;
   if (!road) return;
-  curL = LAT();
+  curL = LAT(); CLM.rect.value.w = 0;   // свет фонарей города включает сам город, если он на экране
   if (playing && !paused) {
     if (drag) dragStep(dt); else { if (lap?.cd > 0) raceHold(); else { physics(dt); if (lap) lapStep(dt); } if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); } if (WM) run.odo = (run.odo || 0) + P.v * dt;
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.beam.uniforms.uO.value = hn * 0.1; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
@@ -2522,7 +2522,7 @@ function frame() {
     if (!envRT || t - envT > 3 || (ch && t - envT > 0.5)) { envT = t; updateEnv(L.night); }
     med.scene.environment = envRT.texture; if (NPC_HEAD.mat) { NPC_HEAD.mat.opacity = L.night * 0.7; NPC_HEAD.beam.uniforms.uO.value = L.night * 0.1; if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = L.night * 0.42; }
     const G = L.grade || GRADE.desert; u.uSat.value = G[0]; u.uCon.value = G[1]; u.uTint.value.setRGB(...G[2]); u.uVig.value = 0.3; u.uGrain.value = 0.015; u.uTime.value = t % 100;
-    u.uSunI.value = 0; u.uBars.value = 0; u.uBlur.value = 0; if (u.uStreak) u.uStreak.value = 0.3 + L.night * 0.6;
+    u.uSunI.value = 0; u.uBars.value = 0; u.uBlur.value = 0; u.uSplit.value = 0.18; if (u.uStreak) u.uStreak.value = 0.14 + L.night * 0.16;
   } else if (!playing && (!$('trkm').hidden || !$('tked').hidden)) {
     // меню трасс и конструктор: своя 3D-сцена с трассой, камера облетает её или слушается пальцев
     tvNow = true; tv.idle = (tv.idle || 0) + rdt; tv.auto = !$('trkm').hidden && tv.idle > 3 && !tvG.drag ? 0.045 : 0;
@@ -2611,6 +2611,7 @@ const CARS = {
   b850: { name: 'Brabus 850', sub: 'S-Class W223 · V12 Biturbo · 850 л.с. · 0–100 за 4,1 с', url: 'models/b850.glb', build: () => buildB850('b850') },
   ghost: { name: 'Rolls-Royce Ghost', sub: 'V12 Biturbo · 570 л.с. · 0–100 за 4,9 с', url: 'models/ghost.glb', build: () => buildGhost('ghost') },
   wraith: { name: 'Rolls-Royce Wraith', sub: 'V12 Biturbo · 632 л.с. · 0–100 за 4,6 с', url: 'models/wraith.glb', build: () => buildWraith('wraith') },
+  escalade: { name: 'Cadillac Escalade', sub: '6.2 V8 · 426 л.с. · 0–100 за 6,1 с', url: 'models/escalade.glb', build: () => buildEscalade('escalade') },
   e63: { name: 'Brabus 800 (E 63 S)', sub: 'E 63 S AMG · V8 Biturbo · 800 л.с.', url: 'models/e63.glb', build: () => buildE63('e63') },
   brabus: { name: 'AMG S 63 Coupé', sub: 'Mercedes-AMG · V8 Biturbo · 612 л.с.', url: 'models/brabus.glb', build: () => buildBrabus('brabus') },
   bentayga: { name: 'Bentley Bentayga V8', sub: '4.0 V8 Twin-Turbo · 550 л.с.', url: 'models/bentayga.glb', build: () => buildBentayga('bentayga') },

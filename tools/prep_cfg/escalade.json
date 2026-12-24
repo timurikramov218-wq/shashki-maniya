@@ -1,0 +1,1 @@
+{"len":5.382,"noUV":1,"keepUV":"^(etch|tail|badge|defr|comb|comb_r|wood|scr_.*|drl)$","crease":35,"dropMat":"^drop$","wheel":"^(tyre|rim|rimb|disc)$","cal":"^caliper$","errMM":0.8,"errWheelMM":0.8,"fine":"^(paint|window|lens)$","errFineMM":0.3}
