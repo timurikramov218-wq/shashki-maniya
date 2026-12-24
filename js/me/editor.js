@@ -76,6 +76,8 @@ async function land(d) {
 
 // карта из файла — в том виде, в каком её ждут функции о дорогах
 const flat = d => ({ nodes: new Map(d.nodes.map(([id, x, z]) => [id, { id, x, z }])), edges: new Map(d.edges.map(e => [e[0], { id: e[0], a: e[1], b: e[2], t: e[3], z: e[8] || 0 }])) });
+// велопарковка района, на месте которой теперь падел-корт: в уже сохранённых городах эти 7 велосипедов не ставим
+const COURT = new Set(['302.6:-157.8', '301.7:-157.9', '300.8:-158', '300.2:-158', '299.8:-158', '298.9:-158.1', '298.3:-158.1']);
 export class MapEditor {
   constructor(o) {
     this.o = o; this.renderer = o.renderer; this.road = o.road; this.root = o.root; this.on = false;
@@ -823,7 +825,7 @@ export class MapEditor {
     const T = this.ter, { H, P } = g || await land(d); T.unpackH(H); T.P.set(P);
     this.roads.unpack(d); this.litN = d.lights ? 0 : this.roads.lightsAll(); this.roads.corr = new Map(); T.corr = [];
     this.objs.clear(); this.objs.fields.reset(); this.oid = 1;
-    for (const [i, k, x, z, r, s, w, dd, f, sc, v, t] of d.objs || []) { if (!BLD[k] && !NAT[k] && !PROP[k]) continue; { const D = PROP[k] || NAT[k]; if (D && !kitReady(D)) this.needKit(kitOf(D)); } this.objs.add({ i, k, x, z, r, s, w, d: dd, f, sc, v, ...(t != null ? { t } : {}) }); this.oid = Math.max(this.oid, i + 1); }
+    for (const [i, k, x, z, r, s, w, dd, f, sc, v, t] of d.objs || []) { if (!BLD[k] && !NAT[k] && !PROP[k] || k === 'c_bike1' && COURT.has(x + ':' + z)) continue; { const D = PROP[k] || NAT[k]; if (D && !kitReady(D)) this.needKit(kitOf(D)); } this.objs.add({ i, k, x, z, r, s, w, d: dd, f, sc, v, ...(t != null ? { t } : {}) }); this.oid = Math.max(this.oid, i + 1); }
     this.roads.dirty = true; this.roads.rebuild(); T.rebuildAll(); this.roads.after();
     for (const o of this.objs.list.values()) this.objs.place(o); this.objs.touchAll();
     this.name = d.name || this.name; if (d.cam) { const c = this.cam; [c.x, c.z, c.dist, c.yaw, c.pitch] = d.cam; c.top = !!d.cam[5]; c.k = c.top ? 1 : 0; c.p3 = d.cam[6] ?? 0.78; if (c.top) c.pitch = TOP; c.y = Math.max(0, T.h(c.x, c.z)); this.anim = null; this.viewBtn(); }
