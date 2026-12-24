@@ -3,7 +3,7 @@ import fs from 'fs'; import path from 'path'; import { createRequire } from 'mod
 const [, , D, MOD, OUT] = process.argv, req = createRequire(path.join(MOD, 'x.js')), imp = n => import(pathToFileURL(req.resolve(n))), sharp = req('sharp');
 const { Document, NodeIO } = await imp('@gltf-transform/core'), { ALL_EXTENSIONS } = await imp('@gltf-transform/extensions'), { meshopt, textureCompress } = await imp('@gltf-transform/functions'), { MeshoptEncoder, MeshoptDecoder, MeshoptSimplifier: MS } = await imp('meshoptimizer'); await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready, MS.ready]); MS.useExperimentalFeatures = true;
 const doc = new Document(), buf = doc.createBuffer(), scene = doc.createScene('drivers'), ac = (t, a) => doc.createAccessor().setType(t).setArray(a).setBuffer(buf), JN = ['hips', 'torso', 'head', 'LU', 'LF', 'LH', 'RU', 'RF', 'RH', 'LT', 'LC', 'RT', 'RC'];
-for (const name of ['dennis', 'navy', 'blue']) {
+for (const name of ['navy']) {
   const o = JSON.parse(fs.readFileSync(`${D}/${name}.json`)), root = doc.createNode(name).setExtras({ eye: o.eye, wheel: o.wheel, tilt: o.tilt, rim: o.rim, foot: o.foot }), skin = doc.createSkin(name); scene.addChild(root); const ib = [];
   o.joints.forEach((p, i) => { const n = doc.createNode(name + '_' + JN[i]).setTranslation(p); root.addChild(n); skin.addJoint(n); ib.push(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -p[0], -p[1], -p[2], 1); }); skin.setInverseBindMatrices(ac('MAT4', new Float32Array(ib))); const mesh = doc.createMesh(name); let tot = 0;
   for (const q of o.parts) { // одинаковые вершины — в одну, лишнее — упростить

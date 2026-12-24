@@ -7,7 +7,7 @@ import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
 import { prefetchModel, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildB850, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRover, buildRRS, buildDefender, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L, npcLights } from './cars.js';
-import { seatDriver, tickDriver, driverInfo, DRIVERS } from './driver.js';
+import { seatDriver, tickDriver, driverInfo, eyeShift } from './driver.js';
 import { Traffic } from './traffic.js';
 import { EngineDSP, engineCfg, workletSrc } from './engine.js';
 import { mp, MAX_PLAYERS } from './mp.js';
@@ -27,6 +27,7 @@ import { MapEditor } from './me/editor.js';
 import { isAuthor } from './me/vault.js';
 import { City } from './me/city.js';
 import { shadowPass, hull, caster, SHM } from './me/lod.js';
+import { fitMirrors, drawMirrors, seatFov, LOOK } from './mirrors.js';
 import { moonlight } from './w/clock.js';
 
 const $ = id => document.getElementById(id);
@@ -37,6 +38,7 @@ if (save.car === 'rr') save.car = 'rover'; for (const k of ['paint', 'look', 'tu
 if (save.car === 'smaybach') save.car = 'b850'; for (const k of ['paint', 'look', 'tune']) if (save[k]?.smaybach) delete save[k].smaybach;   // Maybach S 680 заменён на Brabus 850
 const TUNE_ON = false;   // тюнинг пока скрыт (код остаётся в tuning.js)
 if (TUNE_ON) { Object.assign(TUNE, save.tune || {}); save.tune = TUNE; }
+delete save.drv;
 const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch {} };
 
 // ---------- рендер: HDR, тени, ACES, свечение (bloom) ----------
@@ -2076,7 +2078,7 @@ const showroom = { yaw: 0, pitch: 0.12, drag: null, idle: 9 };
 let eyeT = 1;   // какая часть пути до камеры свободна от стен
 const nearCam = (v, x, y, z, t) => { const l = Math.hypot(v.x - x, v.z - z), d = l * t; v.x = x + (v.x - x) * t; v.z = z + (v.z - z) * t; v.y = Math.max(y + (v.y - y) * (0.4 + 0.6 * t), y + 1.75 + 0.75 * THREE.MathUtils.clamp((3.4 - d) / 2, 0, 1)); };
 function updateCamera(dt) {
-  tickDriver(dt, !CAMS[save.cam]?.seat || !!cine, P.steer * 2.2);
+  tickDriver(dt, !!CAMS[save.cam]?.seat && !cine, P.steer * 2.2);
   if (!camOK(save.cam)) { save.cam = 0; $('cam-t').textContent = CAMS[0].name; }   // у этой машины нет салона — обычная камера
   const C = CAMS[save.cam], f = PF(fr), carH = f.h + P.psi;
   const x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, y = SUS.on ? SUS.y.x : f.y, gr = SUS.on ? SUS.p.x : f.grade, sp = Math.min(1.2, P.v / 80);
@@ -2098,9 +2100,9 @@ function updateCamera(dt) {
   const near = C.seat ? 0.03 : 0.1; if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
   if (C.seat) {
     // от первого лица: камера закреплена в кузове (крен, тангаж, подвеска), обзор — поворот головы
-    const S = SEAT[save.car]; car.updateMatrixWorld(true);
+    const S0 = SEAT[save.car], S = { side: S0.side, y: S0.y, z: S0.z + eyeShift() }; car.updateMatrixWorld(true);
     camPos.set(S.side, S.y, S.z); car.localToWorld(camPos);
-    const yw = orbit.yaw * 0.9, pt = -0.09 + orbit.pitch * 0.6;
+    const yw = orbit.yaw * 0.9 + LOOK, pt = -0.09 + orbit.pitch * 0.6;
     camLook.set(S.side + Math.sin(yw) * 10, S.y + Math.sin(pt) * 10, S.z + Math.cos(yw) * 10); car.localToWorld(camLook);
     V1.set(0, 1, 0).applyQuaternion(car.getWorldQuaternion(qTmp));
     camera.position.copy(camPos); camera.up.copy(V1); camera.lookAt(camLook); camera.up.set(0, 1, 0);
@@ -2140,7 +2142,7 @@ function updateCamera(dt) {
   shake = Math.max(0, shake - dt * 1.8);
   const sh = (C.seat ? 0.3 : 1) * shake * 0.22 + (sp > 0.75 ? (sp - 0.75) * 0.05 : 0) + (input.hand ? Math.min(0.04, P.slideR * 0.2) : 0);   // дрожь камеры от заноса — только с зажатым ручником
   camera.position.x += (Math.random() - 0.5) * sh; camera.position.y += (Math.random() - 0.5) * sh;
-  const fov = (C.inside ? Math.min(85, Math.max(38, C.fov * orbit.zoom ** 0.6)) : C.fov) + sp * 14 + (input.nitro && P.nitroOK && P.thr > 0.5 ? 6 : 0);
+  const F0 = C.seat ? seatFov(save.car, { side: SEAT[save.car].side, z: SEAT[save.car].z + eyeShift() }, camera.aspect, C.fov) : C.fov, fov = (C.inside ? Math.min(85, Math.max(38, F0 * orbit.zoom ** 0.6)) : C.fov) + sp * 14 + (input.nitro && P.nitroOK && P.thr > 0.5 ? 6 : 0);
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix();
 }
 
@@ -2537,7 +2539,7 @@ function frame() {
     inGarage = true;
     P.v = P.vx = P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; if (worldReady) road.update(P.s); updateBounce(dt); placePlayer(dt);
     showroom.idle += dt; if (!showroom.drag && showroom.idle > 3 && !tuning) showroom.yaw += dt * 0.22;
-    tickDriver(dt, true, 0); garage.yaw = showroom.yaw; garage.place(car); updateBounce(dt); car.userData.body.rotation.x = bounce.pitch;
+    tickDriver(dt, false, 0); garage.yaw = showroom.yaw; garage.place(car); updateBounce(dt); car.userData.body.rotation.x = bounce.pitch;
     if (!tuning) {
       const a = 0.62, d = 7.4, cp = Math.cos(showroom.pitch), wide = camera.aspect > 1.2;
       camera.position.set(Math.sin(a) * d * cp, 1.05 + Math.sin(showroom.pitch) * d, Math.cos(a) * d * cp);
@@ -2559,7 +2561,8 @@ function frame() {
   renderPass.scene = tvNow ? tv.scene : medNow ? med.scene : inGarage ? garage.scene : scene; renderPass.camera = tvNow ? tv.camera : medNow ? med.camera : camera;
   const SC = renderPass.scene; if (SC === scene || medNow) { npcLights(SC, [traffic.group, med?.traffic.group]); for (const c of SC.children) c.matrixWorldAutoUpdate = c.visible; }   // спрятанные миры не пересчитываются
   if (car && !car.userData.slim === !inGarage) slimShadow(!inGarage); inGarage = false; tvNow = false; medNow = false;
-  composer.render();
+  const mir = drawMirrors(renderer, scene, camera, car, SC === scene && playing && !cine && !!CAMS[save.cam]?.seat); if (mir) scene.matrixWorldAutoUpdate = false;   // матрицы уже посчитаны для зеркала
+  composer.render(); scene.matrixWorldAutoUpdate = true;
 }
 
 // дальние горы: настоящий рельеф Западного Тянь-Шаня (полярная сетка вокруг игрока, см. js/dem.js)
@@ -2714,11 +2717,10 @@ function selectCar(id) {
   if (bounce.on) toggleBounce(); bounce.amp = 0; for (const b of ['btn-bounce', 'btn-bounce2']) $(b).hidden = !CARS[id].bounce;
   setPaint(save.paint?.[id] || '#f2f2ee', false);   // по умолчанию все машины белые
   if (TUNE_ON) applyLook(c, save.look?.[id]);
-  putDriver(); mpHello(); releaseCars(id);
+  fitMirrors(car, id); putDriver(); mpHello(); releaseCars(id);
 }
 // водитель в машине игрока: кто сидит — кнопка «Водитель» в гараже
-function putDriver() { const w = DRIVERS[save.drv] ? save.drv : 'dennis'; $('drv-t').textContent = DRIVERS[w]; seatDriver(car, save.car, SEAT[save.car] || (save.car === 'm5cs' ? { side: 0.36, y: 1.15, z: -0.3 } : null), w); }
-$('btn-drv').onclick = () => { const k = Object.keys(DRIVERS); save.drv = k[(k.indexOf(DRIVERS[save.drv] ? save.drv : 'dennis') + 1) % k.length]; persist(); putDriver(); };
+function putDriver() { seatDriver(car, save.car, SEAT[save.car] || (save.car === 'm5cs' ? { side: 0.36, y: 1.15, z: -0.3 } : null)); }
 if (save.gfxV !== 2) { if (save.gfx === 'high') save.gfx = 'ultra'; save.gfxV = 2; persist(); }   // все на «Максимум» (чёткость сама подстроится под устройство)
 if (save.paintV !== 2) { save.paint = {}; save.paintV = 2; persist(); }   // один раз сбрасываем старые цвета — стартуем с белых
 function setPaint(p, store = true) {
@@ -2799,5 +2801,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { driverInfo, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { driverInfo, tickDriver, eyeShift, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })();

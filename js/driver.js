@@ -1,9 +1,9 @@
-// Водитель за рулём машины игрока. Модель models/drivers.glb (tools/drivers) — трое мужчин, уже сидящих с руками на руле;
+// Водитель за рулём машины игрока. Модель models/drivers.glb (tools/drivers) — мужчина в чёрном, уже сидит с руками на руле;
 // под каждую машину руки и ноги подгоняются на месте: кисти — на обод именно этого руля, ступни — на пол.
 import * as THREE from 'three';
 import { loadModels, MODELS } from './cars.js';
 
-export const DRIVERS = { dennis: 'Деннис', navy: 'В чёрном', blue: 'В синем', none: 'Без водителя' };
+const WHO = 'navy';
 // руль в координатах кузова: x (влево), y, z центра, наклон, радиус обода — измерено по моделям салонов
 const WHEEL = {
   porsche: [0.346, 0.772, 0.26, 0.3, 0.163], sf90: [0.35, 0.73, 0.31, 0.252, 0.164], f812: [0.4, 0.806, -0.094, 0.3, 0.17], batur: [0.39, 0.856, 0.362, 0.324, 0.171], brabus: [0.398, 0.932, 0.312, 0.375, 0.162],
@@ -26,8 +26,8 @@ function pose(m, id, S) {
   const { B, R, e } = m, W = WHEEL[id], wc = V().fromArray(W), eye = V().fromArray(e.eye), w0 = V().fromArray(e.wheel), dt = Q().setFromAxisAngle(X, W[3] - e.tilt), off = V().set(S.side, S.y - (LOW[id] || 0), S.z).sub(eye); off.x = (S.side + W[0]) / 2 - eye.x;
   const k = W[4] / e.rim, hand = h => R[h].p.clone().sub(w0).multiply(V().set(k, 1, 1)).applyQuaternion(dt).add(wc), LR = [['LU', 'LF', 'LH', 1], ['RU', 'RF', 'RH', -1]];
   // далеко до руля — подвигается вперёд, как настоящий водитель
-  for (let i = 0; i < 40; i++) { const far = Math.max(...LR.map(([a, , c]) => hand(c).sub(off).distanceTo(R[a].p))); if (far < 0.53) break; off.z += 0.01; }
-  m.root.position.copy(off); for (const [a, b, c, s] of LR) bend(B, R, a, b, c, hand(c).sub(off), V().set(s * 0.62, -1, -0.1), dt);
+  const z0 = off.z; for (let i = 0; i < 40; i++) { const far = Math.max(...LR.map(([a, , c]) => hand(c).sub(off).distanceTo(R[a].p))); if (far < 0.53) break; off.z += 0.01; }
+  m.dz = off.z - z0; m.root.position.copy(off); for (const [a, b, c, s] of LR) bend(B, R, a, b, c, hand(c).sub(off), V().set(s * 0.62, -1, -0.1), dt);
   for (const [a, b, i] of [['LT', 'LC', 0], ['RT', 'RC', 1]]) { const f = V().fromArray(e.foot[i]), y = Math.max(0.24, S.y - 1.0) - off.y, h = R[a].p, dy = h.y - y, z = Math.min(Math.sqrt(Math.max(0.05, 0.77 * 0.77 - dy * dy)), wc.z + 0.42 - off.z - h.z); R.foot = { p: f }; bend(B, R, a, b, 'foot', V().set(f.x * 0.9, y, h.z + Math.max(0.35, z)), V().set(0, 1, 0.35)); }
 }
 function build(name) {
@@ -37,12 +37,13 @@ function build(name) {
   for (const b of Object.values(B)) { b.position.copy(b.userData.rest); b.quaternion.identity(); } return { name, root, B, R, e: src.userData };
 }
 // посадить (или высадить) водителя: car — машина игрока, S — место глаз из SEAT
-export function seatDriver(car, id, S, who) {
-  seatNow = { car, id, S, who }; if (man) man.root.removeFromParent(); if (!car || !S || !WHEEL[id] || !DRIVERS[who] || who === 'none') return;
-  if (!MODELS.has('drivers')) { if (!asked) { asked = true; loadModels([['drivers', 'models/drivers.glb']]).then(() => { asked = false; if (seatNow && MODELS.has('drivers')) seatDriver(seatNow.car, seatNow.id, seatNow.S, seatNow.who); }); } return; }
-  if (man?.name !== who) man = built[who] ||= build(who); if (!man) return; pose(man, id, S); (car.userData.body || car).add(man.root); man.head = 0;
+export function seatDriver(car, id, S) {
+  seatNow = { car, id, S }; if (man) man.root.removeFromParent(); if (!car || !S || !WHEEL[id]) return;
+  if (!MODELS.has('drivers')) { if (!asked) { asked = true; loadModels([['drivers', 'models/drivers.glb']]).then(() => { asked = false; if (seatNow && MODELS.has('drivers')) seatDriver(seatNow.car, seatNow.id, seatNow.S); }); } return; }
+  man ||= build(WHO); if (!man) return; pose(man, id, S); (car.userData.body || car).add(man.root); man.head = 0;
 }
-const built = {};
-// каждый кадр: из салона водителя не видно; голова чуть поворачивается в поворот
-export function tickDriver(dt, show, steer) { if (!man?.root.parent) return; man.root.visible = show; if (!show) return; man.head += (THREE.MathUtils.clamp(steer, -1, 1) * 0.42 - man.head) * (1 - Math.exp(-dt * 5)); man.B.head.rotation.set(0, man.head, 0); }
+// каждый кадр: seat — камера «Салон», мы смотрим глазами водителя: головы не видно, руки на руле остаются; снаружи голова чуть поворачивается в поворот
+export function tickDriver(dt, seat, steer) { if (!man?.root.parent) return; const h = man.B.head; h.scale.setScalar(seat ? 0.001 : 1); if (seat) return; man.head += (THREE.MathUtils.clamp(steer, -1, 1) * 0.42 - man.head) * (1 - Math.exp(-dt * 5)); h.rotation.set(0, man.head, 0); }
 export const driverInfo = () => man && { name: man.name, on: !!man.root.parent, pos: man.root.position.toArray() };
+// насколько водитель подвинулся к рулю: камера «Салон» стоит в его глазах
+export const eyeShift = () => man?.root.parent ? man.dz : 0;

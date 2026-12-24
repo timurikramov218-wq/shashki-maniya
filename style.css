@@ -368,7 +368,6 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .tk-best { margin: 0 0 4px; font: 700 13px var(--body); }
 
 /* ---------- тюнинг (режим как в Forza) ---------- */
-#btn-drv { background: rgba(8,10,14,0.66); }   /* за кнопкой — светлое кольцо подиума */
 .m-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 #btn-tune { display: inline-flex; align-items: center; gap: 9px; }
 #btn-tune svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }

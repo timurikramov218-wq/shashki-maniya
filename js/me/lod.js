@@ -48,12 +48,14 @@ export const lightTree = parts => parts.map(([g, m]) => [!g.index ? g : leafy(m)
 
 // ---------- что в кадре: клин обзора камеры сверху ----------
 const D = new THREE.Vector3();
+// зеркала машины включены: в списки попадает и узкий сектор сзади, до 170 м
+export const REAR = { on: false, dx: 0, dz: 0 };
 export function wedge(cam) {
   cam.getWorldDirection(D); const h = Math.hypot(D.x, D.z), tv = Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1), den = h - tv * Math.abs(D.y); if (den < 0.2) return null;   // смотрим почти сверху — в кадре всё вокруг
-  const a = Math.min(1.5, Math.atan(tv * cam.aspect / den) + 0.16); return { x: cam.position.x, z: cam.position.z, dx: D.x / h, dz: D.z / h, c: Math.cos(a), s: Math.sin(a) };
+  const a = Math.min(1.5, Math.atan(tv * cam.aspect / den) + 0.16); return { x: cam.position.x, z: cam.position.z, dx: D.x / h, dz: D.z / h, c: Math.cos(a), s: Math.sin(a), m: REAR.on ? { x: cam.position.x, z: cam.position.z, dx: REAR.dx, dz: REAR.dz, c: 0.848, s: 0.53 } : null };
 }
-export const seen = (w, x, z, r) => { if (!w) return true; const ex = x - w.x, ez = z - w.z, f = ex * w.dx + ez * w.dz, u = Math.abs(-ex * w.dz + ez * w.dx); return u * w.c - f * w.s < r; };
-export const turned = (a, b) => !a !== !b || (a && b && (a.dx * b.dx + a.dz * b.dz < 0.995 || (a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 36));
+export const seen = (w, x, z, r) => { if (!w) return true; const ex = x - w.x, ez = z - w.z, f = ex * w.dx + ez * w.dz, u = Math.abs(-ex * w.dz + ez * w.dx); return u * w.c - f * w.s < r || (w.m && f < 0 && ex * ex + ez * ez < 28900 ? seen(w.m, x, z, r) : false); };
+export const turned = (a, b) => !a !== !b || !a?.m !== !b?.m || (a && b && (a.dx * b.dx + a.dz * b.dz < 0.995 || (a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 36));
 
 // тени: в карту теней попадают только первые n копий (список отсортирован от ближних к дальним)
 export function shadowFirst(im) {
