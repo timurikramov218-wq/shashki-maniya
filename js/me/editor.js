@@ -127,8 +127,9 @@ export class MapEditor {
   update(dt, t) {
     this.t = t;
     const rr = this.roads.dirty && (!this.dragging || t - (this.rbT || 0) > 0.09);
-    if (rr) { this.rbT = t; const rect = this.roads.rebuild(); if (rect) this.terrainChanged(rect, true); this.roads.after(); this.graphDirty = true; this.selDraw(); this.marksUpd(); if (this.tunChk && !this.dragging) this.tunCheck(); }
+    if (rr) { this.rbT = t; const rect = this.roads.rebuild(); if (rect) this.terrainChanged(rect, true); this.roads.after(); this.graphDirty = true; this.selDraw(); this.marksUpd(); this.jkT = t + 0.5; if (this.tunChk && !this.dragging) this.tunCheck(); }
     if (this.mouthChk && !this.roads.dirty && !this.dragging) this.mouthClear();
+    if (this.jkT && t > this.jkT && !this.dragging && !this.roads.dirty && !this.loading) { this.jkT = 0; if (this.tcOld) this.tcAgain(); }   // въезд появился или убран — деревья, клумбы и разделитель района сразу перестраиваются под него
     if (this.brushTick) this.brushTick();
     if (Math.abs(this.cam.dist - (this.mkD || 0)) > this.cam.dist * 0.05) { this.mkD = this.cam.dist; this.marksUpd(); }   // метки узлов — по размеру экрана
     this.camTick(dt); this.applyCam();
@@ -431,9 +432,10 @@ export class MapEditor {
   mouthClear() { this.mouthChk = false; const D = this.tc, f = D && mouths(this.roads); if (!f) return; let n = 0; for (const o of [...this.objs.list.values()]) if (PROP[o.k] && D.has(o.x, o.z)) { const [a, b] = dims(o); if (f(o.x, o.z, Math.max(0.3, Math.min(2.6, Math.max(a, b))))) { this.objs.remove(o.i); n++; } } if (n) this.changed(); }
   // въезды поменялись — тротуары, клумбы и люди района строятся заново, уже с ними
   get tcOld() { return !!this.tc && !this.tc.solo && this.tc.jk !== joinKey(this.roads); }
-  async tcAgain() {
+  tcAgain() { return this.tcP ||= this.tcMake().finally(() => { this.tcP = null; }); }
+  async tcMake() {
     if (!this.tcOld) return; this.busy('Соединяю дороги с Ташкент-Сити…'); this.loading = true; await new Promise(r => setTimeout(r, 30));
-    try { const d = this.tc.d0; this.tc.dispose(); this.tc = new District(this, d); this.roads.dirty = true; const r = this.roads.rebuild(); if (r) this.terrainChanged(r, true); this.roads.after(); if (!this.locked) this.mouthClear(); await this.tc.build(); this.jk = null; } finally { this.loading = false; this.graphDirty = true; this.busy(null); }
+    try { const d = this.tc.d0; this.tc.dispose(); this.tc = new District(this, d); this.roads.dirty = true; const r = this.roads.rebuild(); if (r) this.terrainChanged(r, true); this.roads.after(); if (!this.locked) this.mouthClear(); await this.tc.build(); this.jk = null; } finally { this.loading = false; this.graphDirty = true; this.busy(null); if (!this.saved) this.dirtyT = performance.now(); }
   }
   roadX() { return this.tunOn ? { tun: true } : this.brgOn ? { bs: this.bs, bh: this.bh } : undefined; }
   // соседние участки того же моста (вид и высота у них общие)
