@@ -7,7 +7,8 @@ import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
 import { prefetchModel, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildB850, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRover, buildRRS, buildDefender, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L, npcLights } from './cars.js';
-import { seatDriver, tickDriver, driverInfo, eyeShift, turnHands } from './driver.js';
+import { seatDriver, tickDriver, driverInfo, eyeShift, turnHands, WHEEL } from './driver.js';
+import { rigWheel, swing } from './wheels.js';
 import { Traffic } from './traffic.js';
 import { EngineDSP, engineCfg, workletSrc } from './engine.js';
 import { mp, MAX_PLAYERS } from './mp.js';
@@ -2389,7 +2390,8 @@ function placePlayer(dt) {
   const lit = Math.max(curL.night, lighting.tun || 0), braking = (P.brk > 0.1 && P.vx > 0.5) || input.hand;
   car.userData.brake.emissiveIntensity = braking ? 10 : 1.6 + lit * 2;
   for (const g of brakeGlow) g.material.opacity = braking ? 0.9 : 0.12 + lit * 0.35;
-  updateHeadlights(dt, lit); if (car?.userData.cabWheel || car?.userData.m5scr) { const G = inGarage; (car.userData.m5scr ? tickM5 : tickCab)(car, dt, { night: G ? 0 : Math.min(1, lit * 1.2), k: G ? 0.85 : Math.min(1, Math.max(lit * 1.2, HL.on * 0.4)), look: !G && !!CAMS[save.cam]?.seat && !cine, color: save.amb || 'Лёд', steer: G ? 0 : THREE.MathUtils.clamp(P.steer * 1.7, -1.1, 1.1), v: P.v * 3.6, rpm: playing ? P.rpm : 800, gear: !playing || P.park ? 'P' : P.vx < -0.3 ? 'R' : 'D' + P.gear, fuel: WM?.play?.fuel ? Math.min(1, WM.play.fuel.level / 60) : 0.8 }); if (!G && car.userData.cabWheel) turnHands(car.userData.cabWheel.rotation.z); }
+  updateHeadlights(dt, lit); const sw = swing(P.steer, dt, inGarage); if (car?.userData.cabWheel || car?.userData.m5scr) { const G = inGarage; (car.userData.m5scr ? tickM5 : tickCab)(car, dt, { night: G ? 0 : Math.min(1, lit * 1.2), k: G ? 0.85 : Math.min(1, Math.max(lit * 1.2, HL.on * 0.4)), look: !G && !!CAMS[save.cam]?.seat && !cine, color: save.amb || 'Лёд', steer: sw, v: P.v * 3.6, rpm: playing ? P.rpm : 800, gear: !playing || P.park ? 'P' : P.vx < -0.3 ? 'R' : 'D' + P.gear, fuel: WM?.play?.fuel ? Math.min(1, WM.play.fuel.level / 60) : 0.8 }); }
+  car?.userData.wheelRig?.turn(sw); if (car && !inGarage && (car.userData.cabWheel || car.userData.wheelRig)) turnHands(sw);
   // следы и дым из-под колёс при заносе, пробуксовке, ручнике
   const burn = P.spin > 0.35 && P.v < 22, rear = P.slideR > 0.025 || burn || P.lock > 0.5, front = P.slideF > 0.05;
   const amt = Math.min(1, P.slideR * 4 + (burn ? P.spin * 0.6 : 0) + P.lock * 0.6);
@@ -2639,7 +2641,7 @@ function releaseCars(keep) {
 function freeCar(id) {
   const src = MODELS.get(id); if (!src || !CARS[id]) return;
   const c = carCache[id]; if (c === car) return;
-  if (c?.parent) c.parent.remove(c); delete carCache[id];
+  if (c?.parent) c.parent.remove(c); c?.userData.wheelRig?.free(); delete carCache[id];
   const texs = new Set(), mats = new Set();
   const grab = o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) { mats.add(m); for (const k in m) if (m[k]?.isTexture) texs.add(m[k]); } };
   src.traverse(o => { if (o.isMesh) { o.geometry.dispose(); grab(o); } });
@@ -2684,7 +2686,7 @@ function carCams(c) {
   return { hood: { z: hz, y: hy }, bumper: { z: zF + 0.08, y: Math.min(0.62, Math.max(0.42, hood.y * 0.55)) }, prof: prof.filter((_, k) => k % 4 === 0).map(p => [+p.z.toFixed(2), +p.y.toFixed(2)]) };
 }
 function prepCar(id) {
-  const c = CARS[id].build() || buildCar('coupe', '#d7ff3a'); c.rotation.order = 'YXZ';
+  const c = CARS[id].build() || buildCar('coupe', '#d7ff3a'); c.rotation.order = 'YXZ'; if (!c.userData.cabWheel) c.userData.wheelRig = rigWheel(c, id, WHEEL[id]);
   c.userData.orig = (c.userData.paints || []).map(m => m.color.clone());
   if (!c.userData.hgt) c.userData.hgt = new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;
   c.userData.cams = carCams(c);
