@@ -291,7 +291,7 @@ export class PropLayer {
   drop(o) { const k = this.K.get(this.key(o)), i = k ? k.items.indexOf(o) : -1; if (i >= 0) { k.items.splice(i, 1); this.eye.x = 1e9; } return i >= 0; }
   put(o) { const k = this.get(o); if (k && !k.items.includes(o)) { k.items.push(o); this.eye.x = 1e9; } }
   setUp(o, up) { const on = this.drop(o); o.up = up; if (on) this.put(o); }
-  mesh(L, g, m, cap, shadow = true) { const im = new THREE.InstancedMesh(g, m, cap); im.castShadow = shadow && !m.transparent; im.receiveShadow = true; im.count = 0; if (m.userData.depth) im.customDepthMaterial = m.userData.depth; this.group.add(im); L.push(im); }
+  mesh(L, g, m, cap, shadow = true) { const im = new THREE.InstancedMesh(g, m, cap); im.castShadow = shadow && !m.transparent; im.receiveShadow = true; im.matrixAutoUpdate = false; im.count = 0; if (m.userData.depth) im.customDepthMaterial = m.userData.depth; this.group.add(im); L.push(im); }
   syncLots() { const L = []; for (const k of this.K.values()) { const id = k.items.length && PROP[k.items[0].k].lot; if (id) for (const o of k.items) L.push([o, id]); } if (L.length || this.lots.L.length) this.lots.sync(L); }
   // кого рисовать: по расстоянию до глаза и только в кадре (w — клин обзора); дальше D1 — лёгкая копия, в тень — только ближние
   refresh(ex, ey, ez, w = null) {

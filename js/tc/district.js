@@ -8,11 +8,13 @@ import { fogHook } from '../sky.js';
 import { buildAll } from './build.js';
 import { Signs } from './sign.js';
 import { Beds, plant } from './beds.js';
+import { streetPlant } from './street.js';
 import { Flora, loadFlora } from './flora.js';
 import { prefetchModel } from '../cars.js';
 import { WIND } from '../road.js';
 import { Tufts } from '../grass.js';
-import { seen, turned, caster, part as upd } from '../me/lod.js';
+import { Crowd } from './people.js';
+import { seen, turned, caster, uncast, part as upd } from '../me/lod.js';
 
 const Q = 0.5, X0 = -565, Z0 = -615, NX = 2260, NZ = 2470, TILE = 150;
 const CL = { grass: 1, flower: 2, pave: 3, asph: 4, cyc: 5, play: 6, court: 7, bld: 8, lake: 9, pool: 10, deck: 11 }, LIFT = [0, 0.17, 0.2, 0.12, 0.07, 0.12, 0.12, 0.12, 0.12, -6, -0.1, 0.36], KIND = { grass: 0, flower: 1, asph: 3, cyc: 4, play: 5, court: 6 };
@@ -30,7 +32,7 @@ function thinSort(g) {
 const lean = (m, T) => { const g = m.geometry; m.userData.n = T[THIN.length]; m.onBeforeShadow = () => g.setDrawRange(0, T[SHT - 1] || T[THIN.length]); m.onAfterShadow = () => g.setDrawRange(0, m.userData.n); };
 
 export class District {
-  static X = { fogHook, PHOTO, TEX, prefetchModel, WIND, seen, turned, caster, upd, Tufts };
+  static X = { fogHook, PHOTO, TEX, prefetchModel, WIND, seen, turned, caster, uncast, upd, Tufts };
   constructor(ed, d) {
     this.ed = ed; this.d = d; this.group = new THREE.Group(); this.near = []; this.K = new Uint8Array(NX * NZ); this.S = new Uint8Array(NX * NZ); this.lights = []; this.circ = []; this.fl = []; this.sets = []; this.thin = []; this.med = []; this.pl = []; this.inst = []; this.tickers = []; this.signs = new Signs(); this.led = new Geo(512);
     const G = d.ground, F = (R, v, A = this.K) => this.fill(R.map(r => dec(r)), v, A);
@@ -62,7 +64,7 @@ export class District {
   sunk(x, z) { return this.cls(x, z) > 0; }
   // твёрдое: стены домов — общая сетка, столбики и деревянная мелочь — круги
   solid(R, v = 1) { this.fill(R, v, this.S); }
-  solids(put, circ) { put({ x: 0, z: 0, F: { G: this.S, q: Q, nx: NX, nz: NZ, x0: X0, z0: Z0, r: 780, h: 200 }, s: 1, c: 1, n: 0, y0: H0 - 2, y1: H0 + 60 }, 780); for (const [x, z, r, y, h] of this.circ) circ(x, z, r, y, h); }
+  solids(put, circ) { put({ x: 0, z: 0, F: { G: this.S, q: Q, nx: NX, nz: NZ, x0: X0, z0: Z0, r: 780, h: 200 }, s: 1, c: 1, n: 0, y0: H0 - 2, y1: H0 + 60 }, 780); for (const [x, z, r, y, h] of this.circ) circ(x, z, r, y, h); for (const [x, z, r, w, d, h] of this.boxes || []) put({ x, z, hw: w / 2, hd: d / 2, c: Math.cos(r), n: Math.sin(r), y0: H0 - 1, y1: H0 + h }, Math.hypot(w, d) / 2); }
   spawn() { const L = this.ed.traffic.lanes; let b = null, bd = 1e9; for (const l of L) { if (l.i !== l.n - 1 || l.len < 40) continue; for (let s = 10; s < l.len - 10; s += 10) { const q = l.pos(s, 0, {}), e = Math.hypot(q.x - this.start[0], q.z - this.start[1]) - (q.dx * this.start[2] + q.dz * this.start[3]) * 30; if (e < bd) { bd = e; b = { x: q.x, z: q.z, y: q.y, tx: q.dx, tz: q.dz }; } } } return b || { x: 0, z: 0, tx: 0, tz: 1 }; }
   start = [-70, 214, 1, 0.08];
   light(x, z, r = 9, c = '255,214,150', k = 0.5) { this.lights.push([x, z, r, c, k]); }
@@ -135,16 +137,23 @@ export class District {
   }
   // деревья: высота места, где стоит ствол, — по покрытию под ним
   async green() {
-    const P = await loadFlora(prefetchModel), T = this.d.trees, L = this.trees = []; for (let i = 0; i < T.length; i += 5) { const n = this.d.sp[T[i]], x = T[i + 1] / 10, z = T[i + 2] / 10, h = T[i + 4] / 100, t = P.J.trees[n]; if (!t) continue; L.push([n, x, (this.y(x, z) ?? H0) - 0.02, z, T[i + 3] / 100, h]); this.circ.push([x, z, 0.08 + 0.014 * h, H0 - 1, h + 1]); }
-    this.beds = new Beds(this, P, District.X); plant(this, this.beds, L, dec, H0 + 0.12); this.beds.finish(); this.group.add(this.beds.group); this.flora = new Flora(this, P, District.X, this.ed.renderer); this.flora.set(L); this.group.add(this.flora.group);
+    // на самом перекрёстке и на островках у переходов деревьев нет
+    const J = []; for (const n of this.ed.roads.nodes.values()) if (n.cr?.length) J.push([n, n.cr.flatMap(c => c.q)]); const isl = (P, md, x, z) => { for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, s = ((x - a.x) * dx + (z - a.z) * dz) / l; if (s > -0.3 && s < l + 0.3 && Math.abs((z - a.z) * dx - (x - a.x) * dz) / l < md) return true; } return false; }, bad = (x, z) => J.some(([n, q]) => Math.hypot(n.x - x, n.z - z) < 45 && inside(q, x, z)) || this.medP.some(([P, md]) => isl(P, md, x, z));
+    const P = await loadFlora(prefetchModel), T = this.d.trees, L = this.trees = []; for (let i = 0; i < T.length; i += 5) { const n = this.d.sp[T[i]], x = T[i + 1] / 10, z = T[i + 2] / 10, h = T[i + 4] / 100, t = P.J.trees[n]; if (!t || bad(x, z)) continue; L.push([n, x, (this.y(x, z) ?? H0) - 0.02, z, T[i + 3] / 100, h]); this.circ.push([x, z, 0.08 + 0.014 * h, H0 - 1, h + 1]); }
+    this.beds = new Beds(this, P, District.X); plant(this, this.beds, L, dec, H0 + 0.12); streetPlant(this, this.beds, L, dec); this.beds.finish(); this.group.add(this.beds.group); this.flora = new Flora(this, P, District.X, this.ed.renderer); this.flora.set(L); this.group.add(this.flora.group);
+  }
+  // у переходов цветник на разделителе обрывается: дальше до перекрёстка — плитка, там пешеходы ждут зелёного
+  split() {
+    const M = this.med0 = this.med; this.med = []; this.medP = []; const at = (P, s) => { let k = 0; while (k < P.length - 2 && P[k + 1].s < s) k++; const a = P[k], b = P[k + 1], f = clamp((s - a.s) / Math.max(1e-3, b.s - a.s), 0, 1), q = {}; for (const c of ['x', 'y', 'z', 'dx', 'dz', 's']) q[c] = a[c] + (b[c] - a[c]) * f; return q; }, cut = (P, a, b) => [at(P, a), ...P.filter(p => p.s > a + 0.05 && p.s < b - 0.05), at(P, b)];
+    for (const [P, md, a, b] of M) { if (P.length < 2) continue; const s0 = P[0].s, s1 = P[P.length - 1].s, u = a ? s0 + 4.5 : s0, v = b ? s1 - 4.5 : s1; if (v - u < 4) { this.medP.push([P, md]); continue; } if (a) this.medP.push([cut(P, s0, u), md]); if (b) this.medP.push([cut(P, v, s1), md]); this.med.push([a || b ? cut(P, u, v) : P, md]); }
   }
   async build() {
-    this.fm = facMat(); this.cm = facMat(true); this.gl = glsMat(); const t0 = performance.now(); let last = t0; const step = async (s) => { if (performance.now() - last > 60) { this.flush(); if (s) this.ed.busy(s); await new Promise(r => setTimeout(r, 0)); last = performance.now(); } };
-    this.groundMeshes(); await step('Строю Ташкент-Сити: улицы и парк…'); this.water(); this.horizon(); await buildAll(this, step); this.flush(); this.pack(); this.ed.busy('Сажаю деревья…'); await this.green(); this.ledM = this.mesh(this.led, this.fm, false); if (this.ledM) this.ledM.name = 'led'; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); for (const G of this.signs.C.values()) this.nearMesh(G, this.fm, 170, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); this.ed.scene.add(this.group); this.ms = Math.round(performance.now() - t0);
+    this.split(); this.fm = facMat(); this.cm = facMat(true); this.gl = glsMat(); const t0 = performance.now(); let last = t0; const step = async (s) => { if (performance.now() - last > 60) { this.flush(); if (s) this.ed.busy(s); await new Promise(r => setTimeout(r, 0)); last = performance.now(); } };
+    this.groundMeshes(); await step('Строю Ташкент-Сити: улицы и парк…'); this.water(); this.horizon(); await buildAll(this, step); this.flush(); this.pack(); this.ed.busy('Сажаю деревья…'); await this.green(); this.ledM = this.mesh(this.led, this.fm, false); if (this.ledM) this.ledM.name = 'led'; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); for (const G of this.signs.C.values()) this.nearMesh(G, this.fm, 170, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); this.crowd = new Crowd(this, District.X); this.ed.scene.add(this.group); this.ms = Math.round(performance.now() - t0);
   }
   refresh(E, cam, w, night, t, P) {
     this.flora?.frame(cam); this.flora?.refresh(cam, w, seen, turned); this.beds?.refresh(cam, w, seen, turned, P);
     NT.value = night; TM.value = t; if (this.fount) this.fount.material.userData.sun.value = 0.35 + 0.65 * (1 - night); if (this.ledM) this.ledM.visible = night > 0.03; if (this.hz) { this.hz.visible = night > 0.03; this.hz.material.uniforms.uR.value = Math.max(1, (typeof innerHeight === 'number' ? innerHeight : 800) * Math.min(2, globalThis.devicePixelRatio || 1) / 900); } const c = cam.position; if (!this.ey || Math.hypot(c.x - this.ey.x, c.y - this.ey.y, c.z - this.ey.z) > 3 || turned(w, this.ew)) { this.ey = { x: c.x, y: c.y, z: c.z }; this.ew = w; this.sift(c, w); for (const [m, b, T] of this.thin) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), t = Math.sqrt(dx * dx + dy * dy + dz * dz) * 0.00036; let k = 0; while (k < THIN.length && THIN[k] >= t) k++; m.userData.n = T[k]; m.geometry.setDrawRange(0, T[k]); } } for (const [m, b, r] of this.near) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), d2 = dx * dx + dy * dy + dz * dz, q = m.visible ? r * 1.06 : r; m.visible = d2 < q * q; } for (const f of this.tickers) f(t, night, E);
   }
-  dispose() { this.flora?.dispose(); this.beds?.dispose(); if (this.ed.ter.over === this) { this.ed.ter.over = null; this.ed.ter.cull(); } this.group.parent?.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); for (const m of [this.fm, this.cm, this.gl, this.gm, this.wm, this.fount?.material]) m?.dispose(); this.signs.dispose(); this.lmT?.dispose(); LM.uLM.value = null; this.near = []; }
+  dispose() { this.crowd?.dispose(); this.flora?.dispose(); this.beds?.dispose(); if (this.ed.ter.over === this) { this.ed.ter.over = null; this.ed.ter.cull(); } this.group.parent?.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); for (const m of [this.fm, this.cm, this.gl, this.gm, this.wm, this.fount?.material]) m?.dispose(); this.signs.dispose(); this.printM?.userData.free(); this.lmT?.dispose(); LM.uLM.value = null; this.near = []; }
 }

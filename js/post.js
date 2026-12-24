@@ -6,7 +6,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 // «битый» пиксель (деление на ноль на видеокарте): через свечение он гасил весь экран. Проверяются сами биты числа — такую проверку видеокарта не выкинет
-const OK = 'bool bad(vec3 c) { uvec3 b = floatBitsToUint(c) & uvec3(0x7f800000u); return b.x == 0x7f800000u || b.y == 0x7f800000u || b.z == 0x7f800000u; }';
+// (счёт — обязательно в 32 битах, highp: в 16 битах, как на многих телефонах, «битой» выходила бы каждая точка)
+const OK = 'bool bad(highp vec3 c) { highp uvec3 b = floatBitsToUint(c) & uvec3(0x7f800000u); return b.x == 0x7f800000u || b.y == 0x7f800000u || b.z == 0x7f800000u; }';
 const HIGH = `uniform sampler2D tDiffuse; uniform vec3 defaultColor; uniform float defaultOpacity, luminosityThreshold, smoothWidth; varying vec2 vUv; ${OK}
   void main() { vec4 t = texture2D(tDiffuse, vUv); t = bad(t.rgb) ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(clamp(t.rgb, 0.0, 400.0), 1.0); float v = dot(t.rgb, vec3(0.299, 0.587, 0.114)); gl_FragColor = mix(vec4(defaultColor, defaultOpacity), t, smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, v)); }`;
 const VS3 = 'precision highp float; in vec3 position; in vec2 uv; out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -30,7 +31,7 @@ export class Post {
     const o = { depthBuffer: false, type: THREE.UnsignedByteType }; this.ldr = new THREE.WebGLRenderTarget(4, 4, o); this.str = new THREE.WebGLRenderTarget(4, 4, o);
     this.bloom = new Glow(new THREE.Vector2(256, 256), 0.6, 0.5, 0.9); this.quad = new FullScreenQuad(null);
     this.tone = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { tDiffuse: { value: null }, tBloom: { value: null }, toneMappingExposure: { value: 1 }, uT: { value: 0 } }, vertexShader: VS3,
-      fragmentShader: `precision highp float; uniform sampler2D tDiffuse, tBloom; uniform float uT;
+      fragmentShader: `precision highp float; precision highp int; uniform highp sampler2D tDiffuse, tBloom; uniform float uT;
         #include <tonemapping_pars_fragment>
         #include <colorspace_pars_fragment>
         in vec2 vUv; out vec4 oC; ${OK}

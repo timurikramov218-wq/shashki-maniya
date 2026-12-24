@@ -97,6 +97,7 @@ export class City {
       if (o.k === 'bush') continue; const b = e.objs.trees.bound(o), rk = o.k === 'rock' || o.k === 'cliff'; if (rk && o.sc < 0.7) continue; circ(o.x, o.z, rk ? b[0] * 0.85 : o.k === 'cypress' ? 0.45 : o.k === 'baobab' ? 1.5 * o.sc : 0.34 * Math.max(0.7, o.sc), o.y - 1, Math.max(b[1], 2)); }
     e.tc?.solids(put, circ); e.objs.props.syncLots(); e.objs.props.lots.solids(put); for (const [x, z, y] of e.roads.lampPts || []) circ(x, z, 0.13, y, 6); for (const n of e.roads.nodes.values()) for (const [x, z] of n.posts || []) circ(x, z, 0.12, n.y, 5);
   }
+  addCirc(x, z, r, y, h) { const o = { x, z, r, y0: y, y1: y + h }; for (let j = cel(z - r); j <= cel(z + r); j++) for (let i = cel(x - r); i <= cel(x + r); i++) { const k = key(i, j); let L = this.S.get(k); if (!L) this.S.set(k, L = []); L.push(o); } }
   // пересекает ли круг что-то твёрдое
   near(cx, cz, rad, y, fn) {
     const L = this.S.get(key(cel(cx), cel(cz))); if (!L) return;
@@ -167,6 +168,6 @@ export class City {
     if (P && e.locked && e.slot === 'city' && (this.liveT += dt) > 120) { this.liveT = 0; e.live().then(q => { if (q && this.on) { this.fresh(P); e.toast('Город обновился: автор его поменял'); } }); }
     if (dt > 0) this.clock.update(dt); const nt = this.clock.L.night || 0;
     if (P) this.play.update(dt, x, z, P);
-    if (P) { const fx = Math.sin(P.psi), fz = Math.cos(P.psi); e.traffic.update(dt, E, { x, y: P._y, z, fx, fz, v: P.vx, len: 4.7, wid: 1.95 }, nt); e.objs.props.lots.step(dt, { x, y: P._y, z, v: P.vx, go: P.thr > 0.05 || P.brk > 0.05 }); } else e.traffic.update(dt, E, null, nt);
+    if (P) { const fx = Math.sin(P.psi), fz = Math.cos(P.psi); const C = { x, y: P._y, z, fx, fz, v: P.vx, len: 4.7, wid: 1.95 }; e.traffic.update(dt, E, C, nt); e.tc?.crowd?.update(dt, this, this.camera, w, E, C); e.objs.props.lots.step(dt, { x, y: P._y, z, v: P.vx, go: P.thr > 0.05 || P.brk > 0.05 }); } else { e.traffic.update(dt, E, null, nt); e.tc?.crowd?.update(dt, this, this.camera, w, E, null); }
   }
 }

@@ -384,6 +384,103 @@ for i, (x, z, r) in enumerate(lamps):
         else: continue
         bench.append([u, v, r]); BG.add(u, v); NEW.append(q.buffer(.3)); break
 print('велостоянок', len(rack), 'велосипедов', bikes, 'самокатов', sct, 'гидрантов', hyd, 'скамеек стало', n0, '→', len(bench))
+# ---------- тротуары вдоль улиц ----------
+# У бордюра — полоса убранства: клумбы в каменных бортах, скамейки, урны, вазоны, фонари, световые щиты; за тротуаром — цветники у деревьев и ленты цветов по краю газона.
+# Для прохода остаётся не меньше 1,6 м. Всё своим счётчиком случайности, чтобы остальной город не менялся
+V = random.Random(52); YX = unary_union([p for p in (lambda q: q.geoms if hasattr(q, 'geoms') else [q])(asphY.intersection(walk.buffer(.15))) if p.area > 1.5]).buffer(3.4); WK = walk.difference(asph.buffer(.3)).difference(base.buffer(.5)).difference(CROSS).difference(YX); prepare(WK)
+OBS += [n for n in NEW]; OT = STRtree(OBS); JR = [(u, v, max(CW[t] for t, l in lines if l.distance(Point(u, v)) < 1.5) + 13.5) for u, v in JP]
+class Taken:                                              # занятые новыми предметами места — по клеткам
+    def __init__(s): s.d = {}
+    def cells(s, q): a, b, c, d = q.bounds; return [(i, j) for i in range(int(a // 6), int(c // 6) + 1) for j in range(int(b // 6), int(d // 6) + 1)]
+    def append(s, q):
+        for k in s.cells(q): s.d.setdefault(k, []).append(q)
+    def hit(s, q): return any(n.intersects(q) for k in s.cells(q) for n in s.d.get(k, ()))
+N2 = Taken()
+def clr(q, A=WK): return A.contains(q) and not any(OBS[i].intersects(q) for i in OT.query(q)) and not N2.hit(q)      # место свободно: ни старых предметов, ни новых
+def side_at(l, s, sd):                                    # точка оси, ход этой стороны (dx, dz); вправо от хода — (−dz, dx)
+    m = l.interpolate(s); p, q = l.interpolate(max(0, s - .5)), l.interpolate(min(l.length, s + .5)); e = math.hypot(q.x - p.x, q.y - p.y) or 1; return m.x, m.y, (q.x - p.x) / e * sd, (q.y - p.y) / e * sd
+near_j = lambda x, z: any(math.hypot(x - u, z - v) < r for u, v, r in JR)
+sbed, pot, clit, tpit, rib, stop, kiosk, SF = [], [], [], [], [], [], [], {'bul': 1.35, 'st4': 1.0, 'street': .95}
+# остановки: где они и есть на карте, у ближайшего проспекта; навес у дальнего края тротуара, перед ним проход
+CARP = [(o[2], o[3]) for o in objs if o[1].startswith('m_')]
+for px, pz, nm in ((501.3, 157.4, 'Davlat konservatoriyasi'), (529.7, 606.5, "Oʻzbekiston"), (512.9, -366.4, 'Alisher Navoiy'), (-315.8, -568, 'Milliy teatr'), (-471.3, 454.3, "Xalqlar Doʻstligi"), (-538.7, -119.6, 'Rassomchilik kolleji'), (55.5, -540.9, 'Markaziy telegraf'), (-56.6, -571.2, 'Markaziy telegraf'), (505.1, -188.2, 'Paxtakor'), (-337.4, 549.6, "Xalqlar Doʻstligi"), (436.2, -524, 'Alisher Navoiy muzeyi')):
+    t, l = min(((t, l) for t, l in lines if t == 'bul'), key=lambda a: a[1].distance(Point(px, pz))); s0 = l.project(Point(px, pz)); mx, mz, dx, dz = side_at(l, s0, 1); sd = 1 if (px - mx) * -dz + (pz - mz) * dx > 0 else -1
+    for k in range(0, 60):
+        s = s0 + (k // 2 + 1) * (1 if k % 2 else -1) * 1.5
+        if s < 16 or s > l.length - 16: continue
+        mx, mz, dx, dz = side_at(l, s, sd); o = CW[t] + SW[t] - 1.02; x, z = mx - dz * o, mz + dx * o; r = math.atan2(dz, -dx); q = rect(x, z, r, 5.2, 1.75)
+        if near_j(mx, mz) or not clr(q) or any(abs((a - x) * dx + (b - z) * dz) < 11 and abs((a - x) * -dz + (b - z) * dx) < 7 for a, b in CARP): continue
+        stop.append([x, z, r, nm]); N2.append(q.buffer(.4)); f = CW[t] + 1; N2.append(rect(mx - dz * f, mz + dx * f, r, 9, 1.5)); break
+    else: print('  нет места остановке', nm)
+# киоски: на широких мощёных местах сразу за тротуаром; кофе, мороженое, цветы, вода и сладости
+OP2 = OPEN.difference(walk.buffer(-.05)); prepare(OP2); KG = Grid(60); cand = []
+for (t, l) in lines:
+    for sd in (1, -1):
+        for i in range(int(l.length / 6)):
+            s = 10 + i * 6
+            if s > l.length - 10: break
+            mx, mz, dx, dz = side_at(l, s, sd); o = CW[t] + SW[t] + 2.3; cand.append((V.random(), mx - dz * o, mz + dx * o, math.atan2(dz, -dx), mx, mz))
+for _, x, z, r, mx, mz in sorted(cand):
+    if len(kiosk) >= 16: break
+    if KG.near(x, z, 105) or near_j(mx, mz) or not clr(rect(x, z, r, 4.6, 4.2), OP2) or Park.distance(Point(x, z)) > 400: continue
+    kiosk.append([x, z, r, len(kiosk) % 4]); KG.add(x, z); N2.append(rect(x, z, r, 3.6, 3.4))
+# цветники и решётки у уличных деревьев, что стоят в плитке
+for i in range(n1, n2):
+    x, z = trees[i][1] / 10, trees[i][2] / 10
+    if not contains_xy(OPEN, x, z): continue
+    r = along(x, z); kd = 0 if hsh(round(x / 70), round(z / 70), 21) < .68 else 1; w = 1.62 if kd == 0 else 1.5; q = rect(x, z, r, w, w)
+    if not OPEN.contains(q) or any(OBS[j].intersects(q) and not OBS[j].contains(Point(x, z)) for j in OT.query(q)) or N2.hit(q): continue
+    tpit.append([x, z, r, w, kd, V.randrange(1000)]); N2.append(q.buffer(.1))
+# полоса у бордюра
+GR = grass.buffer(.04); prepare(GR)
+PAT = [('B', 'S', 'U', 'L', 'P', 'S', 'B'), ('B', 'P', 'B', 'L', 'B', 'P', 'B'), ('H', 'S', 'L', 'S', 'U', 'H'), ('P', 'P', 'B', 'L', 'B', 'P', 'P'), ('B', 'C', 'B', 'L', 'S', 'U', 'B'), ('B', 'S', 'U', 'P', 'B')]; LEN = {'S': 2.05, 'U': .5, 'L': .5, 'P': 1.05, 'C': .4}; wide = {'B': 1, 'H': 1}
+for (t, l) in lines:
+    w = SF[t]; off0 = CW[t] + .36 + w / 2
+    for sd in (1, -1):
+        runs_, cur = [], None; s = 8.0
+        while s < l.length - 8:                           # где вдоль бордюра подряд свободно
+            mx, mz, dx, dz = side_at(l, s, sd); x, z = mx - dz * off0, mz + dx * off0; ok = not near_j(mx, mz) and clr(rect(x, z, math.atan2(dz, -dx), .62, w))
+            if ok: cur = [s, s] if cur is None else [cur[0], s]
+            elif cur: runs_.append(cur); cur = None
+            s += .5
+        if cur: runs_.append(cur)
+        for a, b in runs_:
+            T1 = b - a; blk = hsh(int(a // 95), sd, round(l.coords[0][0]) % 89, round(l.coords[0][1]) % 83); sch = int(blk * 997) % 8
+            P0 = PAT[int(blk * 6) % 6] if T1 > 21 else ('B', 'S', 'U', 'P', 'B') if T1 > 15 else ('B', 'S', 'U') if T1 > 8 else ('B',) if T1 > 3.4 else ('P',) if T1 > 1.3 else ()
+            if not P0: continue
+            fix = sum(LEN.get(k, 0) for k in P0); nb = sum(k in wide for k in P0); gaps = [.55 if q == 'U' else 1.25 for q in P0[1:]]; L1 = max(2.4, min(7.6, (T1 - fix - sum(gaps)) / nb)) if nb else 0; tot = fix + L1 * nb + sum(gaps); extra = max(0, T1 - tot) / max(1, len(gaps)) if T1 > tot else 0
+            if extra > 2.2: extra = 2.2
+            u = a + max(0, (T1 - tot - extra * len(gaps)) / 2)
+            for i, k in enumerate(P0):
+                L2 = L1 if k in wide else LEN[k]
+                if u + L2 > b + .4: break
+                mx, mz, dx, dz = side_at(l, u + L2 / 2, sd); x, z = mx - dz * off0, mz + dx * off0; ra, rb = math.atan2(dz, -dx), math.atan2(-dz, dx); q = rect(x, z, ra, L2, w)
+                if clr(q):
+                    if k in wide: sbed.append([x, z, ra, L2, w, 1 if k == 'H' else 0, sch, V.randrange(1000)])
+                    elif k == 'S': bench.append([x, z, rb, 1])
+                    elif k == 'U': bins.append([x, z, rb, 1])
+                    elif k == 'L':
+                        if any(p.distance(Point(x, z)) < 7 for p in SL): u += L2 + 1.2; continue
+                        lamps.append([x, z, ra])
+                    elif k == 'P': pot.append([x, z, ra, sch % 3])
+                    elif k == 'C': clit.append([x, z, math.atan2(-dx, -dz), V.randrange(8)])
+                    N2.append(q.buffer(.05))
+                u += L2 + (gaps[i] + extra if i < len(gaps) else 0)
+        # ленты цветов по краю газона сразу за тротуаром
+        s, cur = 6.0, []
+        def flush_():
+            if len(cur) > 3: rib.append([sch_[0], [[q[0], q[1]] for q in cur]])
+            cur.clear()
+        sch_ = [0]; run = 0
+        while s < l.length - 6:
+            mx, mz, dx, dz = side_at(l, s, sd); o = CW[t] + SW[t] + .5; x, z = mx - dz * o, mz + dx * o; q = rect(x, z, math.atan2(dz, -dx), 1.02, .74)
+            if GR.contains(q) and not any(OBS[j].intersects(q) for j in OT.query(q)) and not N2.hit(q) and run < 17:
+                if not cur: sch_[0] = int(hsh(int(s // 95), sd, round(l.coords[0][0]) % 89, round(l.coords[0][1]) % 83) * 997) % 8
+                cur.append((x, z)); run += 1
+            else: flush_(); run = run + 1 if 17 <= run < 19 else 0
+            s += 1
+        flush_()
+print('тротуары: клумб', len(sbed), 'скамеек', len(bench), 'вазонов', len(pot), 'фонарей', len(lamps), 'урн', len(bins), 'щитов', len(clit), 'у деревьев', len(tpit), 'лент', len(rib), round(sum(len(q[1]) for q in rib)), 'м, остановок', len(stop), 'киосков', len(kiosk))
 # ---------- запись ----------
 def enc(r, k=100):                                      # кольцо: сантиметры, разности
     o = []; px = pz = 0
@@ -401,6 +498,11 @@ for k, s in LAY.items():
         c = s.intersection(b)
         if not c.is_empty: o += [rings(p) for p in polys(c)]
     ground[k] = o
+# дорожки, по которым ходят прохожие: осевые из открытой карты, разрезанные в местах пересечений (тротуары улиц добавляет сама игра)
+fw = []
+for l in unary_union([l for l, w, h in foot] + [LineString(P) for _, a, P, w in bridges if not a]).geoms:
+    if l.length > 1.2 and l.intersects(land): fw.append(enc(list(l.simplify(.12).coords), 10))
+print('дорожки', len(fw), round(sum(math.hypot(x, z) for r in fw for x, z in zip(r[2::2], r[3::2])) / 10), 'м')
 cut = [Polygon([g(-600, -100), g(-215, -100), g(-190, 22), g(0, 22), g(0, -400), g(-600, -400)])]      # банки и метро — отдельно от Boulevard
 blocks = [(zone(p), p) for q in polys(REG) for p in (polys(q.intersection(cut[0])) + polys(q.difference(cut[0])))]; ground['pave'] = []       # [номер плитки, кольца…]
 for z, q in blocks:
@@ -432,6 +534,7 @@ r1 = lambda q: [round(v, 2) for v in q]
 tc = {'src': '© участники OpenStreetMap (ODbL)', 'sp': SP, 'trees': [v for t in trees for v in t], 'pk': sorted(pk), 'ground': ground, 'curbs': curbs, 'lake': rings(lake.simplify(.05)), 'lakeIn': [rings(p) for p in polys(lake.buffer(-5).simplify(.15))], 'pool': [rings(p) for p in polys(pool)], 'reg': [rings(p.simplify(.4)) for p in polys(REG)], 'park': rings(Park.simplify(.2)),
       'b': B, 'part': Pt, 'outer': outer, 'bridge': [[i, rings(a) if a else 0, [r1(q) for q in P], w] for i, a, P, w in bridges], 'stairs': [[[r1(q) for q in P], w] for P, w in stairs], 'shel': [rings(a) for a in shel],
       'bench': [r1(q) for q in bench], 'rack': [r1(q) for q in rack], 'lamp': [r1(q) for q in lamps], 'bins': [r1(q) for q in bins], 'info': [r1(q) for q in info], 'marks': [r1(q) for q in marks],
+      'sbed': [r1(q) for q in sbed], 'pot': [r1(q) for q in pot], 'clit': [r1(q) for q in clit], 'tpit': [r1(q) for q in tpit], 'rib': [[k, enc([(a, b) for a, b in q], 100)] for k, q in rib], 'stop': [[*r1(q[:3]), q[3]] for q in stop], 'kiosk': [r1(q) for q in kiosk], 'fw': fw,
       'cyc': [[r1(q) for q in pts(w)] for w in ways if T(w).get('highway') == 'cycleway'], 'trk': [[r1(q) for q in l.coords] for l in trk], 'hedge': [rings(p) for p in polys(hedge)], 'play': [rings(a) for a in L['play']], 'court': [rings(a) for a in L['court']]}
 def pack(b): c = zlib.compressobj(9, zlib.DEFLATED, -15); return 'z:' + base64.b64encode(c.compress(b) + c.flush()).decode()
 NV = 513; H = bytearray()

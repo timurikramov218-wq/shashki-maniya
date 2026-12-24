@@ -197,6 +197,8 @@ export class EdRoads {
     for (const m of [this.M.grass, this.M.gravel, this.M.conc, this.M.dirt, this.M.stone]) for (const t of [m.map, m.normalMap]) if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
     this.bm = ed.objs.M; this.W = ed.objs.W; this.CH = []; this.tun = new Tunnels(ed, this.M.conc); this.lampL = new PropLayer(ed); this.group.add(this.lampL.group); this.sig = new Signals(ed, this.SIGT); this.group.add(this.sig.group); this.group.add(this.tun.group);
   }
+  // два светофора с короткой улицей между ними переключаются вместе — иначе перемычка запирается
+  twins() { if (!this.ed.tc) return; for (const n of this.nodes.values()) n.sid = n.id; for (const c of this.CH) { const a = this.nodes.get(c.na), b = this.nodes.get(c.nb); if (!a?.tl || !b?.tl || a === b || Math.hypot(a.x - b.x, a.z - b.z) > 110) continue; a.sid = b.sid = Math.min(a.sid, b.sid); } }
   // светофоры на перекрёстках и те, что поставлены предметом (они работают вместе с ближайшим перекрёстком)
   signals(e, w) {
     if (this.sigDirty) { this.sigDirty = false; const L = this.sigL.slice(), id = o => o.i % 97;
@@ -333,7 +335,7 @@ export class EdRoads {
       }
       if (n.kind === 'junc' || n.kind === 'end') this.junction(n);
     }
-    const chains = this.CH = this.chains(); chains.forEach(c => { c.done = false; }); for (const c of [...chains].sort((p, q) => p.edges.some(e => e.bs) - q.edges.some(e => e.bs))) { this.profile(c); c.done = true; }   // мосты — последними: они знают высоту дорог под собой
+    const chains = this.CH = this.chains(); chains.forEach(c => { c.done = false; }); this.twins(); for (const c of [...chains].sort((p, q) => p.edges.some(e => e.bs) - q.edges.some(e => e.bs))) { this.profile(c); c.done = true; }   // мосты — последними: они знают высоту дорог под собой
     // геометрия
     const G = { asph: new GB(4), dirt: new GB(), mark: new GB(), pave: new GB(), trim: new GB(), grass: new GB(), gravel: new GB(), conc: new GB(), pole: new GB(), steel: new GB(), stone: new GB() };
     this.medL = []; const corr = new Map(), lamps = [], pk = this.ed.tc?.d.pk && new Set(this.ed.tc.d.pk); this.sigL = [];
@@ -477,7 +479,7 @@ export class EdRoads {
       else if (R.sh > 0) rib(G.gravel, p, sd * hw, -0.03, sd * ho, -0.03, { us: 1.3, f: 'u' });
     }
     // разделитель: газон на бордюре (проспект), бетонный отбойник (автострада)
-    if (R.city && md > 0) { { for (let a = 0; a + 1 < p.length;) { const cv = p[a].tu > 0; let b = a + 1; while (b + 1 < p.length && (p[b].tu > 0) === cv) b++; if (this.ed.tc && !cv) this.ed.tc.med.push([p.slice(a, b + 1), md]); else { if (!cv) this.medL.push([p.slice(a, b + 1), md]); rib(cv ? G.pave : G.grass, p.slice(a, b + 1), -md, 0.15, md, 0.15, { world: true, us: 3, f: 'u' }); } a = b; } }   // в туннеле посередине плитка, а не газон
+    if (R.city && md > 0) { { for (let a = 0; a + 1 < p.length;) { const cv = p[a].tu > 0; let b = a + 1; while (b + 1 < p.length && (p[b].tu > 0) === cv) b++; if (this.ed.tc && !cv) this.ed.tc.med.push([p.slice(a, b + 1), md, a === 0 && !!o.mk?.na, b === p.length - 1 && !!o.mk?.nb]); else { if (!cv) this.medL.push([p.slice(a, b + 1), md]); rib(cv ? G.pave : G.grass, p.slice(a, b + 1), -md, 0.15, md, 0.15, { world: true, us: 3, f: 'u' }); } a = b; } }   // в туннеле посередине плитка, а не газон
       for (const sd of [-1, 1]) rib(G.trim, p, sd * md, 0.15, sd * md, 0, { vy: true, c: CURB, f: sd }); }
     else if (md > 0) { rib(G.conc, p, -0.3, 0.01, -0.12, 0.9); rib(G.conc, p, -0.12, 0.9, 0.12, 0.9); rib(G.conc, p, 0.12, 0.9, 0.3, 0.01); }
     if (!R.dirt) chainMarks(G.mark, p, R, o.mk);
@@ -542,7 +544,7 @@ export class EdRoads {
     if (n.tl && k >= 3) {
       const ref = L[0];
       for (const l of L) {
-        const grp = Math.abs(l.dx * ref.dx + l.dz * ref.dz) > 0.7 ? 0 : 1, so = sigOff(grp, n.id), t = l.T + 1.3, u = -(l.w + 0.75), px = n.x + l.dx * t + l.nx * u, pz = n.z + l.dz * t + l.nz * u, py = y + (l.R.sw > 0 ? 0.15 : 0);
+        const grp = Math.abs(l.dx * ref.dx + l.dz * ref.dz) > 0.7 ? 0 : 1, so = sigOff(grp, n.sid ?? n.id), t = l.T + 1.3, u = -(l.w + 0.75), px = n.x + l.dx * t + l.nx * u, pz = n.z + l.dz * t + l.nz * u, py = y + (l.R.sw > 0 ? 0.15 : 0);
         l.grp = grp; (n.posts ||= []).push([px, pz]); this.sigL.push({ x: px, y: py, z: pz, r: Math.atan2(-l.dx, -l.dz), so });   // модель: стрела — влево по ходу, над полосами
       }
     }
