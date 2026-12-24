@@ -36,7 +36,7 @@ const lean = (m, T) => { const g = m.geometry; m.userData.n = T[THIN.length]; m.
 export class District {
   static X = { fogHook, PHOTO, TEX, prefetchModel, WIND, seen, turned, caster, uncast, upd, Tufts };
   constructor(ed, d) {
-    this.ed = ed; this.d = this.d0 = d; this.group = new THREE.Group(); this.near = []; this.K = new Uint8Array(NX * NZ); this.S = new Uint8Array(NX * NZ); this.lights = []; this.circ = []; this.fl = []; this.sets = []; this.thin = []; this.med = []; this.pl = []; this.inst = []; this.tickers = []; this.signs = new Signs(); this.led = new Geo(512); this.solo = ed.slot === 'tc';   // solo — отдельная карта; иначе район стоит внутри города игрока: без своей дальней земли и фона
+    this.ed = ed; this.d = this.d0 = d; this.group = new THREE.Group(); this.near = []; this.K = new Uint8Array(NX * NZ); this.S = new Uint8Array(NX * NZ); this.lights = []; this.circ = []; this.fl = []; this.sets = []; this.thin = []; this.med = []; this.pl = []; this.inst = []; this.tickers = []; this.grow = []; this.signs = new Signs(); this.led = new Geo(512); this.solo = ed.slot === 'tc';   // solo — отдельная карта; иначе район стоит внутри города игрока: без своей дальней земли и фона
     const G = d.ground, F = (R, v, A = this.K) => this.fill(R.map(r => dec(r)), v, A);
     for (const k of ['pave', 'grass', 'flower', 'asph', 'cyc', 'play', 'court']) for (const q of G[k]) F(k === 'pave' ? q.slice(1) : q, CL[k]);
     this.B = new Map(); this.P = new Map(); const ring = r => clean(dec(r).reverse(), 1, 0.06);

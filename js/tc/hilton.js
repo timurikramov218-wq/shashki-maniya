@@ -1,6 +1,7 @@
 // Ташкент-Сити — юг парка: гостиничная башня с волнистым узорным подиумом, конгресс-холл и оперный театр.
 import { H0, clamp, lerp, frame, frAt, fillet, path, strip, ring, band, flat, off, obb, quad, box, cyl, bar, rect, prof, walls, tube, len2, area, clean } from './kit.js';
 import { def } from './mat.js';
+import { HILTON } from './brands.js';
 
 def('hilG', 'glass', { mv: 0.05, mh: 0.05, sp: 1.05, f0: 0.34, tilt: 0.01, fr: 0x7d93a8, sc: 0x24425e, lit: 0.4, bl: 0.35, lc: 0xffd9a0, dk: 0.3 });
 def('hilD', 'glass', { mv: 0.05, mh: 0.05, sp: 0.9, f0: 0.2, tilt: 0.008, fr: 0x39424c, sc: 0x141b22, lit: 0.12, dk: 0.6, lc: 0xffd9a0 });
@@ -48,13 +49,13 @@ export function hilton(D) {
     const l = v => M - lerp(5.2, 7.4, v) + 2.9 * Math.sin(Math.PI * Math.pow(v, 0.8)) - 3.6 * Math.pow(1 - v, 5), r = v => M + lerp(7.6, 4.6, v) - 3.4 * Math.sin(Math.PI * Math.pow(v, 1.1)) + 4.2 * Math.pow(1 - v, 4);
     G.s('hilD', 0x3b4d5e, 1.5, fh, 21); for (let j = 0; j < m; j++) { const a = j / m, c = (j + 1) / m; G.q(F.p(l(a), a * H, 0.33), F.p(r(a), a * H, 0.33), F.p(r(c), c * H, 0.33), F.p(l(c), c * H, 0.33), F.n, l(a) / 1.5, a * H / fh, r(a) / 1.5, c * H / fh);
       for (const [e, sd] of [[l, -1], [r, 1]]) { const u = e(a), w = e(c), d1 = 1.05, th = 0.55; G.s('rib', 0xfff0d8); G.q(F.p(Math.min(u, u + sd * th), a * H, d1), F.p(Math.max(u, u + sd * th), a * H, d1), F.p(Math.max(w, w + sd * th), c * H, d1), F.p(Math.min(w, w + sd * th), c * H, d1), F.n, 0, 0, 1, 1); G.s('white', 0xdfe3e6); const A = [F.p(u, a * H, 0.3), F.p(u, a * H, d1), F.p(w, c * H, d1), F.p(w, c * H, 0.3)], B = [F.p(u + sd * th, a * H, d1), F.p(u + sd * th, a * H, 0), F.p(w + sd * th, c * H, 0), F.p(w + sd * th, c * H, d1)]; if (sd < 0) { G.qn(A[1], A[0], A[3], A[2]); G.qn(B[1], B[0], B[3], B[2]); } else { G.qn(...A); G.qn(...B); } G.s('hilD', 0x3b4d5e, 1.5, fh, 21); } }
-    D.signs.add('HILTON', F, M - 0.4, H - 4.6, 0.95, 2.6, { c: '#ffffff', ls: 0.12 });
+    D.signs.logo(HILTON, F, M - 1.15, H - 4.4, 0.95, 2.65, { t: 0.16 });
   }
   G.s('metal', 0x9aa2aa); box(G, T.x - 6, top - 2, T.z, 9, 3.2, 7, -Math.atan2(T.s, T.c)); box(G, T.x + 8, top - 2, T.z + 1, 6, 2.6, 6, -Math.atan2(T.s, T.c));
   // терраса на крыше подиума: перила, лежаки не видны снизу — только стекло
   const RQ = ring(L.W, -3); p.glass.s('smooth', 0xcfe3ea).ao(0.5); strip(p.glass, path(RQ, 6), () => [0, L.roof], () => [0, L.roof + 1.1]);
   // въезд: навес с севера (к улице) и вывеска
-  const f = frame(C[2], C[3], H0), mid = f.len / 2; D.signs.add('HILTON', frAt(...((q) => [q[0], q[2]])(f.p(mid, 0, 3.2)), Math.atan2(f.nx, f.nz), 0, 0), 0, L.yB[0] + 1, 0.2, 0.9, { c: '#fff3dc' });
+  const f = frame(C[2], C[3], H0), mid = f.len / 2; D.signs.logo(HILTON, frAt(...((q) => [q[0], q[2]])(f.p(mid, 0, 3.2)), Math.atan2(f.nx, f.nz), 0, 0), 0, L.yB[0] + 0.9, 0.2, 1.35, { t: 0.08 });
   for (const s of [-1, 0, 1]) { const q = f.p(mid + s * 22, 0, 1.5); D.light(q[0], q[2], 17, '255,205,140', 0.6); }
   const e = frame(C[0], C[1], H0); for (const s of [0.2, 0.5, 0.8]) { const q = e.p(e.len * s, 0, 1); D.light(q[0], q[2], 15, '255,205,140', 0.5); }
 }

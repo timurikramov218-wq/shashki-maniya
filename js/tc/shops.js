@@ -113,7 +113,7 @@ export function shops(D) {
   furniture(D); return free.length;
 }
 // ---------- мебель террас ----------
-function chair(G, x, z, r, k) {
+export function chair(G, x, z, r, k) {
   const F = frAt(x, z, r, 0.48, 0); if (k === 0) { G.s('smooth', 0xc9cccd); for (const u of [0.02, 0.43]) for (const d of [-0.22, 0.2]) bar(G, F, u, u + 0.03, 0, d < 0 ? 0.86 : 0.66, d, d + 0.03, 'flrk'); for (let i = 0; i < 5; i++) bar(G, F, 0.03, 0.45, 0.43, 0.455, -0.2 + i * 0.085, -0.13 + i * 0.085, 'ftb'); for (let i = 0; i < 5; i++) bar(G, F, 0.07 + i * 0.077, 0.115 + i * 0.077, 0.47, 0.82, -0.215, -0.2, 'fk'); bar(G, F, 0.02, 0.46, 0.82, 0.87, -0.22, -0.19, 'fktb'); for (const u of [0.0, 0.43]) bar(G, F, u, u + 0.05, 0.65, 0.675, -0.22, 0.23, 'ftlrb'); return; }
   const wd = k === 1 ? 0x2a2523 : 0x8a5a34, cu = k === 1 ? 0xd9c7a4 : 0xe7e2d6; G.s('smooth', wd); for (const u of [0.02, 0.42]) for (const d of [-0.2, 0.19]) bar(G, F, u, u + 0.04, 0, d < 0 ? 0.84 : 0.42, d, d + 0.04, 'flrk'); bar(G, F, 0.02, 0.46, 0.39, 0.43, -0.2, 0.23, 'flrkb'); G.s('cloth', cu); bar(G, F, 0.03, 0.45, 0.43, 0.49, -0.17, 0.22, 'flrkt'); if (k === 1) { G.s('hedge', 0xb99a6a); bar(G, F, 0.05, 0.43, 0.56, 0.84, -0.2, -0.175, 'fk'); } else { G.s('cloth', cu); bar(G, F, 0.05, 0.43, 0.52, 0.82, -0.2, -0.15, 'fktlr'); } G.s('smooth', wd); bar(G, F, 0.02, 0.46, 0.82, 0.86, -0.21, -0.17, 'fktb');
 }

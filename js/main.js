@@ -2495,7 +2495,7 @@ function frame() {
     if (drag) dragStep(dt); else { if (lap?.cd > 0) raceHold(); else { physics(dt); if (lap) lapStep(dt); } if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); } if (WM) run.odo = (run.odo || 0) + P.v * dt;
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
-    if (WM) WM.update(dt, t, -P.u, P.s, P); else road.update(P.s); updateBounce(dt); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
+    if (WM) { P._car = car; WM.audio = audio; WM.carId = save.car; WM.paint = save.paint?.[save.car] || '#f2f2ee'; WM.update(dt, t, -P.u, P.s, P); } else road.update(P.s); updateBounce(dt); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
     // интерфейс: в DOM пишем только изменившееся (каждая запись — пересчёт стилей, на iPad это заметно)
     setT('score', fmt(run.score)); setT('dist', ((WM ? run.odo : P.s - run.s0) / 1000).toFixed(1));
     setT('mult', '×' + run.mult);

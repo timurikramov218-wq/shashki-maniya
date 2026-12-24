@@ -5,14 +5,7 @@ import { NT, def } from './mat.js';
 import { Geo } from './kit.js';
 
 def('logo', 'led', { md: 0, e: 1.5, dy: 0.3, dm: 0, r: 0.4 });
-// эмблемы: контуры против часовой стрелки в квадрате 1 × 1 (x от −0.5 до 0.5, y от 0 до 1); c — цвет, z — насколько выступает вперёд. Все придуманы для игры.
-const bez = (a, b, c, d, n = 9) => Array.from({ length: n }, (_, i) => { const t = i / n, s = 1 - t; return [0, 1].map(k => s * s * s * a[k] + 3 * s * s * t * b[k] + 3 * s * t * t * c[k] + t * t * t * d[k]); }), mir = r => r.map(([x, y]) => [-x, y]).reverse(), pol = (n, r, a = 0, r2 = r) => Array.from({ length: n }, (_, i) => { const t = a + i / n * 6.28319, q = i % 2 ? r2 : r; return [Math.cos(t) * q, 0.5 + Math.sin(t) * q]; });
-const petal = [...bez([0.03, 0.17], [0.34, 0.2], [0.5, 0.5], [0.44, 0.93]), ...bez([0.44, 0.93], [0.36, 0.72], [0.24, 0.56], [0.03, 0.5])], leaf = [...bez([0.02, 0], [0.16, 0.02], [0.3, 0.07], [0.36, 0.2]), ...bez([0.36, 0.2], [0.2, 0.17], [0.1, 0.14], [0.02, 0.11])];
-export const TULIP = [{ c: 0x16b8a8, r: petal }, { c: 0x16b8a8, r: mir(petal) }, { c: 0x7be8da, z: 0.03, r: [...bez([0, 0.17], [0.17, 0.42], [0.17, 0.72], [0, 1]), ...bez([0, 1], [-0.17, 0.72], [-0.17, 0.42], [0, 0.17])] }, { c: 0x0f8f86, r: leaf }, { c: 0x0f8f86, r: mir(leaf) }];
-const hx = pol(6, 0.5, Math.PI / 6), gp = (a, b, c, d) => { const m = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2]; return [a, b, c, d].map(p => [m[0] + (p[0] - m[0]) * 0.92, m[1] + (p[1] - m[1]) * 0.92]); }, o0 = [0, 0.5];
-export const CUBE = [{ c: 0x7fc4ff, r: gp(o0, hx[0], hx[1], hx[2]) }, { c: 0x2f7df2, r: gp(o0, hx[2], hx[3], hx[4]) }, { c: 0x1746b8, r: gp(o0, hx[4], hx[5], hx[0]) }];
-export const STAR = [{ c: 0xe3262e, r: pol(16, 0.5, 0, 0.383), hs: [pol(16, 0.3, 0, 0.23)] }, { c: 0xffffff, z: 0.02, r: pol(4, 0.17, 0) }];
-export const RHOMB = [{ c: 0xb98a3a, r: pol(4, 0.5), hs: [pol(4, 0.35)] }, { c: 0x2a2622, z: 0.02, r: pol(4, 0.25) }];
+// эмблемы: контуры против часовой стрелки в квадрате 1 × 1 (x от −0.5 до 0.5, y от 0 до 1); c — цвет, z — насколько выступает вперёд
 
 // контур без лишних точек: отклонение не больше t (в долях высоты эмблемы)
 const SL = new WeakMap();

@@ -1,5 +1,6 @@
 // Заправка с автосервисом: модель models/r_azs.glb (навес с колонками и автосервис, готовит tools/prep_azs.mjs), здесь — площадка,
 // разметка, вывески, табло с ценами и свет. Начало координат — середина участка, дорога со стороны +z.
+import { strip } from './fuel.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LIVE } from './anim.js';
@@ -31,7 +32,7 @@ export function azs({ Kit, mat, raw, H }) {
   const asph = () => mat('azsasph', { map: asphaltTex(8), color: new THREE.Color().setRGB(1.35, 1.36, 1.4), roughness: 0.93 });
   return {
     MAKE: { azs() {
-      const M = raw('r_azs', 'azs'); if (!M) return null; const K = new Kit(), G = [], S = [], P = []; K.B = []; const { hw, hd } = AZS, line = (w, d, x, z, c = WHITE, r = 0) => K.box(w, 0.012, d, x, 0.066, z, c, r);
+      let M = raw('r_azs', 'azs'); if (!M) return null; M = strip(M); const K = new Kit(), G = [], S = [], P = []; K.B = []; const { hw, hd } = AZS, line = (w, d, x, z, c = WHITE, r = 0) => K.box(w, 0.012, d, x, 0.066, z, c, r);
       const A = new THREE.BoxGeometry(hw * 2, 0.5, hd * 2).translate(0, -0.19, 0), u = A.attributes.uv, p = A.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, p.getX(i) / 5, p.getZ(i) / 5);
       // бордюр по трём сторонам и островки у дороги
       K.box(hw * 2, 0.2, 0.3, 0, 0.1, -hd + 0.15, KERB); for (const q of [-1, 1]) K.box(0.3, 0.2, hd * 2 - 1, q * (hw - 0.15), 0.1, -0.5, KERB);

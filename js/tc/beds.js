@@ -158,4 +158,5 @@ export function plant(D, B, L, dec, Y) {
     if (r0 < 0.05) B.clump(x, y, z, i, 0.8, kind || 'fountain'); const w = Math.max(0.16, r1 - r0), n = Math.max(1, Math.round(w / 0.36)); for (let j = 0; j < n; j++) { const r = r0 + w * (j + 0.5) / n, m = Math.max(3, Math.round(6.283 * r / 0.36)); for (let k = 0; k < m; k++) { const a = (k + j * 0.5) / m * 6.283 + i; B.clump(x + Math.cos(a) * r, y - 0.05, z + Math.sin(a) * r, q() * 6.28, clamp(w / n * 2.1, 0.55, 1), ...(j % 2 ? e : c)); } } });
   // ящики и кадки у магазинов: [x, y, z, поворот, 1, длинный?]
   (D.pots || []).forEach((p, i) => { const c = C[(i * 5 + 1) % C.length], y = p[1] + 0.5; if (p[5]) { const s = Math.sin(p[3]), k = Math.cos(p[3]); for (let j = 0; j < 5; j++) { const u = -0.62 + j * 0.31; B.clump(p[0] + k * u, y, p[2] - s * u, q() * 6.28, 0.6 + q() * 0.12, ...(j % 2 ? c : C[i % C.length])); } } else if (i % 3) sh('boxS', p[0], y + 0.04, p[2], 0.62); else B.clump(p[0], y, p[2], i, 0.85, ...c); });
+  for (const f of D.grow) f(B, sh);   // своя зелень домов
 }
