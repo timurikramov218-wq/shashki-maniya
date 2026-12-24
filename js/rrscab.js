@@ -5,12 +5,12 @@ import { centre, cluster } from './rrscreens.js';
 import { fogHook } from './sky.js';
 
 export const AMB = { 'Лёд': [0.42, 0.72, 1], 'Белый': [1, 0.93, 0.82], 'Фиолетовый': [0.6, 0.25, 1], 'Красный': [1, 0.1, 0.07], 'Янтарь': [1, 0.5, 0.1], 'Изумруд': [0.12, 1, 0.5] };
-const uAmb = { value: new THREE.Color(0, 0, 0) }, uNight = { value: 0 }, T = {};
-const cv = (w, h, f, o = {}) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); f(g, w, h); const t = new THREE.CanvasTexture(c); t.flipY = !!o.flip; t.colorSpace = o.lin ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.anisotropy = 8; if (o.rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(o.rep, o.rep); } t.g = g; return t; };
+export const uAmb = { value: new THREE.Color(0, 0, 0) }, uNight = { value: 0 }, T = {};
+export const cv = (w, h, f, o = {}) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); f(g, w, h); const t = new THREE.CanvasTexture(c); t.flipY = !!o.flip; t.colorSpace = o.lin ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.anisotropy = 8; if (o.rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(o.rep, o.rep); } t.g = g; return t; };
 const FONT = '"Avenir Next", "Helvetica Neue", Arial, sans-serif', PI = Math.PI;
-const txt = (g, s, x, y, px, col = '#fff', al = 'center', w = 500) => { g.fillStyle = col; g.font = `${w} ${px}px ${FONT}`; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(s, x, y); };
+export const txt = (g, s, x, y, px, col = '#fff', al = 'center', w = 500) => { g.fillStyle = col; g.font = `${w} ${px}px ${FONT}`; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(s, x, y); };
 
-function textures() {
+export function cabTextures() {
   if (T.leather) return; let R = 7; const rnd = () => (R = (R * 16807) % 2147483647) / 2147483647;
   // мелкое тиснение кожи и перфорация (карта высот)
   const grain = perf => (g, w, h) => { g.fillStyle = '#808080'; g.fillRect(0, 0, w, h); for (let i = 0; i < 2600; i++) { const v = 105 + rnd() * 46 | 0; g.fillStyle = `rgba(${v},${v},${v},.5)`; g.beginPath(); const x = rnd() * w, y = rnd() * h, r = 1.5 + rnd() * 3; for (const a of [-w, 0, w]) for (const b of [-h, 0, h]) if (x + a > -9 && x + a < w + 9 && y + b > -9 && y + b < h + 9) { g.moveTo(x + a + r, y + b); g.ellipse(x + a, y + b, r, r * 0.8, i, 0, 7); } g.fill(); }
@@ -20,7 +20,9 @@ function textures() {
   const noise = (a, b) => (g, w, h) => { const D = g.createImageData(w, h); for (let i = 0; i < w * h; i++) { const v = a + rnd() * (b - a); D.data[i * 4] = D.data[i * 4 + 1] = D.data[i * 4 + 2] = v; D.data[i * 4 + 3] = 255; } g.putImageData(D, 0, 0); };
   T.cloth = cv(128, 128, noise(120, 255), { rep: 14 }); T.carpet = cv(128, 128, noise(90, 255), { rep: 9 });
   T.grl = cv(256, 256, (g, w) => { g.fillStyle = '#1c1d1f'; g.fillRect(0, 0, w, w); g.fillStyle = '#020203'; for (let j = 0; j < 32; j++) for (let i = 0; i < 32; i++) { g.beginPath(); g.arc((i + (j % 2 ? 0.75 : 0.25)) * 8, (j + 0.5) * 8, 2.5, 0, 7); g.fill(); } });
-  T.dec = cv(1024, 1024, decals); T.scr = cv(1536, 900, centre); T.clu = cv(1536, 549, () => {});
+}
+function textures() {
+  cabTextures(); if (T.dec) return; T.dec = cv(1024, 1024, decals); T.scr = cv(1536, 900, centre); T.clu = cv(1536, 549, () => {});
 }
 // значки: аварийка, лючок, «старт», подрулевые, R N D, надпись на руле, кнопки руля, задний климат
 function decals(g) {
@@ -46,17 +48,21 @@ function decals(g) {
 }
 // центральный экран: меню значков, как на фото, и карта с маршрутом
 const P = { pd: [0.74, 0.75, 0.77, 0.3, 0.36], ld: [0.6, 0.605, 0.6, 0, 0.52], lp: [0.58, 0.585, 0.58, 0, 0.6], dk: [0.018, 0.0185, 0.02, 0, 0.55], pl: [0.012, 0.012, 0.013, 0, 0.62], gb: [0.004, 0.004, 0.005, 0, 0.07], sa: [0.55, 0.56, 0.575, 1, 0.3], ch: [0.8, 0.81, 0.83, 1, 0.1], al: [0.3, 0.31, 0.32, 1, 0.36], st: [0.36, 0.36, 0.36, 0, 0.8], cl: [0.045, 0.047, 0.05, 0, 0.95], cp: [0.022, 0.022, 0.024, 0, 1], grl: [1, 1, 1, 0.3, 0.5], dec: [1, 1, 1, 0, 0.3], scr: [0.01, 0.01, 0.01, 0, 0.09], clu: [0.01, 0.01, 0.01, 0, 0.12], amb: [0.5, 0.5, 0.5, 0, 0.4] };
+// освещение салона: простор и отблеск из вершин, ночь и подсветка — общие значения для Рейнджа и GLE
+export function cabHook(m, n) {
+  m.onBeforeCompile = sh => { fogHook(sh); sh.uniforms.uAmb = uAmb; sh.uniforms.uNight = uNight; if (n === 'amb') { sh.fragmentShader = 'uniform vec3 uAmb;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uAmb * 2.0;'); return; } if (/^(dec|dct|scr|clu)$/.test(n)) return;
+    sh.vertexShader = 'attribute vec4 _ag; varying vec2 vAG;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAG = _ag.xy;');
+    // простор гасит рассеянный свет и отражения; отблеск полосок ложится на цвет материала, на металле — и на блеск
+    sh.fragmentShader = 'uniform vec3 uAmb; uniform float uNight; varying vec2 vAG;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { float g = vAG.y * vAG.y * 6.0; totalEmissiveRadiance += (diffuseColor.rgb + 0.02) * uAmb * min(g, 2.0) * 5.0; }')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float a = (0.12 + 0.88 * smoothstep(0.0, 0.8, vAG.x)) * (1.0 - 0.72 * uNight); reflectedLight.directDiffuse *= 1.0 - 0.6 * uNight; reflectedLight.indirectDiffuse *= a; reflectedLight.indirectSpecular *= a * a; reflectedLight.directSpecular *= smoothstep(0.02, 0.3, vAG.x); }'); };
+  m.customProgramCacheKey = () => 'rrscab-' + (n === 'amb' ? 'a' : /^(dec|dct|scr|clu)$/.test(n) ? 's' : 'm'); return m;
+}
 const made = {};
 export function cabMaterial(n) {
   n = n.replace('cab_', ''); if (made[n]) return made[n]; textures(); const p = P[n], m = made[n] = new THREE.MeshStandardMaterial({ color: new THREE.Color(p[0], p[1], p[2]), metalness: p[3], roughness: p[4], envMapIntensity: 1 }); m.name = 'cab_' + n;
   if (n === 'ld' || n === 'dk') { m.bumpMap = T.leather; m.bumpScale = 0.6; } if (n === 'lp') { m.bumpMap = T.perf; m.bumpScale = 1.4; m.map = T.perfC; } if (n === 'cl') m.map = T.cloth; if (n === 'cp') m.map = T.carpet; if (n === 'grl') m.map = T.grl;
   if (n === 'dec') { m.map = T.dec; m.emissiveMap = T.dec; m.emissive.setScalar(0.35); } if (n === 'scr' || n === 'clu') { m.emissiveMap = T[n]; m.emissive.setScalar(0.9); }
-  m.onBeforeCompile = sh => { fogHook(sh); sh.uniforms.uAmb = uAmb; sh.uniforms.uNight = uNight; if (n === 'amb') { sh.fragmentShader = 'uniform vec3 uAmb;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uAmb * 2.0;'); return; } if (/^(dec|scr|clu)$/.test(n)) return;
-    sh.vertexShader = 'attribute vec4 _ag; varying vec2 vAG;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAG = _ag.xy;');
-    // простор гасит рассеянный свет и отражения; отблеск полосок ложится на цвет материала, на металле — и на блеск
-    sh.fragmentShader = 'uniform vec3 uAmb; uniform float uNight; varying vec2 vAG;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { float g = vAG.y * vAG.y * 6.0; totalEmissiveRadiance += (diffuseColor.rgb + 0.02) * uAmb * min(g, 2.0) * 5.0; }')
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float a = (0.12 + 0.88 * smoothstep(0.0, 0.8, vAG.x)) * (1.0 - 0.72 * uNight); reflectedLight.directDiffuse *= 1.0 - 0.6 * uNight; reflectedLight.indirectDiffuse *= a; reflectedLight.indirectSpecular *= a * a; reflectedLight.directSpecular *= smoothstep(0.02, 0.3, vAG.x); }'); };
-  m.customProgramCacheKey = () => 'rrscab-' + (n === 'amb' ? 'a' : /^(dec|scr|clu)$/.test(n) ? 's' : 'm'); return m;
+  return cabHook(m, n);
 }
 // каждый кадр: k — ночь и фары (0…1), look — вид «Салон»
 let last = 0, key = '', on = 0, km = 0;
@@ -66,7 +72,7 @@ export function tickCab(car, dt, { k = 0, night = 0, look = false, color = 'Лё
   w.rotation.z = steer; km += v * dt / 3600; last -= dt; if (!look || last > 0) return; last = 0.12; const nk = [Math.round(v), Math.round(rpm / 50), gear, Math.round(fuel * 40), Math.round(km * 10), new Date().getMinutes()].join(); if (nk === key) return; key = nk; cluster(T.clu.g, 1536, 549, { v, rpm, gear, fuel, km, avg: 11.6 }); T.clu.needsUpdate = true;
 }
 // колесо руля крутится само по себе: внутри узла с наклоном — своя группа
-export function rigCab(root) { const n = root.getObjectByName('cab_wheel'); if (!n) return null; const s = new THREE.Group(); for (const c of [...n.children]) s.add(c); n.add(s); cluster(T.clu.g, 1536, 549, { rpm: 800 }); T.clu.needsUpdate = true; return s; }
+export function rigCab(root) { const n = root.getObjectByName('cab_wheel'); if (!n) return null; const s = new THREE.Group(); for (const c of [...n.children]) s.add(c); n.add(s); if (T.clu) cluster(T.clu.g, 1536, 549, { rpm: 800 }), T.clu.needsUpdate = true; return s; }
 
 // BMW M5 CS: центральный экран поверх чёрного стекла модели (точки сняты с самого стекла)
 const M3 = ['#4fa8e0', '#1c4f9c', '#e22a2f'];

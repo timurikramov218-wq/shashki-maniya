@@ -24,6 +24,8 @@ export const CAR_SPECS = {
   maybach:  { m: 2785, hp: 558, nm: 730,  vmax: 250, t100: 4.9, awd: 1, tg: 0.752 },
   g63:      { m: 2560, hp: 585, nm: 850,  vmax: 240, t100: 4.4, awd: 1, tg: 0.844 },
   b850: { m: 2350, hp: 850, nm: 1100, vmax: 250, t100: 4.1, awd: 1, tg: 0.758 },   // brabus.com: 850 л.с., момент ограничен до 1100 Н·м
+  ghost:    { m: 2450, hp: 570, nm: 780,  vmax: 250, t100: 4.9, awd: 0, tg: 1.151 },   // topgear.com: 563 bhp, 780 Н·м, 2450 кг
+  wraith:   { m: 2360, hp: 632, nm: 800,  vmax: 250, t100: 4.6, awd: 0, tg: 1.21 },   // carexpert.com.au: 632 л.с., 800 Н·м, 4,6 с
   e63:      { m: 2000, hp: 800, nm: 1000, vmax: 300, t100: 3.0, awd: 1, tg: 1.181 },
   brabus:   { m: 2075, hp: 612, nm: 900, vmax: 300, t100: 3.5, awd: 1, tg: 1.095 },
   bentayga: { m: 2416, hp: 550, nm: 770,  vmax: 290, t100: 4.5, awd: 1, tg: 0.746 },
@@ -144,7 +146,8 @@ function sub(P, inp, env, h) {
   // продольные силы
   const reverse = P.brk > 0.5 && vx < 0.6 && !inp.up && !P.noRev;   // после торможения до нуля задний ход включается только новым нажатием
   let Fdrive = 0;
-  if (reverse) Fdrive = vx > -7 ? -4200 * P.brk : 0;
+  // задний ход: как на настоящей первой передаче назад — бодро трогается и плавно упирается в 50 км/ч
+  if (reverse) Fdrive = -Math.max(5600, S.m * 4.4) * P.brk * Math.min(1, Math.max(0, (vx + 14) / 3.5));
   else if (P.shiftT <= 0) {
     Fdrive = P.thr * torque(P.rpm) * gr * S.eff / S.R;
     if (P.rpm >= S.red - 20 && (P.gear === S.gears.length || P.manual)) Fdrive = 0;   // отсечка
@@ -213,13 +216,17 @@ function sub(P, inp, env, h) {
     FXd = -Math.abs(Math.sin(bt)) * m * G * 0.42 * Math.tanh(vx);   // боком машина тормозится шинами — скорость в дрифте падает
   }
   if (inp.hand && v > 4) { const bt = Math.atan2(vy, Math.max(1, Math.abs(vx))); if (Math.abs(bt) > 0.75) MZ += (bt - Math.sign(bt) * 0.75) * S.Iz * 12; }   // ручник не разворачивает целиком
-  const dvx = (FX + FXd) / m + vy * r, dvy = FY / m - vx * r;
-  P.vx += dvx * h; P.vy += dvy * h; P.r += MZ / S.Iz * h;
+  // задний ход: машина катится точно по повёрнутым колёсам, руль не отнимает ход
+  const rv = vx < -0.2 && !inp.hand && !D && Math.abs(vy) < 0.6 - vx * 0.35;
+  const dvx = rv ? (Fxr + Fxf - drag * vx - roll * Math.tanh(vx * 2) + gx) / m + vy * r : (FX + FXd) / m + vy * r, dvy = rv ? -vx * r - vy * 12 : FY / m - vx * r;
+  P.vx += dvx * h;
+  if (rv) { const rt = vx * Math.tan(Math.max(-0.6, Math.min(0.6, d))) / L, rm = 5 / Math.max(1, -vx); P.vy -= vy * Math.min(1, h * 12); P.r += (Math.max(-rm, Math.min(rm, rt)) - r) * Math.min(1, h * 9); }
+  else { P.vy += dvy * h; P.r += MZ / S.Iz * h; }
   // боковое скольжение гасится (шины держат), если не тянут ручник
   if (!inp.hand && !D && esp > 0.5 && v > 3) P.vy -= P.vy * Math.min(1, h * 4);
   P.ax += ((dvx - vy * r) - P.ax) * Math.min(1, h * 12); P.ay += ((dvy + vx * r) - P.ay) * Math.min(1, h * 12);
   // на малой скорости — кинематика (без дрожи шин)
-  if (v < 2.5) { const k = 1 - v / 2.5; P.vy *= 1 - k * Math.min(1, h * 20); P.r += ((vx * Math.tan(d) / L) - P.r) * k * Math.min(1, h * 20); }
+  if (v < 2.5 && !rv) { const k = 1 - v / 2.5; P.vy *= 1 - k * Math.min(1, h * 20); P.r += ((vx * Math.tan(d) / L) - P.r) * k * Math.min(1, h * 20); }
   // перемещение по трассе
   const c = Math.cos(P.psi), s = Math.sin(P.psi);
   const vs = (P.vx * c - P.vy * s) / Math.max(0.6, 1 + env.k * P.u), vl = P.vx * s + P.vy * c;

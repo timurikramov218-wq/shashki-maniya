@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEX } from './textures.js';
 import { cabMaterial, rigCab, rigM5 } from './rrscab.js';
+import { gleMaterial } from './glecab.js';
 import { fogHook } from './sky.js';
 import { hull, caster, part, SHM } from './me/lod.js';
 
@@ -712,7 +713,8 @@ export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { pai
 
 // Mercedes-AMG GLE 63 S Coupé (2022, ceron_alex): материалы без имён — по свойствам из исходника
 export function buildGLE(id = 'gle', len = 4.94) {
-  return fitAMGInterior(buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+  const g = buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+    if (/^gcab_/.test(n)) { o.material = gleMaterial(n); o.castShadow = false; if (n === 'gcab_amb' || n === 'gcab_dct') o.receiveShadow = false; return; }   // свой салон: js/glecab.js
     if (n === 'Material_2125660675') { o.material = K.paint; return; }
     if (n === 'Red_Light22') { o.material = K.brake; K.tails.push(o); return; }
     if (n === 'Material_2125656983') { o.material = K.headM; K.heads.push(o); return; }
@@ -724,7 +726,8 @@ export function buildGLE(id = 'gle', len = 4.94) {
     else if (n === 'Iron_Clean_Distorted') { m.color.setRGB(0.32, 0.32, 0.33); m.metalness = 0.9; m.roughness = 0.45; }   // тормозные диски
     else if (n === 'Material_2125641720') { m.color.setRGB(0.55, 0.04, 0.04); m.roughness = 0.35; }   // красные суппорты
     else if (m.roughness > 0.9) m.roughness = 0.6;
-  }));
+  });
+  if (g) { g.userData.cabWheel = rigCab(g); g.userData.cabKind = 'gle'; } return g;
 }
 
 // BMW M6 Coupé (F13, Mona x Supercars)
@@ -799,6 +802,39 @@ export function buildB850(id = 'b850', len = 5.35) {
     else if (n === 'badge') { m.metalness = 0.7; m.roughness = 0.25; }
   });
 }
+
+// Rolls-Royce Ghost (Black Snow) и Wraith (geyges): материалы разложены по смыслу в tools/prep_cfg/rr_mat.py; цвета кожи и второй цвет кузова — здесь
+function buildRR(id, len, hex, C) {
+  const P = { gblack: [0.014, 0.3, 0.12, 1.4], rim: [0.72, 1, 0.12, 1.5], rimc: [0.6, 1, 0.2, 1.4], rimb: [0.03, 0.5, 0.45, 0.8], tyre: [0.02, 0, 0.9, 0.5], plast: [0.018, 0, 0.6, 0.7], plast_g: [0.16, 0, 0.6, 0.8], under: [0.015, 0, 0.9, 0.4], chrome: [0.72, 1, 0.1, 1.5], chrome_i: [0.36, 0.9, 0.42, 0.7], leather_d: [0.022, 0, 0.6, 0.8],
+    stitch: [0.6, 0, 0.7, 0.8], lampin: [0.55, 0.9, 0.2, 1.3], disc: [0.3, 1, 0.35, 1], caliper: [0.03, 0.4, 0.35, 1], badge: [0.8, 1, 0.12, 1.5], logo: [0.012, 0.2, 0.35, 1], mirror: [0.7, 1, 0.05, 1.5], ...C.p };
+  return buildGroupedCar(id, len, hex, (o, n, K) => {
+    if (n === 'paint') { o.material = K.paint; return; }
+    if (n === 'red') { o.material = K.brake; K.tails.push(o); return; }
+    if (n === 'drl') { o.material = K.headM; K.heads.push(o); return; }
+    const m = o.material = o.material.clone(), p = P[n], c = C.c[n];
+    if (n === 'paint2') { o.material = new THREE.MeshPhysicalMaterial({ color: 0x07080a, metalness: 0.5, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.35 }); return; }
+    if (n === 'line') { m.color.setRGB(0.02, 0.02, 0.022); m.roughness = 0.3; m.polygonOffset = true; m.polygonOffsetFactor = -6; m.polygonOffsetUnits = -60; o.castShadow = false; return; }
+    if (p) { m.color.setScalar(p[0]); m.metalness = p[1]; m.roughness = p[2]; m.envMapIntensity = p[3]; }
+    else if (n === 'window') tint(m);
+    else if (n === 'lens') { m.color.setRGB(0.05, 0.05, 0.055); m.metalness = 0; m.roughness = 0.03; m.opacity = 0.16; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (n === 'redlens') { m.color.setRGB(0.4, 0.008, 0.01); m.metalness = 0; m.roughness = 0.05; m.opacity = 0.55; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.5; K.tails.push(o); }
+    else if (n === 'belt') { m.color.setRGB(0.3, 0.01, 0.01); m.roughness = 0.4; }
+    else if (n === 'screen') { m.color.setRGB(0.01, 0.012, 0.016); m.roughness = 0.12; m.envMapIntensity = 0.7; }
+    else if (n === 'symb') { m.emissive.setScalar(0.7); m.emissiveMap = m.map; }
+    if (c) { m.color.setHex(c); m.metalness = 0; m.roughness = n === 'wood' ? 0.16 : n === 'carpet' ? 0.95 : 0.55; m.envMapIntensity = 0.9; }
+  });
+}
+// эмблема на решётке и багажнике Ghost: в модели таблички пустые — закрашиваем буквами RR
+function rrPlates(g) {
+  if (!g) return g; if (!rrPlates.t) { const W = 190, H = 300, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), b = x.createLinearGradient(0, 0, W, H); b.addColorStop(0, '#eef0f1'); b.addColorStop(0.5, '#b9bec2'); b.addColorStop(1, '#e4e6e8'); x.fillStyle = b; x.fillRect(0, 0, W, H); x.strokeStyle = '#1a1c1f'; x.lineWidth = 6; x.strokeRect(9, 9, W - 18, H - 18);
+    x.font = '600 118px Georgia,"Times New Roman",serif'; x.fillStyle = '#15171a'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('R', W * 0.42, H * 0.45); x.lineWidth = 5; x.strokeStyle = '#cfd3d6'; x.strokeText('R', W * 0.58, H * 0.55); x.fillText('R', W * 0.58, H * 0.55); x.font = '600 34px Georgia,serif'; x.fillText('ROLLS', W / 2, 44); x.fillText('ROYCE', W / 2, H - 42);
+    const t = rrPlates.t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }
+  const m = new THREE.MeshStandardMaterial({ map: rrPlates.t, metalness: 0.6, roughness: 0.25, envMapIntensity: 1.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+  for (const [y, z, w, h, r, t] of [[0.861, 2.6185, 0.04, 0.0655, 0, -0.376], [0.9505, -2.6415, 0.042, 0.0665, Math.PI, -0.195]]) { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); q.rotation.set(t, r, 0, 'YXZ'); q.position.set(0, y, z); g.userData.body.add(q); }
+  return g;
+}
+export const buildGhost = (id = 'ghost', len = 5.4) => rrPlates(buildRR(id, len, 0xe9eaec, { c: { leather_a: 0x74563f, leather_b: 0xd9cdb8, wood: 0x2e1a10, carpet: 0x17120f } }));
+export const buildWraith = (id = 'wraith', len = 5.269) => buildRR(id, len, 0x2c1a3a, { c: { leather_a: 0xb9a68c, leather_b: 0x6d5a48, wood: 0x5a3018, carpet: 0x2a2420 } });
 
 // Mercedes-AMG S 63 Coupé (2018, Ddiaz Design). id остаётся 'brabus' — чтобы не сбить сохранения игроков
 export function buildBrabus(id = 'brabus', len = 5.03) {

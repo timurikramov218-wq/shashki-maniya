@@ -11,7 +11,7 @@ const HATCH = new Set(['maybach', 'g63', 'bentayga', 'x7', 'gle', 'cayenne', 'ro
 const ENGINE_NAME = {
   porsche: ['PORSCHE', '4.0 BOXER'], sf90: ['FERRARI', 'V8 HYBRID'], f812: ['FERRARI', 'V12 6.5'], batur: ['BENTLEY', 'W12'], dbx: ['ASTON MARTIN', '4.0 V8'], urus: ['LAMBORGHINI', 'V8 HYBRID'], sterrato: ['LAMBORGHINI', 'V10 5.2'], m4csl: ['BMW M', 'S58 3.0'], puro: ['FERRARI', 'V12 6.5'],
   bentayga: ['BENTLEY', 'V8'], bmw: ['M POWER', 'S58 TWIN TURBO'], m6: ['M POWER', 'S63 V8'], m5: ['M POWER', 'S68 V8 HYBRID'],
-  m5cs: ['M POWER', 'S63 V8'], x7: ['BMW', 'N63 V8'], maybach: ['MAYBACH', 'V8 BITURBO'], b850: ['BRABUS', 'V12 850'],
+  m5cs: ['M POWER', 'S63 V8'], x7: ['BMW', 'N63 V8'], maybach: ['MAYBACH', 'V8 BITURBO'], b850: ['BRABUS', 'V12 850'], ghost: ['ROLLS-ROYCE', 'V12 BITURBO'], wraith: ['ROLLS-ROYCE', 'V12 BITURBO'],
   g63: ['AMG', 'V8 BITURBO'], gle: ['AMG', 'V8 BITURBO'], e63: ['BRABUS', '800'], brabus: ['AMG', 'V8 BITURBO'],
   vantage: ['ASTON MARTIN', '4.0 V8'], cayenne: ['PORSCHE', '4.0 V8 TURBO'], rover: ['RANGE ROVER', '5.0 V8'], rrs: ['RANGE ROVER', '4.4 V8'], defender: ['LAND ROVER', '3.0 I6'],
 };

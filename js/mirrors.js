@@ -28,16 +28,20 @@ const GLASS = {
   rover: [1059,1290,494,1058,1244,495,1054,1228,497,1024,1212,514,985,1204,536,941,1200,561,920,1202,573,909,1211,579,898,1244,585,892,1283,588,892,1306,588,902,1346,582,940,1352,561,995,1342,530,1027,1326,513,1043,1313,504],
   rrs: [1089,1297,395,1082,1282,398,1059,1263,408,1040,1258,416,1002,1254,433,973,1255,445,946,1275,457,935,1306,462,937,1387,461,942,1403,459,998,1404,435,1023,1400,424,1046,1393,414,1063,1379,406,1079,1349,399,1088,1317,395],
   defender: [1027,1361,653,1023,1332,656,1015,1310,660,1004,1299,666,974,1295,681,927,1294,703,904,1296,714,896,1314,717,893,1423,715,896,1439,713,904,1448,709,955,1451,685,991,1452,667,1004,1448,661,1012,1440,658,1024,1421,653],
+  gle: [884,1356,662,886,1308,662,893,1275,660,898,1255,659,913,1250,654,929,1246,649,1037,1242,614,1061,1248,606,1079,1260,600,1080,1273,600,1078,1310,600,1059,1332,606,1034,1346,614,917,1369,651,897,1369,658,884,1366,662],
   b850: [1033,1062,614,1026,1043,616,1014,1033,620,991,1030,628,918,1029,653,893,1031,662,883,1046,665,876,1069,668,878,1118,667,881,1131,666,885,1137,665,895,1141,661,962,1134,638,975,1129,634,995,1118,627,1032,1083,614],
+  wraith: [1027,1116,393,1014,1101,397,999,1096,402,978,1093,410,919,1090,431,873,1092,447,870,1098,449,866,1134,450,865,1210,451,869,1221,450,882,1222,446,932,1219,428,970,1212,414,987,1202,408,1000,1187,403,1020,1148,396,1027,1126,393],
+  ghost: [1036,1104,534,1030,1092,536,1012,1083,542,997,1080,548,946,1076,565,881,1077,589,872,1078,592,868,1090,593,865,1143,595,866,1212,595,868,1214,595,916,1214,578,964,1207,561,986,1198,552,993,1192,550,1015,1166,542,1029,1132,537],
 };
+const INNER = { gle: [128,1552,514,127,1558,516,123,1563,517,118,1567,518,112,1568,518,-120,1568,518,-126,1567,518,-131,1563,517,-135,1558,516,-136,1552,514,-136,1536,510,-135,1530,508,-131,1525,507,-126,1521,506,-120,1520,506,112,1520,506,118,1521,506,123,1525,507,127,1530,508,128,1536,510] };   // зеркало в салоне: смотрит прямо назад
 const YAW = 0.155, PITCH = -0.035, HF = 0.5, V = new THREE.Vector3(), Q = new THREE.Quaternion(), NO = { L: [], hide: [] };
 let cur = NO, turn = 0;
 const mat = () => new THREE.ShaderMaterial({ side: THREE.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, uniforms: { t: { value: null } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   // край стекла чуть темнее, лёгкий холодный оттенок настоящего зеркала
   fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main() { vec2 e = min(vUv, 1.0 - vUv); vec3 c = clamp(texture2D(t, vUv).rgb, 0.0, 60.0); gl_FragColor = vec4(c * vec3(0.86, 0.9, 0.93) * mix(0.55, 1.0, smoothstep(0.0, 0.05, min(e.x, e.y))), 1.0); }' });
-function make(body, id, s) {
-  const G = GLASS[id], n = G.length / 3, P = [], U = [], I = []; for (let i = 0; i < n; i++) P.push(G[i * 3] / 1000 * s, G[i * 3 + 1] / 1000, G[i * 3 + 2] / 1000);
+function make(body, id, s, G = GLASS[id]) {
+  const n = G.length / 3, P = [], U = [], I = []; for (let i = 0; i < n; i++) P.push(G[i * 3] / 1000 * (s || 1), G[i * 3 + 1] / 1000, G[i * 3 + 2] / 1000);
   const ax = [0, 1].map(c => { const q = P.filter((_, i) => i % 3 === c); return [Math.min(...q), Math.max(...q)]; }), w = ax[0][1] - ax[0][0], h = ax[1][1] - ax[1][0], c = [(ax[0][0] + ax[0][1]) / 2, (ax[1][0] + ax[1][1]) / 2, 0];
   for (let i = 0; i < n; i++) { U.push((P[i * 3] - ax[0][0]) / w, (P[i * 3 + 1] - ax[1][0]) / h); c[2] += P[i * 3 + 2] / n; if (i > 1) I.push(0, i - 1, i); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
@@ -47,7 +51,7 @@ function make(body, id, s) {
 // новая машина: стёкла крепятся к кузову один раз
 export function fitMirrors(car, id) {
   for (const o of cur.L) o.m.visible = false; cur = NO; if (!car || !GLASS[id]) return; const U = car.userData;
-  if (!U.mirrors) { const paint = new Set(U.paints || []), body = U.body || car, hide = []; body.traverse(o => { if ((o.isMesh || o.isSprite || o.isPoints || o.isLine) && ![].concat(o.material).some(m => paint.has(m))) hide.push(o); }); U.mirrors = { hide, L: [make(body, id, 1), make(body, id, -1)] }; }
+  if (!U.mirrors) { const paint = new Set(U.paints || []), body = U.body || car, hide = []; body.traverse(o => { if ((o.isMesh || o.isSprite || o.isPoints || o.isLine) && ![].concat(o.material).some(m => paint.has(m))) hide.push(o); }); U.mirrors = { hide, L: [make(body, id, 1), make(body, id, -1), ...INNER[id] ? [make(body, id, 0, INNER[id])] : []] }; }
   cur = U.mirrors; for (const o of cur.L) o.new = true;
 }
 // куда смотреть и какой нужен угол обзора, чтобы левое зеркало целиком попало в кадр: S — место глаз
@@ -58,7 +62,7 @@ export function drawMirrors(r, scene, camera, car, on) {
   on = on && cur !== NO; for (const o of cur.L) o.m.visible = on; REAR.on = on; if (!on) return false;
   car.getWorldDirection(V); REAR.dx = -V.x; REAR.dz = -V.z; camera.updateMatrixWorld();
   const see = cur.L.filter(o => { V.copy(o.c); o.m.parent.localToWorld(V).project(camera); return Math.abs(V.x) < 1.12 && Math.abs(V.y) < 1.15 && V.z < 1; }); if (!see.length) return false;
-  const o = see.find(q => q.new) || see[(turn = (turn + 1) % 2) % 2]; if (!o) return false;   // видно одно — оно обновляется через кадр, видны оба — по очереди
+  const o = see.find(q => q.new) || see[(turn = (turn + 1) % 6) % (see.length < 3 ? 2 : 3)]; if (!o) return false;   // видно одно — оно обновляется через кадр, видны оба — по очереди
   o.new = false; const c = o.cam, sm = r.shadowMap, au = sm.autoUpdate, old = r.getRenderTarget();
   V.copy(o.c); o.m.parent.localToWorld(c.position.copy(V)); c.quaternion.copy(o.m.parent.getWorldQuaternion(Q)).multiply(Q.setFromEuler(new THREE.Euler(PITCH, o.s * -YAW, 0, 'YXZ')));   // камера three смотрит в −z: это и есть «назад»
   const ch = [...cur.hide, ...cur.L.map(q => q.m)]; const mk = ch.map(q => q.layers.mask); for (const q of ch) q.layers.mask = 2;

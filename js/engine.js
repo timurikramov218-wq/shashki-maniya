@@ -37,6 +37,7 @@ export const ENGINE = {
   bentayga: { pipes: [2.8, 3], muff: 1800, drone: 80, drive: 1.4, vary: 0.06, jit: 0.06, vol: 0.75 },
   maybach: { pipes: [3, 3.1], muff: 1300, drone: 70, drive: 1.1, vary: 0.04, jit: 0.04, vol: 0.5 },
   b850: { lay: 'v12', pipes: [2.7, 2.8], muff: 2100, drone: 78, drive: 1.7, vary: 0.04, jit: 0.04, vol: 0.8 },   // Brabus V12 Biturbo: спортивный выпуск с заслонками
+  ghost: { lay: 'v12', pipes: [3, 3.1], muff: 1250, drone: 68, drive: 1, vary: 0.03, jit: 0.03, vol: 0.45 }, wraith: { lay: 'v12', pipes: [2.9, 3], muff: 1500, drone: 72, drive: 1.15, vary: 0.04, jit: 0.04, vol: 0.55 },   // Rolls-Royce V12: почти бесшумный
   vantage: { pipes: [1.9, 2.3], muff: 3100, drone: 105, drive: 2.3, vary: 0.12, jit: 0.12 },
   cayenne: { pipes: [2.2, 2.5], muff: 2800, drone: 95, drive: 2.1, vary: 0.09, jit: 0.09, vol: 0.9 },
   dbx: { pipes: [2.0, 2.4], muff: 2900, drone: 95, drive: 2.4, vary: 0.12, jit: 0.12 },

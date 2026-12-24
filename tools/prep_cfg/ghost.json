@@ -1,0 +1,1 @@
+{"len":5.4,"noUV":1,"keepUV":"^(screen)$","crease":35,"errMM":1.2,"errWheelMM":1.2,"fine":"^(paint|paint2|line|window|lens|rim|rimc|logo)$","errFineMM":0.3,"tyre":"^tyre$","cal":"caliper","notWheel":"^(paint|paint2|window|under|plast|gblack|lens|drl)$"}
