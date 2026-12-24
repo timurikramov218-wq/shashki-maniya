@@ -1,0 +1,2 @@
+{"len":5.0,"yaw":65,"tyre":"Wheel0041","notWheel":"Doorrfok0021","dropMat":"Bumperf0008|Bumperf0009|Bumperf01Mtl|Bumperf0006","wheelRatio":0.6,
+ "overlays":[{"mat":"Lights0071|Lights0081|Lightsnight","name":"OVL_TAIL","side":"rear","mask":"red","z":0.3},{"mat":"Lights0071|Lights0091|Lightsnight|Lights0101","name":"OVL_HEAD","side":"front","mask":"bright","lum":0.4,"z":0.3}]}

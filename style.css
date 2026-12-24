@@ -609,12 +609,15 @@ a.me-chip { display: inline-flex; align-items: center; text-decoration: none; }
 .cdrag[hidden] { display: none; }
 .cdrag b { display: block; font: italic 800 clamp(20px, 3.4vw, 32px)/1.15 var(--display); font-variant-numeric: tabular-nums; }
 .cdrag small { display: block; font-size: 14px; line-height: 1.35; opacity: 0.86; }
-.cdrag.go { height: auto; min-width: 0; letter-spacing: normal; text-transform: none; transition: none; } .cdrag.cfuel { min-width: 230px; } .cfuel .fbar { display: block; height: 7px; margin: 7px 0 4px; border-radius: 4px; background: rgba(255,255,255,0.18); overflow: hidden; } .cfuel .fbar i { display: block; height: 100%; border-radius: 4px; background: #7dffa0; }
+.cdrag.go { height: auto; min-width: 0; letter-spacing: normal; text-transform: none; transition: none; } .cdrag.cfuel { min-width: 230px; }
 /* указатель бензина */
-.fuelg { position: absolute; right: calc(max(14px, env(safe-area-inset-right)) + 65px); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 4px); width: 120px; display: flex; align-items: center; gap: 7px; pointer-events: none; color: #fff; }
+.fuelg { position: absolute; right: calc(max(14px, env(safe-area-inset-right)) + 65px); bottom: max(3px, calc(env(safe-area-inset-bottom) - 7px)); width: 120px; display: flex; align-items: center; gap: 7px; pointer-events: none; color: #fff; }
 .fuelg[hidden] { display: none; } .fuelg svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; filter: drop-shadow(0 1px 3px rgba(0,0,0,0.6)); }
 .fuelg span { flex: 1; height: 6px; border-radius: 3px; background: rgba(10,12,16,0.55); overflow: hidden; } .fuelg i { display: block; height: 100%; background: #fff; transform-origin: 0 50%; } .fuelg.on i { background: #7dffa0; } .fuelg.low { color: #ff7a5c; } .fuelg.low i { background: #ff7a5c; }
-@media (pointer: coarse) { .fuelg { right: calc(max(146px, env(safe-area-inset-right) + 146px) + 50px); bottom: auto; top: calc(max(4px, env(safe-area-inset-top)) + 196px); width: 110px; } }
+@media (pointer: coarse) { .fuelg { right: calc(max(146px, env(safe-area-inset-right) + 146px) + 50px); bottom: auto; top: calc(max(4px, env(safe-area-inset-top)) + 205px); width: 110px; } }
+/* спидометр чуть выше, чтобы указатель бензина встал под полоску нитро */
+#hud:has(.fuelg:not([hidden])) .gauge { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 8px); }
+@media (pointer: coarse) { #hud:has(.fuelg:not([hidden])) .gauge { bottom: auto; } }
 .cdrag.go b { color: #7dffa0; } .cdrag.bad b { color: #ff7a5c; } .cdrag.rec b { color: #ffd257; }
 .cflash { position: absolute; inset: 0; background: #fff; pointer-events: none; animation: cflash 0.4s ease-out forwards; }
 @keyframes cflash { from { opacity: 0.75; } to { opacity: 0; } }

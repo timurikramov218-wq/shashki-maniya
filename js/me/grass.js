@@ -26,7 +26,11 @@ export const over = ([ax, az, bx, bz, w], x, z, m) => { const dx = bx - ax, dz =
 export class CityGrass {
   constructor(city) { this.city = city; this.ed = city.ed; this.o = {}; }
   enter() {
-    const e = this.ed; this.T ||= new Tufts({ x0: GX, z0: GZ, size: GS, dry: true, open: (x, z) => this.open(x, z), get Y() { return Y; } }); this.city.scene.add(this.T.group); this.T.clear();
+    const e = this.ed; this.T ||= new Tufts({ x0: GX, z0: GZ, size: GS, dry: true, open: (x, z) => this.open(x, z), get Y() { return Y; } }); this.city.scene.add(this.T.group); this.index();
+  }
+  // участки (дворы, парк, заправки) выравниваются уже после въезда в город — тогда пятна собираются заново, иначе трава растёт сквозь асфальт
+  index() {
+    const e = this.ed; this.T.clear(); this.pm = e.objs.padM; this.sig = this.sign(this.pm);
     // пятна домов, площадок и полей; дворы и парк — отдельно
     const F = this.F = new Map(), L = this.L = new Map(), put = (M, v, x, z, r) => { for (let j = H8(z - r); j <= H8(z + r); j++) for (let i = H8(x - r); i <= H8(x + r); i++) { const k = j * 512 + i; let q = M.get(k); if (!q) M.set(k, q = []); q.push(v); } };
     for (const o of e.objs.list.values()) { const P = PROP[o.k], B = BLD[o.k]; if (e.objs.hid?.has(o.i) || !(B ? o.k !== 'lamp' : P && (P.bld || P.pad || P.field || P.lot || P.park))) continue; const c = Math.cos(o.r), s = Math.sin(o.r);
@@ -34,6 +38,7 @@ export class CityGrass {
       const [hw, hd] = dims(o); put(F, { x: o.x, z: o.z, c, s, hw: hw + 0.12, hd: hd + 0.12 }, o.x, o.z, Math.hypot(hw, hd)); }
     const M = this.M = new Map(); for (const [p, md] of e.roads.medL || []) for (let k = 0; k + 1 < p.length; k++) { const a = p[k], b = p[k + 1]; put(M, { a, b, md: md - 0.16 }, (a.x + b.x) / 2, (a.z + b.z) / 2, Math.hypot(b.x - a.x, b.z - a.z) / 2 + md); }
   }
+  sign(M) { let n = 0; for (const [i, p] of M || []) n = (n * 31 + i * 7 + p.x * 3 + p.z * 5 + p.y * 11 + p.hw) % 1e9; return n; }
   leave() { this.T?.group.parent?.remove(this.T.group); }
   fresh() { this.T?.clear(); }
   open(x0, z0) {
@@ -54,6 +59,6 @@ export class CityGrass {
       return H((f > 0.62 ? r3 < 0.22 ? 6 : r3 < 0.42 ? 7 : r3 < 0.7 ? 4 : 5 : r3 < 0.62 ? 4 : r3 < 0.93 ? 5 : r3 < 0.965 ? 6 : 7) | clamp(12 + n * 26 + r3 * 8 | 0, 0, 63) << 3);
     };
   }
-  refresh(p, w, P) { this.T.refresh(p, p.y - Math.max(0, this.city.ground0(p.x, p.z)), w, P && { x: -P.u, z: P.s, s: Math.sin(P.psi), c: Math.cos(P.psi) }); }
+  refresh(p, w, P) { const M = this.ed.objs.padM; if (M !== this.pm) { if (this.sign(M) !== this.sig) this.index(); else this.pm = M; } this.T.refresh(p, p.y - Math.max(0, this.city.ground0(p.x, p.z)), w, P && { x: -P.u, z: P.s, s: Math.sin(P.psi), c: Math.cos(P.psi) }); }
 }
 let Y = 0;

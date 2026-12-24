@@ -517,7 +517,7 @@ function buildGroupedCar(id, len, paintHex, mat) {
   inner.position.set(-c.x, -bx.min.y, -c.z); g.updateMatrixWorld(true);
   bx = visBox(g); const size = bx.getSize(new THREE.Vector3());
   const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), boxOf = list => { const b = new THREE.Box3(); for (const o of list) b.union(new THREE.Box3().setFromObject(o, true).applyMatrix4(inv)); return b; };
-  const tailBox = boxOf(K.tails), headBox = boxOf(K.heads), v = new THREE.Vector3();
+  const tailBox = boxOf(K.tails); if (K.tailTop) tailBox.max.y = Math.min(tailBox.max.y, K.tailTop); const headBox = boxOf(K.heads), v = new THREE.Vector3();
   // фары внутри общей сетки фонарей (Porsche) — берём её переднюю часть
   for (const o of K.lights) { const pa = o.geometry.attributes.position, mw = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
     for (let i = 0; i < pa.count; i += 3) { v.fromBufferAttribute(pa, i).applyMatrix4(mw); if (v.z > size.z * 0.3) headBox.expandByPoint(v); } }
@@ -570,6 +570,9 @@ const ovl = (o, n, K) => {
   if (n === 'OVL_HEAD') { glow(o, K.headM); K.heads.push(o); return true; }
   return false;
 };
+
+// тонированное стекло окон
+const tint = m => { m.map = null; m.color.setRGB(0.02, 0.02, 0.025); m.roughness = 0.03; m.metalness = 0; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; };
 
 // модели одной схемы материалов (рипы Forza от Ddiaz Design): краска, красное стекло фонарей, общая сетка фар, стёкла, тёмная база
 function buildDdiaz(id, len, paintHex, R) {
@@ -652,52 +655,49 @@ export function buildVantage(id = 'vantage', len = 4.47) {
   });
 }
 
-// Range Rover (2027): исходная модель как есть — сетка и атлас без переделок (tools/prep_rr_int.mjs выносит колёса
-// в WHEEL_xx, стёкла в RR_GLASS; салона нет, стёкла глухие, как в исходнике). Всё остальное — в шейдере при рисовании, файл модели не меняется:
-//  · краска: зелёные пиксели атласа (по оттенку) перекрашиваются в выбранный цвет с сохранением светотени;
-//    при заводском цвете картинка совпадает с исходной один в один; лак и блеск — только на краске
-//  · стоп-сигналы и фары: красные/светлые пиксели в зоне фонарей и фар светятся вместе с тормозом и фарами игры
-export function buildRR(id = 'rr', len = 5.05) {
-  const ORIG = 0x34443f;
-  return buildGroupedCar(id, len, ORIG, (o, n, K) => {
-    if (o.userData.rrBox) return;
-    let part = ''; for (let q = o; q; q = q.parent) { const nm = q.name || ''; if (/^WHEEL_|^RR_GLASS/.test(nm)) { part = nm; break; } }
-    if (/^RR_GLASS/.test(part)) { const g = o.material = o.material.clone(); g.roughness = 0.08; g.metalness = 0; g.envMapIntensity = 1.3; g.side = THREE.DoubleSide; return; }   // глухая тонировка — текстура из исходной модели
-    if (part || !o.material.map) { o.material = o.material.clone(); return; }   // колёса — исходный материал
-    const map = o.material.map, m = K.paint;
-    m.map = map; m.side = THREE.DoubleSide; m.metalness = 0; m.roughness = 0.55;   // двусторонний: изнутри салона видны стойки и крыша m.clearcoat = 1; m.clearcoatRoughness = 0.05; m.envMapIntensity = 1.2;
-    const uOrig = { value: new THREE.Color(ORIG) }, uQ = { value: o.matrix.clone() };   // uQ: сжатые координаты меша → координаты модели
-    m.onBeforeCompile = sh => {
-      sh.uniforms.uOrig = uOrig; sh.uniforms.uQ = uQ;
-      sh.uniforms.uBrk = { get value() { return K.brake.emissiveIntensity; } };
-      sh.uniforms.uHead = { get value() { return K.headM.emissiveIntensity; } };
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRrPos; uniform mat4 uQ;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRrPos = ( uQ * vec4( position, 1.0 ) ).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRrPos; uniform vec3 uOrig; uniform float uBrk, uHead;')
-        .replace('#include <map_fragment>', `
-          vec4 tc = texture2D( map, vMapUv );
-          vec3 c3 = tc.rgb, cs = pow( max( c3, 0.0 ), vec3( 1.0 / 2.2 ) );   // оттенок и насыщенность — в sRGB, как видит глаз
-          float mx = max( cs.r, max( cs.g, cs.b ) ), mn = min( cs.r, min( cs.g, cs.b ) ), dd = mx - mn;
-          float hue = 0.0;
-          if ( dd > 1e-4 ) { if ( mx == cs.r ) hue = mod( ( cs.g - cs.b ) / dd, 6.0 ); else if ( mx == cs.g ) hue = ( cs.b - cs.r ) / dd + 2.0; else hue = ( cs.r - cs.g ) / dd + 4.0; hue /= 6.0; }
-          float sv = dd / max( mx, 1e-4 );
-          float paintMk = smoothstep( 0.27, 0.32, hue ) * ( 1.0 - smoothstep( 0.5, 0.54, hue ) ) * smoothstep( 0.11, 0.16, sv ) * step( 0.06, mx );
-          const vec3 LW = vec3( 0.2126, 0.7152, 0.0722 );
-          float rr = clamp( pow( dot( c3, LW ) / dot( uOrig, LW ), 0.55 ), 0.35, 1.8 );
-          diffuseColor.rgb = max( c3 + paintMk * rr * ( diffuse - uOrig ), 0.0 );
-          float tailMk = step( vRrPos.z, -2.1 ) * step( 0.5, vRrPos.y ) * smoothstep( 0.02, 0.06, c3.r ) * step( 2.2 * max( c3.g, c3.b ), c3.r );
-          float headMk = step( 2.15, vRrPos.z ) * step( 0.7, vRrPos.y ) * step( vRrPos.y, 1.1 ) * step( 0.4, abs( vRrPos.x ) ) * smoothstep( 0.3, 0.6, dot( c3, LW ) ) * step( sv, 0.25 );`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.3, paintMk );')
-        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= paintMk;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = vec3( 1.0, 0.05, 0.02 ) * tailMk * uBrk * 0.6 + vec3( 1.0, 0.97, 0.9 ) * headMk * uHead * 0.5;');
-    };
-    m.customProgramCacheKey = () => 'rrpaint';
-    o.material = m;
-    // невидимые метки фонарей и фар (координаты исходной модели) — по ним игра ставит ореолы стоп-сигналов и лучи фар
-    const mk = (x0, x1, y0, y1, z0, z1) => { const b = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), new THREE.MeshBasicMaterial({ visible: false }));
-      b.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); b.userData.rrBox = true; b.castShadow = false; o.parent.add(b); return b; };   // рядом с кузовом, в координатах модели
-    K.tails.push(mk(-1.0, 1.0, 0.95, 1.12, -2.53, -2.3));
-    K.heads.push(mk(-0.95, 0.95, 0.78, 1.0, 2.35, 2.58));
+// Range Rover Autobiography (akhanxd): материалы без имён деталей — роли разобраны по самой модели
+export function buildRover(id = 'rover', len = 5.0) {
+  return buildGroupedCar(id, len, 0x0b0c0f, (o, n, K) => {
+    K.tailTop = 1.15;   // верхний стоп-сигнал в той же сетке — ореолы ставим по основным фонарям
+    if (ovl(o, n, K)) return;
+    if (/^Doorrfok0021/.test(n)) { o.material = K.paint; return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.15;
+    if (/^(Doorrfok0011|Doorrrok0011|Windscreenok1Mtl)/.test(n)) tint(m);
+    else if (/^Windscreenok00[23]1/.test(n)) { m.color.setRGB(0.9, 0.9, 0.92); m.map = null; m.roughness = 0.04; m.metalness = 0; m.opacity = 0.16; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.5; if (/31/.test(n)) K.lights.push(o); }
+    else if (/^Wheel0011/.test(n)) { m.color.setRGB(0.012, 0.012, 0.014); m.metalness = 0.1; m.roughness = 0.32; m.envMapIntensity = 0.8; }
+    else if (/^Wheel0021/.test(n)) { m.color.setRGB(0.82, 0.83, 0.85); m.metalness = 1; m.roughness = 0.16; }
+    else if (/^Wheel0041/.test(n)) { m.roughness = 0.88; m.envMapIntensity = 0.5; }
+  });
+}
+// Range Rover Sport (2023, Unn Interativa): материалы без текстур — свойства задаются здесь
+export function buildRRS(id = 'rrs', len = 4.95) {
+  return buildGroupedCar(id, len, 0x3a3d41, (o, n, K) => {
+    n = n.replace('2023_Land_Rover_Range_Rover_Sport_', '');
+    if (n === 'Firenze_Red') { o.material = K.paint; return; }
+    if (n === 'DarkRed' || n === 'RedMain' || n === 'Reflectors') { o.material = K.brake; if (n !== 'Reflectors') K.tails.push(o); return; }
+    if (n === 'DRLs') { o.material = K.headM; K.heads.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.15;
+    const P = { BlackTrims2: [0.01, 0.1, 0.14], Black1: [0.02, 0.4, 0.3], Black2: [0.05, 0.1, 0.62], BlackChrome1: [0.05, 0.75, 0.2], ChromeTrims1: [0.85, 1, 0.08], ChromeTrims1_2: [0.5, 1, 0.2], Tires: [0.022, 0, 0.9], Callipers: [0.06, 0.4, 0.4], Badges: [0.5, 0.9, 0.25] }[n];
+    if (P) { m.color.setScalar(P[0]); m.metalness = P[1]; m.roughness = P[2]; if (n === 'Tires' || n === 'Black2') m.envMapIntensity = 0.6; }
+    else if (n === 'Windows') tint(m);
+    else if (n === 'TailightsGlass') { m.color.setRGB(0.05, 0.05, 0.055); m.metalness = 0; m.roughness = 0.03; m.opacity = 0.22; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (/Rotors|object_29/.test(n)) { m.color.setScalar(/2$/.test(n) ? 0.12 : 0.45); m.metalness = 1; m.roughness = 0.35; }
+  });
+}
+// Land Rover Defender 130 Outbound (2024, geyges): кузов — светлый атлас с тенями, умножается на выбранный цвет
+export function buildDefender(id = 'defender', len = 5.36) {
+  return buildGroupedCar(id, len, 0x4a4b45, (o, n, K) => {
+    if (ovl(o, n, K)) return;
+    if (/^bodypaint/.test(n)) { const s = o.material, p = K.paint; if (!p.map) { p.map = s.map; p.aoMap = s.aoMap; p.alphaTest = 0.5; p.side = s.side; p.metalness = 0.35; } o.material = p; return; }
+    if (/^(Red_Part|Break_Light)/.test(n)) { o.material = K.brake; if (/^Red/.test(n)) K.tails.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.1;
+    if (/^(Clear_glass|Dark_glass|Roof_gls)/.test(n)) { tint(m); m.opacity = /^Clear/.test(n) ? 0.42 : 0.72; }
+    else if (/^(outerglass|IND_glass)/.test(n)) { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.opacity = 0.2; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; if (/^outer/.test(n)) K.lights.push(o); }
+    else if (/^(reflector|filmate|side_reflectors)$/.test(n)) { m.color.setScalar(0.8); m.metalness = 0.9; m.roughness = 0.12; if (n === 'filmate') K.heads.push(o); }
+    else if (/^Tyre/.test(n)) { m.metalness = 0; m.roughness = 0.9; m.envMapIntensity = 0.5; }
+    else if (/^(crome|Crom|crom|wheel_rim|crm_frame)/.test(n)) { m.metalness = 0.95; m.roughness = 0.28; }
+    else if (/^(gloss_blk|Blk_shiny|blk_shiny|Dark$|Blk_rim)/.test(n)) m.roughness = 0.2;
+    else if (m.roughness > 0.95) m.roughness = 0.7;
   });
 }
 export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });

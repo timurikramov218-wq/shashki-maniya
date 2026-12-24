@@ -8,7 +8,7 @@ const GRADE = { 95: ['АИ-95', 12700], 98: ['АИ-98', 14900] }, clamp = (v, a,
 const get = () => { try { return JSON.parse(localStorage.getItem('sm-fuel')) || {}; } catch { return {}; } }, put = o => { try { localStorage.setItem('sm-fuel', JSON.stringify(o)); } catch { /* нет хранилища */ } };
 
 // настоящий лючок на модели машины: метры от заднего края и от земли (снято с каждой модели; слева — то же место, что справа)
-const CAP = { bmw: [1.04, 0.91], m6: [1.26, 0.865], m5: [1.02, 0.995], m5cs: [0.94, 0.93], maybach: [0.95, 1.19], g63: [1.04, 1.12], smaybach: [0.92, 0.96], e63: [0.97, 0.865], brabus: [0.84, 0.89], bentayga: [1.06, 1.025], gle: [1.08, 1.085], x7: [0.945, 1.1], f812: [0.875, 1.01], vantage: [0.835, 0.92], dbx: [1.06, 1.025], urus: [0.99, 1.065], rr: [0.95, 1.05], sf90: [1.41, 0.7] };
+const CAP = { bmw: [1.04, 0.91], m6: [1.26, 0.865], m5: [1.02, 0.995], m5cs: [0.94, 0.93], maybach: [0.95, 1.19], g63: [1.04, 1.12], smaybach: [0.92, 0.96], e63: [0.97, 0.865], brabus: [0.84, 0.89], bentayga: [1.06, 1.025], gle: [1.08, 1.085], x7: [0.945, 1.1], f812: [0.875, 1.01], vantage: [0.835, 0.92], dbx: [1.06, 1.025], urus: [0.99, 1.065], rover: [0.84, 0.95], rrs: [0.62, 1.0], defender: [1.24, 1.08], sf90: [1.41, 0.7] };
 
 // ---------- пистолет: носик вдоль +z (начало координат — у кузова), рукоять вниз ----------
 let NOZ = null, IDLE = null, MAT = null;
@@ -92,7 +92,7 @@ export class Fuel {
     const M = o => Array.isArray(o.material) ? o.material[0] : o.material, inw = lat.clone().negate(), cast = p => { this.ray.set(p, inw); this.ray.far = 1.3; return this.ray.intersectObjects(L, false).find(q => { const m = M(q.object); return q.face && m.visible !== false && !(m.transparent && m.opacity < 0.6) && !m.transmission; }); };
 const real = CAP[this.c.carId]; for (const [b, h] of [...(real ? [[0.5 - real[0] / len, real[1] / hgt]] : []), [0.29, 0.66], [0.29, 0.7], [0.27, 0.68], [0.31, 0.63], [0.25, 0.66], [0.34, 0.63], [0.29, 0.61], [0.23, 0.66], [0.2, 0.6], [0.16, 0.58]]) { const from = new V().copy(C).addScaledVector(f, -len * b).addScaledVector(lat, wid / 2 + 0.7); from.y = C.y + hgt * h; const H = cast(from); if (!H || H.distance > 1.1) continue;
       const n = H.face.normal.clone().transformDirection(H.object.matrixWorld); if (n.dot(lat) < 0) n.negate(); const at = real && h === real[1] / hgt; if (n.dot(lat) < (at ? 0.5 : 0.72)) continue; let ok = true; if (!at) for (const [x, y] of [[0.1, 0], [-0.1, 0], [0, 0.09], [0, -0.1]]) { const t = cast(from.clone().addScaledVector(f, x).add(new V(0, y, 0))); if (!t || Math.abs(t.point.clone().sub(H.point).dot(n)) > 0.022) { ok = false; break; } } if (!ok) continue;
-      const m = M(H.object); best = { p: H.point, n, c: !m.map ? m.color : /^#/.test(this.c.paint || '') ? new THREE.Color(this.c.paint) : null }; break; }
+      const m = M(H.object); best = { p: H.point, n, c: !m.map || car.userData.paints?.includes(m) ? m.color : /^#/.test(this.c.paint || '') ? new THREE.Color(this.c.paint) : null }; break; }
     if (!best) { const p = new V().copy(C).addScaledVector(f, -len * 0.3).addScaledVector(lat, wid / 2 - 0.03); p.y = C.y + hgt * 0.58; best = { p, n: lat.clone() }; }
     for (const o of L) o.geometry.dispose(); const Q = car.quaternion.clone().invert(), R = { p: car.worldToLocal(best.p.clone()), n: best.n.clone().applyQuaternion(Q), f: f.clone().applyQuaternion(Q), c: best.c }; this.memo.set(key, R); return R;
   }
@@ -103,7 +103,7 @@ const real = CAP[this.c.carId]; for (const [b, h] of [...(real ? [[0.5 - real[0]
   }
   // ---------- ход заправки ----------
   begin(w, P) {
-    this.end(); const F = this.F = this.filler(w); this.w = w; this.st = 'go'; this.k = 0; this.wait = 0; this.sum = 0; this.kind = GRADE[(this.car.userData.hgt || 1.45) < 1.42 ? 98 : 95]; this.lid = this.flap(F); if (!this.noz) { this.noz = new THREE.Mesh(nozzle(), mat()); this.noz.castShadow = true; this.hg = hoseGeo(); this.hm = new THREE.Mesh(this.hg, mat()); this.hm.castShadow = true; this.hm.frustumCulled = false; }
+    this.end(); const F = this.F = this.filler(w); this.w = w; this.st = 'go'; this.k = 0; this.wait = 0; this.lid = this.flap(F); if (!this.noz) { this.noz = new THREE.Mesh(nozzle(), mat()); this.noz.castShadow = true; this.hg = hoseGeo(); this.hm = new THREE.Mesh(this.hg, mat()); this.hm.castShadow = true; this.hm.frustumCulled = false; }
     this.H = new Hose(); const a = new V(...TOP), p = new V(...HOL), b = new V(), d = new V(); tail(p, HQ, b, d); this.H.lay(a, b); for (let i = 0; i < 160; i++) this.H.step(a, DOWN, b, d, 0.27, 0.016);
     const G = this.grp ||= new THREE.Group(); G.add(this.noz, this.hm); G.matrixAutoUpdate = false; G.matrix.copy(w.M); this.c.scene.add(G); w.S.m.setMatrixAt(w.i, new THREE.Matrix4().makeScale(0, 0, 0)); w.S.m.instanceMatrix.needsUpdate = true; this.snd('click', 0.5); this.pose(0, 0.016);
   }
@@ -130,10 +130,12 @@ const real = CAP[this.c.carId]; for (const [b, h] of [...(real ? [[0.5 - real[0]
     if ((this.wait += dt) < 0.35) return; this.tip = false; if (L > TANK - 0.4) { this.gone = w; this.msg = 3; this.say('<b>Бак полный</b><small>можно ехать</small>', 'go'); return; } this.begin(w, P);
   }
   run(dt, v, P) {
-    const L = this.level, [n, c] = this.kind; if (v > 0.6 && this.st !== 'back') { this.st = 'back'; this.cut = true; this.hum(0); this.snd('click', 0.7); }
-    if (this.st === 'go') { this.k = Math.min(1, this.k + dt / 2.6); this.say(`<b>${this.k < 0.35 ? 'Открываю бак' : 'Пистолет в бак'}</b><small>${n} · ${fmt(c)} сум за литр</small>`); if (this.k >= 1) { this.st = 'fill'; this.t = 0; this.snd('clunk', 1); } }
-    else if (this.st === 'fill') { this.t += dt; const r = RATE * clamp(this.t / 0.8, 0, 1) * clamp((TANK - L) / 1.5, 0.3, 1), d = Math.min(r * dt, TANK - L); this.sum += d; this.level = L + d; this.hum(r / RATE); this.say(`<b>${num(this.sum)} л</b><small>${n} · ${fmt(Math.round(this.sum * c / 10) * 10)} сум</small><span class="fbar"><i style="width:${(this.level / TANK * 100).toFixed(1)}%"></i></span><small>в баке ${Math.round(this.level)} из ${TANK} л</small>`, 'go'); if (this.level >= TANK - 0.01) { this.level = TANK; this.st = 'back'; this.cut = false; this.hold = 0.5; this.hum(0); this.snd('click', 1); } }
-    else { if (this.hold > 0) this.hold -= dt; else this.k -= dt / (this.cut ? 0.9 : 2.2); this.say(this.cut ? `<b>Заправлено ${num(this.sum)} л</b><small>пистолет вернулся на колонку</small>` : `<b>Полный бак</b><small>${num(this.sum)} л ${n} · ${fmt(Math.round(this.sum * c / 10) * 10)} сум</small>`, 'rec'); if (this.k <= 0) { this.snd('clunk', 0.6); this.gone = this.w; this.end(); this.msg = 2.6; put(this.tank); return; } }
+    const L = this.level; if (v > 0.6 && this.st !== 'back') { this.st = 'back'; this.cut = true; this.hum(0); this.snd('click', 0.7); }
+    // пока идёт заправка, на экране ничего лишнего: пистолет и так виден, а бак наполняется на указателе под спидометром
+    this.say(null);
+    if (this.st === 'go') { this.k = Math.min(1, this.k + dt / 2.6); if (this.k >= 1) { this.st = 'fill'; this.t = 0; this.snd('clunk', 1); } }
+    else if (this.st === 'fill') { this.t += dt; const r = RATE * clamp(this.t / 0.8, 0, 1) * clamp((TANK - L) / 1.5, 0.3, 1), d = Math.min(r * dt, TANK - L); this.level = L + d; this.hum(r / RATE); if (this.level >= TANK - 0.01) { this.level = TANK; this.st = 'back'; this.cut = false; this.hold = 0.5; this.hum(0); this.snd('click', 1); } }
+    else { if (this.hold > 0) this.hold -= dt; else this.k -= dt / (this.cut ? 0.9 : 2.2); if (this.k <= 0) { this.snd('clunk', 0.6); this.gone = this.w; this.end(); put(this.tank); return; } }
     const k = this.k; this.pose(k <= 0 ? 0 : k < 0.86 ? ease(k / 0.86) * 0.78 : 0.78 + ease((k - 0.86) / 0.14) * 0.22, dt);
   }
   // ---------- звук: гудит насос, щёлкает пистолет ----------

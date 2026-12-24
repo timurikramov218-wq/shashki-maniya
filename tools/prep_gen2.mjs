@@ -22,6 +22,7 @@ for (const n of root.listNodes()) {
   n.setSkin(null);
   const m = n.getMesh(); if (!m) continue;
   if (DROP && DROP.test(pathOf(n))) { n.setMesh(null); continue; }
+  if (C.dropMat) { const re = new RegExp(C.dropMat, 'i'); for (const p of m.listPrimitives()) if (re.test(p.getMaterial()?.getName() || '')) m.removePrimitive(p); if (!m.listPrimitives().length) { n.setMesh(null); continue; } }
   items.push([n, m, n.getWorldMatrix(), pathOf(n)]);
 }
 const used = new Map();
@@ -39,6 +40,8 @@ const box = () => { const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9], v = [];
   return { mn, mx }; };
 const apply = M => { for (const n of meshes()) transformMesh(n.getMesh(), M); };
 // 2) длинная ось → Z; перед → +Z (по материалу задних фонарей или явному флагу)
+// модель стоит под углом (yaw, градусы) — ставим ровно; длина тогда считается уже по осям
+if (C.yaw) { const a = C.yaw * Math.PI / 180, c = Math.cos(a), q = Math.sin(a); apply([c, 0, -q, 0, 0, 1, 0, 0, q, 0, c, 0, 0, 0, 0, 1]); }
 let b = box();
 if (b.mx[0] - b.mn[0] > b.mx[2] - b.mn[2]) apply([0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1]);
 b = box(); const cx = (b.mn[0] + b.mx[0]) / 2, cz = (b.mn[2] + b.mx[2]) / 2, s = C.len / (b.mx[2] - b.mn[2]);
@@ -50,7 +53,23 @@ const groups = {};
 for (const k of ['FL', 'FR', 'RL', 'RR']) for (const t of ['WHEEL', 'CAL']) { const g = doc.createNode(t + '_' + k); scene.addChild(g); groups[t + '_' + k] = g; }
 const quad = (x, z) => (z > 0 ? 'F' : 'R') + (x > 0 ? 'L' : 'R');
 const wheelTris = [];
-for (const n of meshes()) for (const p of n.getMesh().listPrimitives()) {
+// режим «по шине» (tyre): материалы колёс общие с кузовом — берём всё, что целиком внутри цилиндра шины
+if (C.tyre) {
+  const TY = new RegExp(C.tyre, 'i'), NOT = RE('notWheel'), B = {}, v = [];
+  for (const n of meshes()) for (const p of n.getMesh().listPrimitives()) { if (!TY.test(p.getMaterial()?.getName() || '')) continue; const a = p.getAttribute('POSITION');
+    for (let i = 0; i < a.getCount(); i++) { a.getElement(i, v); if (Math.abs(v[0]) < 0.5 || v[1] > 0.95) continue; const e = B[quad(v[0], v[2])] ||= [9, 9, 9, -9, -9, -9]; for (let j = 0; j < 3; j++) { e[j] = Math.min(e[j], v[j]); e[j + 3] = Math.max(e[j + 3], v[j]); } } }
+  const Q = Object.entries(B).map(([q, e]) => ({ q, y: (e[1] + e[4]) / 2, z: (e[2] + e[5]) / 2, r: (e[4] - e[1]) / 2 * 1.004, x0: e[0] - (e[0] > 0 ? 0.06 : 0.03), x1: e[3] + (e[0] > 0 ? 0.03 : 0.06) }));
+  console.log('tyres', JSON.stringify(Q.map(o => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, x.toFixed ? +x.toFixed(3) : x])))));
+  for (const n of meshes()) for (const p of n.getMesh().listPrimitives()) { const mn = p.getMaterial()?.getName() || ''; if (NOT && NOT.test(mn)) continue;
+    const kind = CAL && CAL.test(mn) ? 'CAL' : 'WHEEL', a = p.getAttribute('POSITION'), idx = p.getIndices(), N = idx ? idx.getCount() : a.getCount(), at = new Int8Array(a.getCount()).fill(-1);
+    for (let i = 0; i < at.length; i++) { a.getElement(i, v); for (let k = 0; k < Q.length; k++) { const o = Q[k]; if (v[0] > o.x0 && v[0] < o.x1 && Math.hypot(v[1] - o.y, v[2] - o.z) < o.r) { at[i] = k; break; } } }
+    const parts = {}, rest = [];
+    for (let i = 0; i < N; i += 3) { const t = idx ? [idx.getScalar(i), idx.getScalar(i + 1), idx.getScalar(i + 2)] : [i, i + 1, i + 2], k = at[t[0]]; if (k >= 0 && at[t[1]] === k && at[t[2]] === k) (parts[Q[k].q] ||= []).push(...t); else rest.push(...t); }
+    for (const [q, ids] of Object.entries(parts)) { const np = p.clone(); np.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(ids))); compactPrimitive(np); groups[kind + '_' + q].addChild(doc.createNode(kind + q).setMesh(doc.createMesh().addPrimitive(np))); }
+    if (!Object.keys(parts).length) continue;
+    if (rest.length) { p.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(rest))); compactPrimitive(p); } else n.getMesh().removePrimitive(p);
+  }
+} else for (const n of meshes()) for (const p of n.getMesh().listPrimitives()) {
   const mn = p.getMaterial()?.getName() || '', P = pathMap.get(n) || '';
   const kind = (WN && WN.test(P)) || (WHEEL && WHEEL.test(mn)) ? 'WHEEL' : (CN && CN.test(P)) || (CAL && CAL.test(mn)) ? 'CAL' : null; if (!kind) continue;
   wheelTris.push([n, p, kind]);
@@ -141,15 +160,55 @@ if (C.paintAtlas) {
     console.log('paint atlas', m.getName(), 'coverage', (cnt / N).toFixed(3), 'linear lum', (linL / linN).toFixed(4));
   }
 }
+// в модели нет текстур — координаты только мешают склеить вершины
+if (C.noUV) for (const m of root.listMeshes()) for (const p of m.listPrimitives()) for (const k of ['TEXCOORD_0', 'TEXCOORD_1', 'TANGENT', 'COLOR_0']) if (p.getAttribute(k)) p.setAttribute(k, null);
+// 3г) правка атласов: яркость (gain) и снятие телесного оттенка (tint) с серых деталей — насыщенные красные и зелёные остаются
+for (const t of C.retex || []) {
+  const re = new RegExp(t.mat, 'i'), seen = new Set();
+  for (const m of root.listMaterials()) { const x = m.getBaseColorTexture(); if (!x || !re.test(m.getName()) || seen.has(x)) continue; seen.add(x);
+    const { data, info } = await sharp(Buffer.from(x.getImage())).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    for (let i = 0; i < data.length; i += 4) {
+      if (t.gain) for (let c = 0; c < 3; c++) data[i + c] = Math.min(255, data[i + c] * t.gain);
+      if (t.tint) { const r = data[i] / t.tint[0], g = data[i + 1] / t.tint[1], b = data[i + 2] / t.tint[2], mx = Math.max(r, g, b), mn = Math.min(r, g, b); if (mx - mn < (t.tol || 0.3) * mx + 0.02) { const l = Math.min(255, (r + g + b) / 3 * 255 * (t.lum || 1)); data[i] = data[i + 1] = data[i + 2] = l; } } }
+    x.setImage(new Uint8Array(await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer())).setMimeType('image/png'); console.log('retex', m.getName()); }
+}
 await doc.transform(dedup(), join({ keepNamed: false }), weld());
+// 3д) тяжёлая модель из SketchUp (crease): у каждой грани свои вершины, обычное упрощение их не берёт — склеиваем по месту,
+// убираем повторные грани, упрощаем с точностью errMM миллиметров и считаем нормали заново (острые рёбра остаются острыми)
+if (C.crease) {
+  const FINE = RE('fine'), cosC = Math.cos(C.crease * Math.PI / 180); let t0 = 0, t1 = 0, dup = 0;
+  for (const m of root.listMeshes()) for (const p of m.listPrimitives()) {
+    const a = p.getAttribute('POSITION'), P = a.getArray(), ix = p.getIndices()?.getArray() || Uint32Array.from({ length: a.getCount() }, (_, i) => i), map = new Map(), pos = [], id = new Uint32Array(a.getCount()), e = [];
+    if (P.length !== a.getCount() * 3) throw new Error('stride');
+    for (let i = 0; i < id.length; i++) { a.getElement(i, e); const k = Math.round(e[0] * 2e4) + ',' + Math.round(e[1] * 2e4) + ',' + Math.round(e[2] * 2e4); let q = map.get(k); if (q === undefined) { map.set(k, q = pos.length / 3); pos.push(e[0], e[1], e[2]); } id[i] = q; }
+    const seen = new Set(), I = []; t0 += ix.length / 3;
+    for (let i = 0; i < ix.length; i += 3) { const x = id[ix[i]], y = id[ix[i + 1]], z = id[ix[i + 2]]; if (x === y || y === z || x === z) continue; const k = [x, y, z].sort((u, v) => u - v).join(); if (seen.has(k)) { dup++; continue; } seen.add(k); I.push(x, y, z); }
+    if (!I.length) { p.dispose(); continue; }
+    // одинаковая ориентация соседних граней (в исходнике вперемешку) — иначе сглаженные нормали гасят друг друга
+    { const E = new Map(), T = I.length / 3, ek = (x, y) => x < y ? x * 4194304 + y : y * 4194304 + x; for (let t = 0; t < T; t++) for (let c = 0; c < 3; c++) { const k = ek(I[t * 3 + c], I[t * 3 + (c + 1) % 3]); (E.get(k) || E.set(k, []).get(k)).push(t); }
+      const vis = new Uint8Array(T), dir = (t, x, y) => [0, 1, 2].some(c => I[t * 3 + c] === x && I[t * 3 + (c + 1) % 3] === y);
+      for (let s0 = 0; s0 < T; s0++) { if (vis[s0]) continue; vis[s0] = 1; const st = [s0]; while (st.length) { const t = st.pop(); for (let c = 0; c < 3; c++) { const x = I[t * 3 + c], y = I[t * 3 + (c + 1) % 3], L = E.get(ek(x, y)); if (L.length !== 2) continue; const h = L[0] === t ? L[1] : L[0]; if (vis[h]) continue; vis[h] = 1; if (dir(h, x, y)) { const z = I[h * 3 + 1]; I[h * 3 + 1] = I[h * 3 + 2]; I[h * 3 + 2] = z; } st.push(h); } } } }
+    const V = new Float32Array(pos), sc = MeshoptSimplifier.getScale(V, 3), wheel = /_(Tires|Rotors2?|object_29|RotorsScrew|Callipers)$/.test(p.getMaterial()?.getName() || '');
+    const R = MeshoptSimplifier.simplify(new Uint32Array(I), V, 3, 0, (wheel ? C.errWheelMM || C.errMM : FINE && FINE.test(p.getMaterial()?.getName() || '') ? C.errFineMM : C.errMM) / 1000 / sc, [])[0]; t1 += R.length / 3;
+    // нормали граней (вес — угол при вершине), сглаживание только с гранями в пределах crease
+    const F = new Float32Array(R.length), W = new Float32Array(R.length), at = new Map(), g = i => [V[i * 3], V[i * 3 + 1], V[i * 3 + 2]], sub = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]], len = u => Math.hypot(...u) || 1e-12, dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    for (let i = 0; i < R.length; i += 3) { const A = g(R[i]), B = g(R[i + 1]), D = g(R[i + 2]), u = sub(B, A), v = sub(D, A), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = len(n), w = sub(D, B), ar = l;
+      for (let c = 0; c < 3; c++) { F[i + c] = n[c] / l; const [s1, s2] = c === 0 ? [u, v] : c === 1 ? [[-u[0], -u[1], -u[2]], w] : [v, w]; W[i + c] = Math.acos(Math.max(-1, Math.min(1, dot(s1, s2) / len(s1) / len(s2)))) * Math.sqrt(ar); (at.get(R[i + c]) || at.set(R[i + c], []).get(R[i + c])).push(i / 3, i + c); } }
+    const oP = [], oN = [], oI = [], key = new Map();
+    for (let i = 0; i < R.length; i++) { const f = Math.floor(i / 3) * 3, L = at.get(R[i]), n = [0, 0, 0]; for (let j = 0; j < L.length; j += 2) { const h = L[j] * 3, d = F[f] * F[h] + F[f + 1] * F[h + 1] + F[f + 2] * F[h + 2]; if (d < cosC) continue; const w = W[L[j + 1]]; n[0] += F[h] * w; n[1] += F[h + 1] * w; n[2] += F[h + 2] * w; }
+      const l = len(n); for (let c = 0; c < 3; c++) n[c] = l > 1e-9 ? n[c] / l : F[f + c]; const k = R[i] + '|' + n.map(x => Math.round(x * 60)).join(); let q = key.get(k); if (q === undefined) { key.set(k, q = oP.length / 3); oP.push(...g(R[i])); oN.push(...n); } oI.push(q); }
+    p.setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(oP))).setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(oN))).setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(oI)));
+  }
+  console.log('crease: было', t0, 'повторов', dup, 'стало', t1);
+}
 // 4) упрощение: салон сильно, детали средне, колёса слегка
 const done = new Set();
 const simp = (p, r, e) => { if (done.has(p)) return; done.add(p); simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: r, error: e }); };
-for (const n of root.listNodes()) { const m = n.getMesh(); if (!m) continue; const inWheel = /^(WHEEL|CAL)_/.test(n.getParentNode()?.getName() || '');
+if (!C.crease) for (const n of root.listNodes()) { const m = n.getMesh(); if (!m) continue; const inWheel = /^(WHEEL|CAL)_/.test(n.getParentNode()?.getName() || '');
   for (const p of m.listPrimitives()) { const mn = p.getMaterial()?.getName() || '';
     if (inWheel) simp(p, C.wheelRatio || 0.5, 0.004);
     else if (INT && INT.test(mn)) simp(p, C.intRatio || 0.3, 0.01);
-    else if (MID && MID.test(mn)) simp(p, C.midRatio || 0.5, 0.005);
+    else if (MID && MID.test(mn)) simp(p, C.midRatio || 0.5, C.midErr || 0.005);
     if (!p.getIndices() || p.getIndices().getCount() < 3) p.dispose(); } }
 await doc.transform(weld(), prune(),
   textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024], quality: 85 }),

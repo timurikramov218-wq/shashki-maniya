@@ -1,0 +1,2 @@
+{"len":5.36,"tyre":"^Tyre$","cal":"^caliper$","notWheel":"bodypaint|Mudflaps|Corners|UC|material_27","dropMat":"^Shadow$|car_make_tex|^Glass$","wheelRatio":0.8,
+ "retex":[{"mat":"bodypaint","gain":1.27},{"mat":"^light___tinted$","tint":[255,208,164],"tol":0.3,"lum":0.75}]}

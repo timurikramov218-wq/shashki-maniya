@@ -44,7 +44,9 @@ export const ENGINE = {
   sterrato: { lay: 'v10', pipes: [1.3, 1.35], muff: 5600, drone: 160, drive: 1.8, vary: 0.04, jit: 0.04, scale: 1.2 },
   m4csl: { lay: 'i6', pipes: [1.7, 1.85], muff: 3400, drone: 130, drive: 2.3, vary: 0.08, jit: 0.08, scale: 1.05 },
   puro: { lay: 'v12', pipes: [1.5, 1.55], muff: 5800, drone: 175, drive: 1.5, vary: 0.03, jit: 0.04, scale: 1.22 },
-  rr: { lay: 'v8b', pipes: [2.6, 2.75], muff: 2200, drone: 85, drive: 1.9, vary: 0.07, vol: 0.85 },   // 4.4 V8 Twin-Turbo (BMW)
+  rover: { pipes: [2.6, 2.9], muff: 2200, drone: 85, drive: 1.9, vary: 0.09, jit: 0.09, vol: 0.85 },   // 5.0 V8 с компрессором
+  rrs: { lay: 'v8b', pipes: [2.5, 2.65], muff: 2400, drone: 88, drive: 2, vary: 0.07, vol: 0.9 },   // 4.4 V8 Twin-Turbo (BMW)
+  defender: { lay: 'i6', pipes: [2.7, 2.85], muff: 1900, drone: 80, drive: 1.6, vary: 0.06, jit: 0.06, vol: 0.8 },   // 3.0 рядная шестёрка
 };
 export const engineCfg = id => { const c = { ...BASE, ...(ENGINE[id] || ENGINE.e63) }; c.ev = LAYOUT[c.lay]; return c; };
 export const isMotor = id => !!ENGINE[id]?.motor;

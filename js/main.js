@@ -6,7 +6,7 @@ import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
-import { prefetchModel, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRR, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L, npcLights } from './cars.js';
+import { prefetchModel, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRover, buildRRS, buildDefender, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L, npcLights } from './cars.js';
 import { Traffic } from './traffic.js';
 import { EngineDSP, engineCfg, workletSrc } from './engine.js';
 import { mp, MAX_PLAYERS } from './mp.js';
@@ -32,6 +32,7 @@ const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('ru-RU');
 const SAVE = 'shashki-mania-v1';
 const save = Object.assign({ best: 0, bestKm: 0, gfx: 'ultra', cam: 0, lights: 0, start: 'city', theme: 'blue' }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+if (save.car === 'rr') save.car = 'rover'; for (const k of ['paint', 'look', 'tune']) if (save[k]?.rr) { save[k].rover ||= save[k].rr; delete save[k].rr; }   // прежний Range Rover заменён новым
 const TUNE_ON = false;   // тюнинг пока скрыт (код остаётся в tuning.js)
 if (TUNE_ON) { Object.assign(TUNE, save.tune || {}); save.tune = TUNE; }
 const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch {} };
@@ -254,7 +255,7 @@ const silentWav = () => { const n = 22050, b = new ArrayBuffer(44 + n * 2), v = 
 // характер машин: турбо (свист и «пшик» перепускного клапана), хлопки на сбросе, «спортивность»
 const ENG = {
   porsche: { turbo: 0, pops: 0.8, sport: 1 }, sf90: { turbo: 1, pops: 0.9, sport: 1 }, f812: { turbo: 0, pops: 1, sport: 1 }, bmw: { turbo: 1, pops: 0.7, sport: 0.9 }, e63: { turbo: 1, pops: 1, sport: 1 }, brabus: { turbo: 1, pops: 1, sport: 1 },
-  g63: { turbo: 0.8, pops: 0.9, sport: 0.8 }, gle: { turbo: 1, pops: 0.8, sport: 0.9 }, m6: { turbo: 1, pops: 0.9, sport: 1 }, m5: { turbo: 1, pops: 0.8, sport: 1 }, m5cs: { turbo: 1, pops: 1, sport: 1 }, x7: { turbo: 1, pops: 0.6, sport: 0.8 }, vantage: { turbo: 1, pops: 1, sport: 1 }, cayenne: { turbo: 1, pops: 0.7, sport: 0.9 }, rr: { turbo: 1, pops: 0.5, sport: 0.8 }, dbx: { turbo: 1, pops: 0.9, sport: 1 }, urus: { turbo: 0.9, pops: 0.8, sport: 1 }, sterrato: { turbo: 0, pops: 0.8, sport: 1 }, m4csl: { turbo: 1, pops: 1, sport: 1 }, puro: { turbo: 0, pops: 0.6, sport: 1 }, batur: { turbo: 0.7, pops: 0.4, sport: 0.8 }, bentayga: { turbo: 0.6, pops: 0.3, sport: 0.6 },
+  g63: { turbo: 0.8, pops: 0.9, sport: 0.8 }, gle: { turbo: 1, pops: 0.8, sport: 0.9 }, m6: { turbo: 1, pops: 0.9, sport: 1 }, m5: { turbo: 1, pops: 0.8, sport: 1 }, m5cs: { turbo: 1, pops: 1, sport: 1 }, x7: { turbo: 1, pops: 0.6, sport: 0.8 }, vantage: { turbo: 1, pops: 1, sport: 1 }, cayenne: { turbo: 1, pops: 0.7, sport: 0.9 }, rover: { turbo: 0, pops: 0.6, sport: 0.8 }, rrs: { turbo: 1, pops: 0.6, sport: 0.9 }, defender: { turbo: 0.9, pops: 0.3, sport: 0.6 }, dbx: { turbo: 1, pops: 0.9, sport: 1 }, urus: { turbo: 0.9, pops: 0.8, sport: 1 }, sterrato: { turbo: 0, pops: 0.8, sport: 1 }, m4csl: { turbo: 1, pops: 1, sport: 1 }, puro: { turbo: 0, pops: 0.6, sport: 1 }, batur: { turbo: 0.7, pops: 0.4, sport: 0.8 }, bentayga: { turbo: 0.6, pops: 0.3, sport: 0.6 },
   maybach: { turbo: 0.3, pops: 0, sport: 0.2 }, smaybach: { turbo: 0.3, pops: 0, sport: 0.2 },
 };
 const ENGINE_SND = true;   // звук мотора — свой синтез (js/engine.js), без записей
@@ -423,7 +424,7 @@ const EXH = {
   maybach: { x: [0.6, -0.58], y: 0.37 }, g63: { x: [0.98, -0.98], y: 0.3, z: -0.95, side: true }, smaybach: { x: [0.61, -0.61], y: 0.37 },
   e63: { x: [0.56, -0.56], y: 0.26 }, brabus: { x: [0.68, 0.58, -0.58, -0.68], y: 0.23 }, bentayga: { x: [0.72, -0.7], y: 0.39 },
   gle: { x: [0.77, 0.58, -0.58, -0.77], y: 0.45 }, batur: { x: [0.68, -0.66], y: 0.37 },
-  vantage: { x: [0.5, 0.39, -0.39, -0.5], y: 0.3 }, cayenne: { x: [0.12, -0.12], y: 0.33 }, rr: { x: [0.62, 0.5, -0.5, -0.62], y: 0.38 },
+  vantage: { x: [0.5, 0.39, -0.39, -0.5], y: 0.3 }, cayenne: { x: [0.12, -0.12], y: 0.33 }, rover: { x: [0.64, 0.53, -0.53, -0.64], y: 0.26 }, rrs: { x: [0.71, 0.54, -0.54, -0.71], y: 0.3 }, defender: { x: [0.45, -0.45], y: 0.36 },
   dbx: { x: [0.6, 0.5, -0.5, -0.6], y: 0.35 }, urus: { x: [0.62, 0.52, -0.52, -0.62], y: 0.38 }, sterrato: { x: [0.12, -0.12], y: 0.62 }, m4csl: { x: [0.3, 0.22, -0.22, -0.3], y: 0.3 }, puro: { x: [0.62, 0.52, -0.52, -0.62], y: 0.36 },
 };
 // немецкие номера (с полосой ЕС, наклейкой техосмотра и печатью земли): высота центра площадки спереди/сзади (м)
@@ -438,7 +439,7 @@ const PLATE = {
   dbx: { f: 0.4, r: 0.6, n: { city: 'GB', let: 'DB', num: '707', state: 'bw' } }, urus: { f: 0.4, r: 0.6, n: { city: 'B', let: 'UR', num: '800', state: 'be' } },
   sterrato: { f: 0.36, r: 0.5, n: { city: 'B', let: 'HS', num: '610', state: 'be' } }, m4csl: { f: 0.3, r: 0.6, n: { city: 'M', let: 'CS', num: '550', state: 'by' } },
   puro: { f: 0.4, r: 0.6, n: { city: 'S', let: 'PS', num: '725', state: 'bw' } },
-  rr: { f: 0.735, r: 1.02, n: { city: 'B', let: 'RR', num: '2027', state: 'be' } },
+  rover: { f: 0.66, r: 0.97, n: { city: 'B', let: 'RR', num: '5000', state: 'be' } }, rrs: { f: 0.5, r: 0.8, n: { city: 'B', let: 'RS', num: '530', state: 'be' } }, defender: { f: 0.7, r: 0.6, n: { city: 'B', let: 'LD', num: '130', state: 'be' } },
   gle: { f: 0.645, r: 0.645, n: { city: 'S', let: 'GL', num: '63', state: 'bw' } }, batur: { f: 0.33, r: 0.58, n: { city: 'B', let: 'BA', num: '1', state: 'be' } },
 };
 let plateFontP = null;
@@ -2010,7 +2011,8 @@ const SEAT = {
   m6: { side: 0.38, y: 1.07, z: -0.25 }, m5: { side: 0.38, y: 1.17, z: -0.25 }, x7: { side: 0.4, y: 1.4, z: -0.15 },
   vantage: { side: 0.36, y: 1.0, z: -0.45 }, cayenne: { side: 0.4, y: 1.3, z: -0.2 },
   dbx: { side: 0.4, y: 1.3, z: -0.2 }, urus: { side: 0.4, y: 1.25, z: -0.2 }, sterrato: { side: 0.36, y: 1.0, z: -0.3 }, m4csl: { side: 0.36, y: 1.08, z: -0.45 }, puro: { side: 0.4, y: 1.2, z: -0.3 },
-  // у S-Class Maybach, M5 CS, GLE и Range Rover салон в моделях не проработан — вида из салона нет
+  rover: { side: 0.4, y: 1.42, z: -0.15 }, rrs: { side: 0.4, y: 1.36, z: -0.2 }, defender: { side: 0.4, y: 1.52, z: 0.25 },
+  // у S-Class Maybach, M5 CS и GLE салон в моделях не проработан — вида из салона нет
 };
 const camOK = i => !CAMS[i].seat || !!SEAT[save.car];
 save.cam = (save.cam | 0) % CAMS.length;
@@ -2617,7 +2619,9 @@ const CARS = {
   sterrato: { name: 'Lamborghini Huracán Sterrato', sub: '5.2 V10 · 610 л.с. · внедорожный суперкар · 2024', url: 'models/sterrato.glb', build: () => buildSterrato('sterrato') },
   m4csl: { name: 'BMW M4 CSL', sub: '3.0 рядная шестёрка · 550 л.с. · −100 кг · 2023', url: 'models/m4csl.glb', build: () => buildM4CSL('m4csl') },
   puro: { name: 'Ferrari Purosangue', sub: '6.5 V12 атмосферный · 725 л.с. · 2023', url: 'models/puro.glb', build: () => buildPuro('puro') },
-  rr: { name: 'Range Rover', sub: '4.4 V8 Twin-Turbo · 530 л.с. · 2027', url: 'models/rr.glb', build: () => buildRR('rr') },
+  rover: { name: 'Range Rover Autobiography', sub: '5.0 V8 Supercharged · 510 л.с. · 0–100 за 5,4 с · 2014', url: 'models/rover.glb', build: () => buildRover('rover') },
+  rrs: { name: 'Range Rover Sport', sub: '4.4 V8 Twin-Turbo · 530 л.с. · 0–100 за 4,5 с · 2023', url: 'models/rrs.glb', build: () => buildRRS('rrs') },
+  defender: { name: 'Land Rover Defender 130', sub: '3.0 рядная шестёрка · 400 л.с. · Outbound · 2024', url: 'models/defender.glb', build: () => buildDefender('defender') },
   batur: { name: 'Bentley Mulliner Batur', sub: 'W12 Twin-Turbo · 740 л.с. · всего 18 штук', url: 'models/batur.glb', build: () => buildBatur('batur') },
 };
 const DEF_CAR = 'porsche';   // машина по умолчанию (самая лёгкая модель)
