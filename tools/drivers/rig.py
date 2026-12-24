@@ -10,6 +10,7 @@ def rot(ax, a): ax = nz(ax); K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]
 def between(a, b): a, b = nz(a), nz(b); c = np.cross(a, b); s = np.linalg.norm(c); return np.eye(3) if s < 1e-8 else rot(c, np.arctan2(s, a @ b))
 # ---------- руль в «обычной» посадке: центр, наклон, радиус обода; глаза — над и позади руля ----------
 TILT, RIM = 0.34, 0.168; WX, WU, WN = v3(1, 0, 0), v3(0, np.cos(TILT), np.sin(TILT)), v3(0, np.sin(TILT), -np.cos(TILT))
+PHI, BETA, TH, ALONG, LIFT = 1.08, 0.58, 0.12, 0.066, 0.026; CUFF = 0.012; THUMB = (('', (0.8, 0.1, -0.6)), ('1', (0.95, -0.1, -0.2)), ('2', (1, -0.15, 0.05)))
 def base(f):   # человек Rocketbox: посадка, согнутые пальцы, руки на руле
     o = json.load(open(f)); m = o['mesh'][0]; N = [b['n'].replace('Bip01_', '') for b in o['bones']]; ix = {n: i for i, n in enumerate(N)}; mt = lambda a: np.array(a).reshape(-1, 4, 4).transpose(0, 2, 1)
     W0 = mt([b['w'] for b in o['bones']]); IB = mt([b['ib'] for b in o['bones']]); par = [b['p'] for b in o['bones']]; J0 = W0[:, :3, 3] / 100
@@ -19,6 +20,8 @@ def base(f):   # человек Rocketbox: посадка, согнутые па
     for g in m['groups']: mat[g['start']:g['start'] + g['count']] = g['materialIndex']
     PA = {'Spine': 'Pelvis', 'Spine1': 'Spine', 'Spine2': 'Spine1', 'Neck': 'Spine2', 'Head': 'Neck'}
     for s in 'LR': PA.update({s + '_Clavicle': 'Neck', s + '_UpperArm': s + '_Clavicle', s + '_Forearm': s + '_UpperArm', s + '_Hand': s + '_Forearm', s + '_Thigh': 'Pelvis', s + '_Calf': s + '_Thigh', s + '_Foot': s + '_Calf', s + '_Toe0': s + '_Foot'}); PA.update({f'{s}_Finger{k}{t}': (s + '_Hand' if t == '' else f'{s}_Finger{k}' + ('' if t == '1' else '1')) for k in range(5) for t in ('', '1', '2')})
+    for h in 'LR':   # манжета и рукав не мнутся в запястье: всё, что до сустава кисти, держится предплечья
+        e, c = J0[ix[h + '_Forearm']], J0[ix[h + '_Hand']]; t = (P - c) @ nz(c - e); k = (j == ix[h + '_Hand']) & (t < CUFF)[:, None]; j = np.where(k, ix[h + '_Forearm'], j)
     R = {}; T = {}   # мировой поворот кости и новое место сустава
     def go(b): 
         if b in T: return
@@ -33,15 +36,27 @@ def base(f):   # человек Rocketbox: посадка, согнутые па
         R[s + '_Clavicle'] = rot(v3(0, 1, 0), -k * 0.16); go(s + '_UpperArm'); S = T[s + '_UpperArm']; q = lambda n: J0[ix[s + '_' + n]]; a, b = np.linalg.norm(q('Forearm') - q('UpperArm')), np.linalg.norm(q('Hand') - q('Forearm'))
         # кисть: d — к пальцам, l — от мизинца к указательному, m — из ладони наружу
         d0 = nz(q('Finger2') - q('Hand')); l0 = q('Finger1') - q('Finger4'); l0 = nz(l0 - d0 * (l0 @ d0)); m0 = np.cross(d0, l0); tip = q('Finger22') - q('Finger2'); m0 = m0 * np.sign((tip - d0 * (tip @ d0)) @ m0)
-        th = 0.2; rad = WX * k * np.cos(th) + WU * np.sin(th); tan = -WX * k * np.sin(th) + WU * np.cos(th); G = C + rad * RIM
-        d1 = nz(-WN * 0.84 - rad * 0.3 + v3(0, 0.1, 0)); l1 = nz(tan - d1 * (tan @ d1)); m1 = -np.cross(d1, l1) if np.sign(np.cross(d0, l0) @ m0) < 0 else np.cross(d1, l1)
+        # ладонь лежит на ободе снаружи и чуть со стороны водителя (PHI — угол по сечению обода), пальцы уходят за него: водитель видит тыльную сторону
+        rad = WX * k * np.cos(TH) + WU * np.sin(TH); tan = -WX * k * np.sin(TH) + WU * np.cos(TH); G = C + rad * RIM; near = WN
+        m1 = -(near * np.cos(PHI) + rad * np.sin(PHI)); e1 = rad * np.cos(PHI) - near * np.sin(PHI); d1 = nz(e1 * np.cos(BETA) + tan * np.sin(BETA)); l1 = nz(tan * np.cos(BETA) - e1 * np.sin(BETA))
         if m1 @ rad > 0: raise SystemExit('ладонь наружу')
-        H = np.c_[d1, l1, m1] @ np.c_[d0, l0, m0].T; hand = G - d1 * 0.082 - m1 * 0.034; v = hand - S; L = min(np.linalg.norm(v), a + b - 0.004); u = nz(v); ca = (a * a + L * L - b * b) / (2 * a * L); pole = v3(k * 0.62, -1, -0.1); pole = nz(pole - u * (pole @ u)); E = S + u * a * ca + pole * a * np.sqrt(max(0, 1 - ca * ca))
-        ua = between(q('Forearm') - q('UpperArm'), E - S); fa = between(ua @ (q('Hand') - q('Forearm')), hand - E) @ ua; ax = nz(hand - E); Q = H @ fa.T; tw = 2 * np.arctan2((v3(Q[2, 1] - Q[1, 2], Q[0, 2] - Q[2, 0], Q[1, 0] - Q[0, 1]) / 2) @ ax, 1 + np.trace(Q)) if np.trace(Q) > -0.9 else np.pi; tw = np.arctan2(np.sin(tw), np.cos(tw)); print(s, 'вынос руки %.2f из %.2f' % (np.linalg.norm(v), a + b), 'скрутка кисти %.0f°' % np.degrees(tw))
+        H = np.c_[d1, l1, m1] @ np.c_[d0, l0, m0].T; hand = G - d1 * ALONG - m1 * LIFT; v = hand - S; L = min(np.linalg.norm(v), a + b - 0.004); u = nz(v); ca = (a * a + L * L - b * b) / (2 * a * L); pole = v3(k * 0.62, -1, -0.1); pole = nz(pole - u * (pole @ u)); E = S + u * a * ca + pole * a * np.sqrt(max(0, 1 - ca * ca))
+        ua = between(q('Forearm') - q('UpperArm'), E - S); fa = between(ua @ (q('Hand') - q('Forearm')), hand - E) @ ua; ax = nz(hand - E); Q = H @ fa.T; tw = 2 * np.arctan2((v3(Q[2, 1] - Q[1, 2], Q[0, 2] - Q[2, 0], Q[1, 0] - Q[0, 1]) / 2) @ ax, 1 + np.trace(Q)) if np.trace(Q) > -0.9 else np.pi; tw = np.arctan2(np.sin(tw), np.cos(tw)); print(s, 'вынос руки %.2f из %.2f' % (np.linalg.norm(v), a + b), 'скрутка кисти %.0f°' % np.degrees(tw), 'излом %.0f°' % np.degrees(np.arccos(ax @ d1)))
         R[s + '_UpperArm'] = rot(nz(E - S), tw * 0.22) @ ua; R[s + '_Forearm'] = rot(ax, tw * 0.62) @ fa; R[s + '_Hand'] = H; T[s + '_Forearm'] = E; T[s + '_Hand'] = hand
-        for f in range(1, 5):   # пальцы охватывают обод
-            for t, g in (('', 0.75), ('1', 1.62), ('2', 2.25)): R[f'{s}_Finger{f}{t}'] = rot(np.cross(d1, m1), g) @ H
-        ta = nz(l1 * 0.75 - m1 * -0.2 + d1 * 0.5); t0 = nz(q('Finger02') - q('Finger0')); TH = between(H @ t0, ta) @ H; R[s + '_Finger0'] = TH; R[s + '_Finger01'] = R[s + '_Finger02'] = rot(np.cross(d1, m1), 0.35) @ TH
+        off = lambda x: np.hypot(np.hypot((x - C) @ WX, (x - C) @ WU) - RIM, (x - C) @ WN)   # до середины обода
+        ax = np.cross(d1, m1); n0 = lambda f, t: f'{s}_Finger{f}{t}'
+        def wrap(f, seg, D0, gap, A, g0, mx):   # фаланга за фалангой: сгибаем, пока не ляжет на обод
+            pt = T[s + '_Hand'] + H @ (J0[ix[n0(f, '')]] - q('Hand')); g = g0
+            for t, nx in seg:
+                L = np.linalg.norm(J0[ix[n0(f, nx)]] - J0[ix[n0(f, t)]]) if nx else 0.022; u = np.linspace(0.35, 1, 6)[:, None]; best = g
+                for x in np.arange(g, g + mx, 0.02):
+                    if min(off(y) for y in pt + u * L * (rot(A, x) @ D0)) < gap: break
+                    best = x
+                g = best; R[n0(f, t)] = rot(A, g) @ H; pt = pt + L * (rot(A, g) @ D0)
+            return pt
+        for f in range(1, 5): wrap(f, (('', '1'), ('1', '2'), ('2', '')), nz(H @ (q(f'Finger{f}1') - q(f'Finger{f}'))), 0.0175 + (0.0085 if f < 4 else 0.0075), ax, -0.25, 1.75)
+        # большой палец лежит вдоль обода со стороны водителя
+        for t, c3 in THUMB: R[n0(0, t)] = between(H @ nz(q('Finger02') - q('Finger0')), nz(tan * c3[0] + near * c3[1] + rad * c3[2])) @ H
     for n in N: 
         if n in PA or n == 'Pelvis': go(n)
     for i, n in enumerate(N): 
