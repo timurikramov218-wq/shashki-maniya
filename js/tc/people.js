@@ -6,12 +6,12 @@ import * as THREE from 'three';
 import { NT, LM } from './mat.js';
 import { H0 } from './kit.js';
 import { RT, sigState } from '../me/roads.js';
-import { HM, clamp, lerp } from '../me/common.js';
+import { cel, clamp, lerp } from '../me/common.js';
 
 const P2 = Math.PI * 2, DS = 1.5, RB = 0.27, FW = 31, FAR = 235, L0 = 15, L1 = 44, SHD = 68, CAP = [48, 170, 520], SCAP = [70, 300], VW = 2048;
 const wrap = a => a - Math.round(a / P2) * P2, rnd = Math.random, pick = L => L[rnd() * L.length | 0], pause = () => new Promise(r => setTimeout(r, 0));
 const dec = (r, k) => { const o = []; let x = 0, z = 0; for (let i = 0; i < r.length; i += 2) { x += r[i]; z += r[i + 1]; o.push([x / k, z / k]); } return o; };
-const cel = v => Math.floor((v + HM) / 16), O = {}, Q = {}, I = { lo: 0, hi: 0 };
+const O = {}, Q = {}, I = { lo: 0, hi: 0 };
 // цвета верха: спокойные городские, яркие — редко
 const TOP = [0xf2efe8, 0xf2efe8, 0xd9d4ca, 0x2b2d31, 0x1a1b1f, 0x25304a, 0x25304a, 0x41597a, 0x7f9ab5, 0xc8b391, 0xa57d55, 0x5e6349, 0x6b2832, 0x2f4a3d, 0xb0583a, 0xc49b45, 0xc9959c, 0x94b2c8, 0x8c8f94, 0x505358, 0x8f3434, 0x9d95b3].map(h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; });
 
@@ -138,7 +138,7 @@ export class Crowd {
   // сеть: тротуары вдоль улиц, углы, переходы, дорожки парка. Генератор — работает по несколько миллисекунд за кадр
   *net(C) {
     const D = this.D, R = D.ed.roads, city = RT, ends = []; this.N = []; this.nk = new Map(); this.E = []; const at = (c, s) => { const p = c.p; let k = 0; while (k < p.length - 2 && p[k + 1].s < s) k++; const a = p[k], b = p[k + 1], f = clamp((s - a.s) / Math.max(1e-3, b.s - a.s), 0, 1), dx = lerp(a.dx, b.dx, f), dz = lerp(a.dz, b.dz, f), l = Math.hypot(dx, dz) || 1; return [lerp(a.x, b.x, f), lerp(a.z, b.z, f), dx / l, dz / l]; };
-    for (const c of R.CH) { const T = city[c.t], len = c.p[c.p.length - 1].s; if (!(T?.sw > 0) || len < 1.5) continue; const u0 = T.hwC + T.sw / 2 + 0.25, m = Math.min(2.3, len * 0.42), off = (s, u) => { const [x, z, dx, dz] = at(c, s); return [x - dz * u, z + dx * u]; };
+    for (const c of R.CH) { const T = city[c.t], len = c.p[c.p.length - 1].s; if (!c.z || !(T?.sw > 0) || len < 1.5) continue; const u0 = T.hwC + T.sw / 2 + 0.25, m = Math.min(2.3, len * 0.42), off = (s, u) => { const [x, z, dx, dz] = at(c, s); return [x - dz * u, z + dx * u]; };
       for (const g of [1, -1]) { const P = []; for (let s = m; ; s += 3) { const q = Math.min(s, len - m); P.push(off(q, g * u0)); if (q >= len - m) break; } const A = this.node(...P[0], c.id + '|0|' + g), B = this.node(...P[P.length - 1], c.id + '|1|' + g); this.carve(C, A, B, P, 's', 3.4, true); yield; }
       // концы улицы: угловые точки бордюра и переход
       for (const e of [0, 1]) { const J = R.nodes.get(e ? c.nb : c.na); if (!J) continue; const s = e ? len - m : m, kerb = g => off(e ? len : 0, g * T.hwC); for (const g of [1, -1]) ends.push({ c, e, g, k: kerb(g), n: this.nk.get(c.id + '|' + e + '|' + g), T, J });
@@ -290,7 +290,7 @@ export class Crowd {
   // ---------- кадр ----------
   // E — где игрок, w — клин обзора, P — машина игрока { x, z, fx, fz, v, len, wid } или null
   update(dt, city, cam, w, E, P) {
-    if (!this.ready || this.gone) return; this.C = city; this.now += dt; if (!this.on) { const t = performance.now(); if (city !== this.gc) { this.gc = city; this.all.length = 0; this.xs = []; this.gen = (function* (c) { yield* c.net(city); c.attach(c.D.ed.traffic); yield* c.seed(city); })(this); } while (performance.now() - t < 5) if (this.gen.next().done) break; if (!this.on) return; this.vis = 0; }
+    if (!this.ready || this.gone || this.D.far) return; this.C = city; this.now += dt; if (!this.on) { const t = performance.now(); if (city !== this.gc) { this.gc = city; this.all.length = 0; this.xs = []; this.gen = (function* (c) { yield* c.net(city); c.attach(c.D.ed.traffic); yield* c.seed(city); })(this); } while (performance.now() - t < 5) if (this.gen.next().done) break; if (!this.on) return; this.vis = 0; }
     if (this.D.ed.traffic.lanes !== this.lr) this.attach(this.D.ed.traffic); const c = cam.position, A = this.all, act = this.act, k = Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1) / 0.4663; if (P) { P.len ??= 4.7; P.wid ??= 1.95; }
     // вдали люди двигаются по очереди, рядом — каждый кадр
     const jump = !this.ec || Math.hypot(c.x - this.ec[0], c.z - this.ec[1]) > 30, R2 = FAR * FAR; if (jump) for (const p of act) p.near = false, p.wt = 0, p.tl = this.now; if (jump) { act.length = 0; for (const p of A) if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 < R2) { p.near = true; act.push(p); } } this.ec = [c.x, c.z];

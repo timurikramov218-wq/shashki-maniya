@@ -18,7 +18,7 @@ function places(W) {
 }
 
 export function signsUp(ed, tools) {
-  const { PROP, NAT, BLD, kitReady, kitOf, dims } = tools, R = ed.roads, W = ed.objs.list, CH = R.CH.filter(c => c.p.length > 1 && RT[c.t]); if (!CH.length) return 0;
+  const { PROP, NAT, BLD, kitReady, kitOf, dims } = tools, R = ed.roads, W = ed.objs.list, CH = R.CH.filter(c => c.p.length > 1 && RT[c.t] && !c.z); if (!CH.length) return 0;
   const len = c => c.p[c.p.length - 1].s, C0 = 12, cell = (x, z) => Math.floor(x / C0) + ':' + Math.floor(z / C0), J = id => R.isJ(id);
   // точка на дороге: сторона dir = 1 — по ходу цепочки, −1 — навстречу; s считается от начала пути водителя
   const at = (c, dir, s) => { const p = c.p, S = clamp(dir > 0 ? s : len(c) - s, 0, len(c)); let a = 0, b = p.length - 1; while (b - a > 1) { const m = a + b >> 1; if (p[m].s <= S) a = m; else b = m; } const A = p[a], B = p[b], f = clamp((S - A.s) / Math.max(1e-3, B.s - A.s), 0, 1), l = Math.hypot(B.x - A.x, B.z - A.z) || 1; return { x: A.x + (B.x - A.x) * f, z: A.z + (B.z - A.z) * f, y: A.y + (B.y - A.y) * f, hx: (B.x - A.x) / l * dir, hz: (B.z - A.z) / l * dir, bad: !!(A.tu || B.tu || A.br || B.br), tu: !!(A.tu || B.tu) }; };

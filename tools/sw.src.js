@@ -2,7 +2,7 @@
 // (?h=… и ?v=…), и библиотека three.js (vendor/). Страница index.html всегда берётся из сети, поэтому обновления приходят сразу.
 // Собирается из tools/sw.src.js (tools/build.mjs).
 const LIB = 'sm-lib-__VENDOR__', FILES = 'sm-files-1', ROOT = new URL('./', self.location).pathname;
-const kind = u => u.origin !== self.location.origin || !u.pathname.startsWith(ROOT) ? null : u.pathname.startsWith(ROOT + 'vendor/') ? LIB : /[?&][hv]=\w+/.test(u.search) && /\.(glb|webp|js|css|jpg)$/.test(u.pathname) ? FILES : null;
+const kind = u => u.origin !== self.location.origin || !u.pathname.startsWith(ROOT) ? null : u.pathname.startsWith(ROOT + 'vendor/') ? LIB : /[?&][hv]=\w+/.test(u.search) && /\.(glb|webp|js|css|jpg|json)$/.test(u.pathname) ? FILES : null;
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(L => Promise.all(L.filter(n => n.startsWith('sm-') && n !== LIB && n !== FILES).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 // положить в хранилище; прежняя версия того же файла удаляется

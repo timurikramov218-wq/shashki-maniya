@@ -15,6 +15,7 @@ import { WIND } from '../road.js';
 import { Tufts } from '../grass.js';
 import { Crowd } from './people.js';
 import { seen, turned, caster, uncast, part as upd } from '../me/lod.js';
+import { dist, mouths, joinKey } from './join.js';
 
 const Q = 0.5, X0 = -565, Z0 = -615, NX = 2260, NZ = 2470, TILE = 150;
 const CL = { grass: 1, flower: 2, pave: 3, asph: 4, cyc: 5, play: 6, court: 7, bld: 8, lake: 9, pool: 10, deck: 11 }, LIFT = [0, 0.17, 0.2, 0.12, 0.07, 0.12, 0.12, 0.12, 0.12, -6, -0.1, 0.36], KIND = { grass: 0, flower: 1, asph: 3, cyc: 4, play: 5, court: 6 };
@@ -23,6 +24,7 @@ export const dec = (r, k = 100) => { const o = []; let x = 0, z = 0; for (let i 
 
 // грани по толщине: сначала крупные, в конце — тонкие; T[k] — сколько индексов у граней не тоньше THIN[k − 1] (T[THIN.length] — все)
 const THIN = [0.4, 0.2, 0.12, 0.08, 0.05, 0.035, 0.02], SHT = 5;   // SHT: в тень — грани от 5 см
+const SLEEP = 480;   // дальше этого от края района ближние вещи и люди не нужны, м
 function thinSort(g) {
   if (g.userData.T) return g.userData.T; const I = g.index.array, P = g.attributes.position.array, n = I.length / 3, C = new Uint8Array(n), N = new Array(THIN.length + 1).fill(0), e = (a, b) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]);
   for (let i = 0; i < n; i++) { const a = I[i * 3], b = I[i * 3 + 1], c = I[i * 3 + 2], x = e(a, b), y = e(b, c), z = e(c, a), s = (x + y + z) / 2, h = 2 * Math.sqrt(Math.max(0, s * (s - x) * (s - y) * (s - z))) / Math.max(x, y, z, 1e-6); let k = 0; while (k < THIN.length && h < THIN[k]) k++; C[i] = k; N[k]++; }
@@ -34,12 +36,13 @@ const lean = (m, T) => { const g = m.geometry; m.userData.n = T[THIN.length]; m.
 export class District {
   static X = { fogHook, PHOTO, TEX, prefetchModel, WIND, seen, turned, caster, uncast, upd, Tufts };
   constructor(ed, d) {
-    this.ed = ed; this.d = d; this.group = new THREE.Group(); this.near = []; this.K = new Uint8Array(NX * NZ); this.S = new Uint8Array(NX * NZ); this.lights = []; this.circ = []; this.fl = []; this.sets = []; this.thin = []; this.med = []; this.pl = []; this.inst = []; this.tickers = []; this.signs = new Signs(); this.led = new Geo(512);
+    this.ed = ed; this.d = this.d0 = d; this.group = new THREE.Group(); this.near = []; this.K = new Uint8Array(NX * NZ); this.S = new Uint8Array(NX * NZ); this.lights = []; this.circ = []; this.fl = []; this.sets = []; this.thin = []; this.med = []; this.pl = []; this.inst = []; this.tickers = []; this.signs = new Signs(); this.led = new Geo(512); this.solo = ed.slot === 'tc';   // solo — отдельная карта; иначе район стоит внутри города игрока: без своей дальней земли и фона
     const G = d.ground, F = (R, v, A = this.K) => this.fill(R.map(r => dec(r)), v, A);
     for (const k of ['pave', 'grass', 'flower', 'asph', 'cyc', 'play', 'court']) for (const q of G[k]) F(k === 'pave' ? q.slice(1) : q, CL[k]);
     this.B = new Map(); this.P = new Map(); const ring = r => clean(dec(r).reverse(), 1, 0.06);
     for (const [src, dst] of [[d.b, this.B], [d.part, this.P]]) for (const id in src) { const [R, t] = src[id], b = { id: +id, R: ring(R[0]), H: R.slice(1).map(ring), t, raw: R }; if (area(b.R) < 0) b.R.reverse(); b.c = cen(b.R); dst.set(+id, b); if (dst === this.B || t.solo) { if (t.b !== 'roof') { F(R, CL.bld); F(R, 1, this.S); } } }
     this.lake = dec(d.lake[0]).reverse(); F(d.lake, CL.lake); for (const p of d.pool) F(p, CL.pool);
+    { const n = this.mw = 1160, m = 1240, A = this.M = new Uint8Array(n * m), S = d.ring; for (let j = 0; j < m; j++) { const z = Z0 - 5 + j + 0.5, X = []; for (let i = 0, q = S[S.length - 1]; i < S.length; q = S[i++]) { const p = S[i]; if (p[1] > z !== q[1] > z) X.push(p[0] + (q[0] - p[0]) * (z - p[1]) / (q[1] - p[1])); } X.sort((a, b) => a - b); for (let i = 0; i + 1 < X.length; i += 2) A.fill(1, j * n + Math.max(0, Math.ceil(X[i] - X0 + 14.5)), j * n + Math.min(n, Math.floor(X[i + 1] - X0 + 14.5) + 1)); } }
     this.dk = new Map(); this.decks = d.bridge.map(b => this.deck(b)); this.extra = [];
     ed.ter.over = this;
   }
@@ -58,6 +61,8 @@ export class District {
   }
   cls(x, z) { const i = Math.floor((x - X0) / Q), j = Math.floor((z - Z0) / Q); return i < 0 || j < 0 || i >= NX || j >= NZ ? 0 : this.K[j * NX + i]; }
   y(x, z) { const c = this.cls(x, z); return c === 11 ? this.dk.get(Math.floor((z - Z0) / Q) * NX + Math.floor((x - X0) / Q)) ?? H0 + 0.17 : c ? H0 + LIFT[c] : undefined; }
+  // внутри внешнего края кольцевых улиц (клетка 1 м)
+  has(x, z) { const i = Math.floor(x - X0 + 15), j = Math.floor(z - Z0 + 5); return i >= 0 && j >= 0 && i < this.mw && j < 1240 && this.M[j * this.mw + i] === 1; }
   // настил поверх газона: клетки помнят высоту, трава под ним не растёт
   pave(R, y) { const B = R.reduce((a, p) => [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])], [1e9, 1e9, -1e9, -1e9]); for (let x = B[0]; x < B[2]; x += 0.25) for (let z = B[1]; z < B[3]; z += 0.25) if (inside(R, x, z)) { const k = Math.floor((z - Z0) / Q) * NX + Math.floor((x - X0) / Q); this.K[k] = CL.deck; this.dk.set(k, y); } }
   hard(x, z) { const c = this.cls(x, z); return c > 2 && c !== 9; }
@@ -86,7 +91,7 @@ export class District {
     // разметка стоянок
     const y = LV.asph + 0.012; for (const [x, z, r, per] of this.d.marks) { const b = buf(N, this.tileOf([[x, z]])), s = Math.sin(r), c = Math.cos(r); b.k = [8, 0, 0, 0]; const ln = (u, v, a, e) => { const P = (m, n) => [x + s * n + c * m, y, z + c * n - s * m]; b.q(P(u - a, v - e), P(u - a, v + e), P(u + a, v + e), P(u + a, v - e), [0, 1, 0], 0, 0, 1, 1); }; if (per) { ln(-1.3, 0, 0.05, 2.4); ln(1.3, 0, 0.05, 2.4); } else { ln(-1.05, 0, 0.05, 3.2); ln(0, 3.2, 1.05, 0.05); ln(0, -3.2, 1.05, 0.05); } }
     const m = this.gm = gndMat(); for (const b of T.values()) this.mesh(b, m, false); for (const b of N.values()) this.nearMesh(b, m, 170, false);
-    // дальняя земля вокруг района — до горизонта
+    if (!this.solo) return;   // дальняя земля вокруг района — до горизонта
     const far = new THREE.Mesh(new THREE.RingGeometry(1010, 26000, 48, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6f7462, roughness: 1 })); far.position.y = 2.85; far.receiveShadow = false; this.group.add(far);
   }
   water() {
@@ -147,13 +152,43 @@ export class District {
     const M = this.med0 = this.med; this.med = []; this.medP = []; const at = (P, s) => { let k = 0; while (k < P.length - 2 && P[k + 1].s < s) k++; const a = P[k], b = P[k + 1], f = clamp((s - a.s) / Math.max(1e-3, b.s - a.s), 0, 1), q = {}; for (const c of ['x', 'y', 'z', 'dx', 'dz', 's']) q[c] = a[c] + (b[c] - a[c]) * f; return q; }, cut = (P, a, b) => [at(P, a), ...P.filter(p => p.s > a + 0.05 && p.s < b - 0.05), at(P, b)];
     for (const [P, md, a, b] of M) { if (P.length < 2) continue; const s0 = P[0].s, s1 = P[P.length - 1].s, u = a ? s0 + 4.5 : s0, v = b ? s1 - 4.5 : s1; if (v - u < 4) { this.medP.push([P, md]); continue; } if (a) this.medP.push([cut(P, s0, u), md]); if (b) this.medP.push([cut(P, v, s1), md]); this.med.push([a || b ? cut(P, u, v) : P, md]); }
   }
+  // где в крайнюю улицу входит дорога игрока, тротуар прерван: клумбы, деревья, скамейки и прочее с этого места убираются
+  clip() {
+    const R = this.ed.roads, d = this.d0; this.jk = this.solo ? '' : joinKey(R); const f = this.jk && mouths(R); if (!f) return; const o = this.d = { ...d };
+    for (const [k, r] of [['sbed', q => q[3] / 2], ['tpit', 1], ['pot', 0.6], ['clit', 1], ['stop', 3.5], ['kiosk', 2.6], ['bench', 1.1], ['lamp', 0.4], ['bins', 0.4], ['info', 0.8], ['rack', 1.8]]) if (d[k]) o[k] = d[k].filter(q => !f(q[0], q[1], typeof r === 'function' ? r(q) : r));
+    o.rib = d.rib.filter(q => !dec(q[1]).some(p => f(p[0], p[1], 0.4))); o.trees = []; for (let i = 0; i < d.trees.length; i += 5) if (!f(d.trees[i + 1] / 10, d.trees[i + 2] / 10, 1)) o.trees.push(...d.trees.slice(i, i + 5));
+  }
+  // до края района: внутри — со знаком минус
+  rim(x, z) { return this.gap({ x, z }) > 30 ? 30 : dist(this.d.ring, x, z); }
   async build() {
-    this.split(); this.fm = facMat(); this.cm = facMat(true); this.gl = glsMat(); const t0 = performance.now(); let last = t0; const step = async (s) => { if (performance.now() - last > 60) { this.flush(); if (s) this.ed.busy(s); await new Promise(r => setTimeout(r, 0)); last = performance.now(); } };
-    this.groundMeshes(); await step('Строю Ташкент-Сити: улицы и парк…'); this.water(); this.horizon(); await buildAll(this, step); this.flush(); this.pack(); this.ed.busy('Сажаю деревья…'); await this.green(); this.ledM = this.mesh(this.led, this.fm, false); if (this.ledM) this.ledM.name = 'led'; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); for (const G of this.signs.C.values()) this.nearMesh(G, this.fm, 170, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); this.crowd = new Crowd(this, District.X); this.ed.scene.add(this.group); this.ms = Math.round(performance.now() - t0);
+    this.clip(); this.split(); this.fm = facMat(); this.cm = facMat(true); this.gl = glsMat(); const t0 = performance.now(); let last = t0; const step = async (s) => { if (performance.now() - last > 60) { this.flush(); if (s) this.ed.busy(s); await new Promise(r => setTimeout(r, 0)); last = performance.now(); } };
+    this.groundMeshes(); await step('Строю Ташкент-Сити: улицы и парк…'); this.water(); if (this.solo) this.horizon(); await buildAll(this, step); this.flush(); this.pack(); this.ed.busy('Сажаю деревья…'); await this.green(); this.ledM = this.mesh(this.led, this.fm, false); if (this.ledM) this.ledM.name = 'led'; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); for (const G of this.signs.C.values()) this.nearMesh(G, this.fm, 170, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); this.crowd = new Crowd(this, District.X); this.rest(); if (!this.group.parent) this.ed.scene.add(this.group); this.ms = Math.round(performance.now() - t0);
+  }
+  // сколько от точки до края района (внутри — 0)
+  gap(p) { const b = this.bb ||= this.d.ring.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [1e9, 1e9, -1e9, -1e9]); return Math.hypot(Math.max(b[0] - p.x, 0, p.x - b[2]), Math.max(b[1] - p.z, 0, p.z - b[3])); }
+  // всё, что видно только вблизи, — одной группой: издалека она выключена целиком. Сетки района стоят на месте — их положение не пересчитывается каждый кадр
+  rest() {
+    const G = this.nearG = new THREE.Group(); this.nearF = this.near.filter(e => e[2] >= SLEEP); for (const [m, , r] of this.near) if (r < SLEEP) G.add(m); for (const s of this.sets) { G.add(s.I); if (s.C) G.add(s.C); } if (this.beds) G.add(this.beds.group); this.group.add(G); this.group.updateMatrixWorld(true);
+    this.group.traverse(o => { if (o.isMesh && o.name !== 'post' && !o.matrixAutoUpdate) o.matrixWorldAutoUpdate = false; });
+  }
+  // Всё, что понадобится у района, уходит в видеокарту заранее и по одной вещи за кадр, пока до него ещё ехать: сначала шейдеры (их видеокарта собирает
+  // в фоне), потом картинки, потом сетки. На подъезде рывков нет, а копии сеток в обычной памяти больше не нужны (потеряна видеокарта — страница открывается заново)
+  prime(compile) {
+    if (this.preQ) return; const off = function () { this.array = null; }, S = new Set([this.fm, this.cm, this.gl, this.gm]), M = new Set(); this.preQ = []; this.preT = null; this.preC = []; this.preF = compile; this.preN = 40;
+    this.group.traverse(o => { if (!o.isMesh) return; const k = o.material.uuid + (o.isInstancedMesh ? 'i' : ''); if (!M.has(k)) { M.add(k); this.preC.push(o); } if (o.isInstancedMesh || o.name === 'post' || !S.has(o.material)) return; const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); if (!globalThis.__keep) for (const a of [g.index, ...Object.values(g.attributes)]) if (a && !a.isInterleavedBufferAttribute && a.usage === THREE.StaticDrawUsage) a.onUpload(off); this.preQ.push(g); }); this.preM = this.preC.slice();
+  }
+  warm() {
+    const rd = this.ed.renderer; if (this.preN-- > 0) return; if (this.preC.length) { this.preN = 2; const o = this.preC.pop(), L = o.children, k = o.visible; o.children = []; try { this.preF(o).catch(() => {}); } finally { o.children = L; o.visible = k; } return; }
+    if (!this.preT) { const T = new Set(); for (const o of this.preM) { const U = rd.properties.get(o.material).uniforms; if (U) for (const k in U) { const v = U[k]?.value; if (v?.isTexture && !v.isRenderTargetTexture && v.version > 0) T.add(v); } } this.preT = [...T]; this.preM = null; return; }
+    if (this.preT.length) { rd.initTexture(this.preT.pop()); return; }
+    const W = this.preS ||= { s: new THREE.Scene(), m: new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ fog: false, toneMapped: false })), c: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), t: new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }) }; if (!W.m.parent) { W.m.frustumCulled = false; W.s.add(W.m); }
+    for (let n = 0; this.preQ.length && n < 4e5;) { const g = this.preQ.pop(), p = g.attributes.position; if (!p?.array) continue; n += p.array.byteLength * 3; const { start, count } = g.drawRange, old = rd.getRenderTarget(); g.setDrawRange(0, 3); W.m.geometry = g; rd.setRenderTarget(W.t); rd.render(W.s, W.c); rd.setRenderTarget(old); g.setDrawRange(start, count); }
+    if (!this.preQ.length) { W.m.material.dispose(); W.t.dispose(); this.preS = null; this.preF = null; }
   }
   refresh(E, cam, w, night, t, P) {
-    this.flora?.frame(cam); this.flora?.refresh(cam, w, seen, turned); this.beds?.refresh(cam, w, seen, turned, P);
-    NT.value = night; TM.value = t; if (this.fount) this.fount.material.userData.sun.value = 0.35 + 0.65 * (1 - night); if (this.ledM) this.ledM.visible = night > 0.03; if (this.hz) { this.hz.visible = night > 0.03; this.hz.material.uniforms.uR.value = Math.max(1, (typeof innerHeight === 'number' ? innerHeight : 800) * Math.min(2, globalThis.devicePixelRatio || 1) / 900); } const c = cam.position; if (!this.ey || Math.hypot(c.x - this.ey.x, c.y - this.ey.y, c.z - this.ey.z) > 3 || turned(w, this.ew)) { this.ey = { x: c.x, y: c.y, z: c.z }; this.ew = w; this.sift(c, w); for (const [m, b, T] of this.thin) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), t = Math.sqrt(dx * dx + dy * dy + dz * dz) * 0.00036; let k = 0; while (k < THIN.length && THIN[k] >= t) k++; m.userData.n = T[k]; m.geometry.setDrawRange(0, T[k]); } } for (const [m, b, r] of this.near) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), d2 = dx * dx + dy * dy + dz * dz, q = m.visible ? r * 1.06 : r; m.visible = d2 < q * q; } for (const f of this.tickers) f(t, night, E);
+    if (this.preF) this.warm(); const far = this.gap(cam.position) > SLEEP; if (far !== this.far) { this.far = far; this.nearG.visible = !far; this.crowd.group.visible = !far; this.ey = null; if (far) this.flora?.refresh(cam, w, seen, turned, true); }
+    this.flora?.frame(cam); if (!far) { this.flora?.refresh(cam, w, seen, turned); this.beds?.refresh(cam, w, seen, turned, P); }
+    NT.value = night; TM.value = t; if (this.fount) this.fount.material.userData.sun.value = 0.35 + 0.65 * (1 - night); if (this.ledM) this.ledM.visible = night > 0.03; if (this.hz) { this.hz.visible = night > 0.03; this.hz.material.uniforms.uR.value = Math.max(1, (typeof innerHeight === 'number' ? innerHeight : 800) * Math.min(2, globalThis.devicePixelRatio || 1) / 900); } const c = cam.position; if (!this.ey || Math.hypot(c.x - this.ey.x, c.y - this.ey.y, c.z - this.ey.z) > (far ? 40 : 3) || !far && turned(w, this.ew)) { this.ey = { x: c.x, y: c.y, z: c.z }; this.ew = w; if (!far) this.sift(c, w); for (const [m, b, T] of this.thin) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), t = Math.sqrt(dx * dx + dy * dy + dz * dz) * 0.00036; let k = 0; while (k < THIN.length && THIN[k] >= t) k++; m.userData.n = T[k]; m.geometry.setDrawRange(0, T[k]); } } for (const [m, b, r] of far ? this.nearF : this.near) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), d2 = dx * dx + dy * dy + dz * dz, q = m.visible ? r * 1.06 : r; m.visible = d2 < q * q; } if (!far) for (const f of this.tickers) f(t, night, E);
   }
-  dispose() { this.crowd?.dispose(); this.flora?.dispose(); this.beds?.dispose(); if (this.ed.ter.over === this) { this.ed.ter.over = null; this.ed.ter.cull(); } this.group.parent?.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); for (const m of [this.fm, this.cm, this.gl, this.gm, this.wm, this.fount?.material]) m?.dispose(); this.signs.dispose(); this.printM?.userData.free(); this.lmT?.dispose(); LM.uLM.value = null; this.near = []; }
+  dispose() { this.crowd?.dispose(); this.flora?.dispose(); this.beds?.dispose(); if (this.ed.ter.over === this) { this.ed.ter.over = null; this.ed.ter.cull(false); } this.group.parent?.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); for (const m of [this.fm, this.cm, this.gl, this.gm, this.wm, this.fount?.material]) m?.dispose(); this.signs.dispose(); this.printM?.userData.free(); this.lmT?.dispose(); LM.uLM.value = null; this.near = []; }
 }

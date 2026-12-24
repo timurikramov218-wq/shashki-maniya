@@ -4,9 +4,9 @@ import { Tufts } from '../grass.js';
 import { BLD, dims } from './models.js';
 import { PROP } from './props.js';
 import { RT } from './roads.js';
-import { HM, MAPW, RES, NV, clamp, lerp } from './common.js';
+import { GX, GZ, GS, RES, NV, clamp, lerp } from './common.js';
 
-const H8 = v => Math.floor((v + HM) / 8), hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
+const H8 = v => Math.floor((v + 2208) / 8), hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
 const noise = (x, z) => { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g); return lerp(lerp(hash(i, j), hash(i + 1, j), u), lerp(hash(i, j + 1), hash(i + 1, j + 1), u), v); };
 const lawn = r => (r < 0.46 ? 0 : r < 0.9 ? 1 : r < 0.975 ? 2 : 3) | (12 + ((r * 97) % 1) * 9 | 0) << 3;
 
@@ -20,12 +20,15 @@ function mask(k) {
   const at = (x, z) => { const i = Math.floor((x - x0) / q), j = Math.floor((z - z0) / q); return i < 0 || j < 0 || i >= nx || j >= nz ? NaN : H[j * nx + i]; }; MASK.set(k.key, m = at); return m;
 }
 
+// точка над выемкой туннеля (m — запас)
+export const over = ([ax, az, bx, bz, w], x, z, m) => { const dx = bx - ax, dz = bz - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1); return Math.hypot(ax + dx * t - x, az + dz * t - z) < w + m; };
+
 export class CityGrass {
   constructor(city) { this.city = city; this.ed = city.ed; this.o = {}; }
   enter() {
-    const e = this.ed; this.T ||= new Tufts({ x0: -HM, z0: -HM, size: MAPW, dry: true, open: (x, z) => this.open(x, z), get Y() { return Y; } }); this.city.scene.add(this.T.group); this.T.clear();
+    const e = this.ed; this.T ||= new Tufts({ x0: GX, z0: GZ, size: GS, dry: true, open: (x, z) => this.open(x, z), get Y() { return Y; } }); this.city.scene.add(this.T.group); this.T.clear();
     // пятна домов, площадок и полей; дворы и парк — отдельно
-    const F = this.F = new Map(), L = this.L = new Map(), put = (M, v, x, z, r) => { for (let j = H8(z - r); j <= H8(z + r); j++) for (let i = H8(x - r); i <= H8(x + r); i++) { const k = j * 256 + i; let q = M.get(k); if (!q) M.set(k, q = []); q.push(v); } };
+    const F = this.F = new Map(), L = this.L = new Map(), put = (M, v, x, z, r) => { for (let j = H8(z - r); j <= H8(z + r); j++) for (let i = H8(x - r); i <= H8(x + r); i++) { const k = j * 512 + i; let q = M.get(k); if (!q) M.set(k, q = []); q.push(v); } };
     for (const o of e.objs.list.values()) { const P = PROP[o.k], B = BLD[o.k]; if (e.objs.hid?.has(o.i) || !(B ? o.k !== 'lamp' : P && (P.bld || P.pad || P.field || P.lot || P.park))) continue; const c = Math.cos(o.r), s = Math.sin(o.r);
       if (P?.lot || P?.park) { const p = e.objs.padM?.get(o.i); if (p) put(L, { x: o.x, z: o.z, c: P.park ? 1 : c, s: P.park ? 0 : s, hw: p.hw, hd: p.hd, L: p.L, o, y: o.y }, o.x, o.z, Math.hypot(p.hw, p.hd)); continue; }
       const [hw, hd] = dims(o); put(F, { x: o.x, z: o.z, c, s, hw: hw + 0.12, hd: hd + 0.12 }, o.x, o.z, Math.hypot(hw, hd)); }
@@ -34,11 +37,14 @@ export class CityGrass {
   leave() { this.T?.group.parent?.remove(this.T.group); }
   fresh() { this.T?.clear(); }
   open(x0, z0) {
-    const { ter: T, roads } = this.ed, city = this.city, cx = x0 + 2, cz = z0 + 2, key = H8(cz) * 256 + H8(cx), F = this.F.get(key), L = this.L.get(key), M = this.M.get(key), i0 = clamp(Math.round((x0 + HM) / RES), 0, NV - 2), j0 = clamp(Math.round((z0 + HM) / RES), 0, NV - 2);
+    const { ter: T, roads, tc: D } = this.ed, city = this.city, cx = x0 + 2, cz = z0 + 2, dc = D ? [[0, 0], [4, 0], [0, 4], [4, 4]].reduce((n, [a, b]) => n + D.has(x0 + a, z0 + b), 0) : 0; if (dc > 3) return null;   // в районе Ташкент-Сити трава своя
+    const key = H8(cz) * 512 + H8(cx), F = this.F.get(key), L = this.L.get(key), M = this.M.get(key), i0 = clamp(Math.round((x0 - GX) / RES), 0, NV - 2), j0 = clamp(Math.round((z0 - GZ) / RES), 0, NV - 2);
     let bd = 1e9, hi = -1e9, gr = 0; for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) { const k = clamp(j0 + j, 0, NV - 1) * NV + clamp(i0 + i, 0, NV - 1); bd = Math.min(bd, T.Bd[k]); if (i >= 0 && j >= 0 && i < 2 && j < 2) { hi = Math.max(hi, T.D[k]); gr = Math.max(gr, 255 - Math.max(T.P[k * 4], T.P[k * 4 + 3])); } }
-    if (!L && !M && (hi < 1.2 || gr < 60 || bd < -5)) return null; const q = roads.nearestEdge(cx, cz, 34), town = q && RT[q.e.t].city, o = this.o, near = bd < 6, W = (x, z, c) => { const fx = clamp((x + HM) / RES, 0, NV - 1.001), fz = clamp((z + HM) / RES, 0, NV - 1.001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = (j * NV + i) * 4 + c, A = T.P; return ((A[k] * (1 - u) + A[k + 4] * u) * (1 - v) + (A[k + NV * 4] * (1 - u) + A[k + NV * 4 + 4] * u) * v) / 255; };
+    if (!L && !M && (hi < 1.2 || gr < 60 || bd < -5)) return null; const q = roads.nearestEdge(cx, cz, 34), town = q && RT[q.e.t].city, o = this.o, near = bd < 6, W = (x, z, c) => { const fx = clamp((x - GX) / RES, 0, NV - 1.001), fz = clamp((z - GZ) / RES, 0, NV - 1.001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = (j * NV + i) * 4 + c, A = T.P; return ((A[k] * (1 - u) + A[k + 4] * u) * (1 - v) + (A[k + NV * 4] * (1 - u) + A[k + NV * 4 + 4] * u) * v) / 255; };
+    const pit = (roads.tun.pits || []).filter(p => over(p, cx, cz, 4));
     return (x, z, r) => {
-      if (L) for (const e of L) { const dx = x - e.x, dz = z - e.z, a = dx * e.c - dz * e.s, b = dx * e.s + dz * e.c; if (Math.abs(a) > e.hw + 0.3 || Math.abs(b) > e.hd + 0.3 || e.L && !e.L.inside(a, b)) continue; const k = this.ed.objs.props.get(e.o), m = k && mask(k); if (!m) return -1; const h = m(a, b); if (!(h === h && m(a + 0.28, b) === m(a + 0.28, b) && m(a - 0.28, b) === m(a - 0.28, b) && m(a, b + 0.28) === m(a, b + 0.28) && m(a, b - 0.28) === m(a, b - 0.28))) return -1; Y = e.y + h; return lawn(r) & ~8; }
+      if (pit.length && pit.some(p => over(p, x, z, 0))) return -1;   // над выемкой у въезда в туннель земли нет
+      if (dc && D.has(x, z)) return -1; if (L) for (const e of L) { const dx = x - e.x, dz = z - e.z, a = dx * e.c - dz * e.s, b = dx * e.s + dz * e.c; if (Math.abs(a) > e.hw + 0.3 || Math.abs(b) > e.hd + 0.3 || e.L && !e.L.inside(a, b)) continue; const k = this.ed.objs.props.get(e.o), m = k && mask(k); if (!m) return -1; const h = m(a, b); if (!(h === h && m(a + 0.28, b) === m(a + 0.28, b) && m(a - 0.28, b) === m(a - 0.28, b) && m(a, b + 0.28) === m(a, b + 0.28) && m(a, b - 0.28) === m(a, b - 0.28))) return -1; Y = e.y + h; return lawn(r) & ~8; }
       if (M) for (const { a, b, md } of M) { const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1e-6, t = ((x - a.x) * dx + (z - a.z) * dz) / l2; if (t < 0 || t > 1 || Math.abs((x - a.x) * -dz + (z - a.z) * dx) > md * Math.sqrt(l2)) continue; Y = a.y + (b.y - a.y) * t + 0.15; return lawn(r) & ~8; }
       const g = city.ground0(x, z); if (g < 0.9) return -1; let d = 1e9; if (near) { d = T.sample(T.Bd, x, z); if (d < 5 && city.road(x, z, undefined, o) && !(o.br && o.y > g + 3)) return -1; }
       if (F) for (const e of F) { const dx = x - e.x, dz = z - e.z; if (Math.abs(dx * e.c - dz * e.s) < e.hw && Math.abs(dx * e.s + dz * e.c) < e.hd) return -1; }

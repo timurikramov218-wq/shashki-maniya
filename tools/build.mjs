@@ -13,7 +13,7 @@ const js = res.outputFiles[0].text;
   fs.writeFileSync('js/app.js', js);
   const crypto = await import('crypto'), md = f => crypto.createHash('md5').update(fs.readFileSync(f)).digest('hex').slice(0, 8);
   // отпечатки моделей и текстур: адрес меняется только вместе с файлом, поэтому sw.js хранит их на устройстве
-  const H = {}; for (const [d, x] of [['models', '.glb'], ['textures', '.webp']]) for (const f of fs.readdirSync(d).sort()) if (f.endsWith(x)) H[d + '/' + f] = md(d + '/' + f);
+  const H = {}; for (const [d, x] of [['models', '.glb'], ['textures', '.webp'], ['maps', '.json']]) for (const f of fs.readdirSync(d).sort()) if (f.endsWith(x)) H[d + '/' + f] = md(d + '/' + f);
   const PRE = ['three.module.js', ...['postprocessing/EffectComposer', 'postprocessing/MaskPass', 'postprocessing/Pass', 'postprocessing/RenderPass', 'postprocessing/ShaderPass', 'postprocessing/OutputPass', 'postprocessing/UnrealBloomPass', 'shaders/CopyShader', 'shaders/LuminosityHighPassShader', 'shaders/OutputShader', 'objects/Reflector', 'environments/RoomEnvironment', 'utils/BufferGeometryUtils', 'loaders/GLTFLoader', 'libs/meshopt_decoder.module'].map(f => 'addons/' + f + '.js')];
   const vend = crypto.createHash('md5').update(PRE.map(f => md('vendor/' + f)).join()).digest('hex').slice(0, 8);
   fs.writeFileSync('sw.js', fs.readFileSync('tools/sw.src.js', 'utf8').replace('__VENDOR__', vend));

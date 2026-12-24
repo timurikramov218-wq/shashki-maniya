@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PHOTO } from '../textures.js';
 import { LIVE } from './anim.js';
-import { clamp, HM } from './common.js';
+import { clamp, inMap } from './common.js';
 
 const N = 48, TAU = Math.PI * 2, HP = Math.PI / 2, DA = TAU / N, wr = a => Math.atan2(Math.sin(a), Math.cos(a));
 const P0 = Array(N).fill(47).join() + '|0,12,24';
@@ -128,7 +128,7 @@ function area(ed, T, cx, cz, max) {
   for (const c of ed.ter.corr) { if (c.tc) continue; const w = (c.c ? c.r : c.w) + 0.9, x0 = (c.c ? c.x : Math.min(c.x0, c.x1)) - w, x1 = (c.c ? c.x : Math.max(c.x0, c.x1)) + w, z0 = (c.c ? c.z : Math.min(c.z0, c.z1)) - w, z1 = (c.c ? c.z : Math.max(c.z0, c.z1)) + w; if (x1 < cx - S || x0 > cx + S || z1 < cz - S || z0 > cz + S) continue; for (let x = Math.max(x0, cx - S); x <= Math.min(x1, cx + S) + q; x += q) for (let z = Math.max(z0, cz - S); z <= Math.min(z1, cz + S) + q; z += q) { const i = Math.round((x - cx + S) / q), j = Math.round((z - cz + S) / q), X = i * q - S + cx, Z = j * q - S + cz; if ((c.c ? Math.hypot(X - c.x, Z - c.z) : segD(X, Z, [c.x0, c.z0], [c.x1, c.z1])) < w) set(X, Z, 1); } }
   for (const o of W.values()) { if (T.NAT[o.k] || T.PROP[o.k]?.c === 'nat' || Math.abs(o.x - cx) > S + 60 || Math.abs(o.z - cz) > S + 60) continue; const F = T.PROP[o.k]?.field, [a, b] = T.dims(o); if (!F && !T.BLD[o.k] && !T.PROP[o.k]?.bld && Math.max(a, b) < 1.3) continue;   // скамейка или урна парку не помеха
     const k = F ? 0.5 : 1.6, c = Math.cos(o.r), s = Math.sin(o.r); for (let u = -a - k; u <= a + k + 1; u += 1.4) for (let v = -b - k; v <= b + k + 1; v += 1.4) { const U = Math.min(u, a + k), V = Math.min(v, b + k); set(o.x + U * c + V * s, o.z - U * s + V * c, 2); } }
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i * q - S + cx, z = j * q - S + cz; if (Math.abs(x) > HM - 8 || Math.abs(z) > HM - 8 || ed.ter.hr(x, z) < 0.5) G[j * n + i] ||= 3; }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i * q - S + cx, z = j * q - S + cz; if (!inMap(x, z, 8) || ed.ter.hr(x, z) < 0.5) G[j * n + i] ||= 3; }
   return (x, z) => { const hit = [], R = []; for (let k = 0; k < N; k++) { let r = 0, v = 0; const c = Math.cos(k * DA), s = Math.sin(k * DA); for (; r < max; r += 0.7) { const i = Math.round((x + c * r - cx + S) / q), j = Math.round((z + s * r - cz + S) / q); v = i < 0 || j < 0 || i >= n || j >= n ? 3 : G[j * n + i]; if (v) break; } R.push(r); hit.push(v); } return { x, z, R, hit, min: Math.min(...R) }; };
 }
 // построить парк вокруг точки; seek — насколько можно подвинуть середину, чтобы вышло просторнее

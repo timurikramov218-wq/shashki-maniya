@@ -1,5 +1,7 @@
 // Конструктор карты — сохранность макета. Копии лежат в трёх местах: в базе браузера (последняя карта и до 14 прошлых
 // версий), в облаке страницы (если игра открыта как артефакт) и внутри самой игры (город из maps/my-city.json).
+import { OX, OZ } from './common.js';
+
 const DB = 'sm-maps', KEEP = 14, GAP = 6 * 60e3;
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 
@@ -42,13 +44,13 @@ export const isAuthor = () => own ||= (async () => {
   const code = /[#&]author=([\w-]+)/.exec(location.hash)?.[1];
   if (code) { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)).then(b => [...new Uint8Array(b)].map(v => v.toString(16).padStart(2, '0')).join('')).catch(() => ''); if (h === AUTHOR) return yes(); }
   if (window.claude?.use) { const u = await Promise.race([window.claude.use('user').then(u => u?.isOwner()).catch(() => false), new Promise(r => setTimeout(() => r(false), 6000))]); if (u) return yes(); }
-  const mine = s => { for (const m of (s || '').matchAll(/"(?:g_park|e_itvil)",(-?[\d.]+),(-?[\d.]+)/g)) if (Math.hypot(m[1] - 842, m[2] - 112) < 260) return true; return false; };
+  const mine = s => { for (const m of (s || '').matchAll(/"(?:g_park|e_itvil)",(-?[\d.]+),(-?[\d.]+)/g)) if (Math.hypot(m[1] - 842, m[2] - 112) < 260 || Math.hypot(+m[1] + OX - 842, +m[2] + OZ - 112) < 260) return true; return false; };   // до и после переезда города в большую карту
   try { if (mine(localStorage.getItem('sm-map-v1'))) return yes(); } catch (e) {}
   const v = new Vault(); for (const m of await v.list()) if (mine(await v.get(m.k).catch(() => null))) return yes();
   return false;
 })();
 // город, который лежит в самой игре
 export async function bundled(name = 'my-city') {
-  const x = window.__EXT?.[name.replace('-', '')], r = await fetch(x || `maps/${name}.json`); if (!r.ok) throw new Error('нет сети'); if (!x) return r.text();
+  const x = window.__EXT?.[name.replace('-', '')], f = `maps/${name}.json`, h = window.__H?.[f], r = await fetch(x || f + (h ? '?h=' + h : '')); if (!r.ok) throw new Error('нет сети'); if (!x) return r.text();
   const b = atob(await r.text()), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new TextDecoder().decode(u);
 }

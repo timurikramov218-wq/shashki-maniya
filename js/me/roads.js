@@ -174,7 +174,7 @@ function roadMat(map, key) {
   return m;
 }
 
-// флаги участка: { tun } — туннель, { bs, bh } — мост: вид и высота (true — просто туннель)
+// флаги участка: { tun } — туннель, { bs, bh } — мост: вид и высота (true — просто туннель), { z } — улица Ташкент-Сити (2 — вдоль неё стоят машины)
 const XF = v => v && typeof v === 'object' ? v : { tun: !!v };
 
 export class EdRoads {
@@ -198,7 +198,7 @@ export class EdRoads {
     this.bm = ed.objs.M; this.W = ed.objs.W; this.CH = []; this.tun = new Tunnels(ed, this.M.conc); this.lampL = new PropLayer(ed); this.group.add(this.lampL.group); this.sig = new Signals(ed, this.SIGT); this.group.add(this.sig.group); this.group.add(this.tun.group);
   }
   // два светофора с короткой улицей между ними переключаются вместе — иначе перемычка запирается
-  twins() { if (!this.ed.tc) return; for (const n of this.nodes.values()) n.sid = n.id; for (const c of this.CH) { const a = this.nodes.get(c.na), b = this.nodes.get(c.nb); if (!a?.tl || !b?.tl || a === b || Math.hypot(a.x - b.x, a.z - b.z) > 110) continue; a.sid = b.sid = Math.min(a.sid, b.sid); } }
+  twins() { if (!this.ed.tc) return; for (const n of this.nodes.values()) n.sid = n.id; for (const c of this.CH) { if (!c.z) continue; const a = this.nodes.get(c.na), b = this.nodes.get(c.nb); if (!a?.tl || !b?.tl || a === b || Math.hypot(a.x - b.x, a.z - b.z) > 110) continue; a.sid = b.sid = Math.min(a.sid, b.sid); } }
   // светофоры на перекрёстках и те, что поставлены предметом (они работают вместе с ближайшим перекрёстком)
   signals(e, w) {
     if (this.sigDirty) { this.sigDirty = false; const L = this.sigL.slice(), id = o => o.i % 97;
@@ -211,7 +211,7 @@ export class EdRoads {
   }
   // разметка, которая зависит от знаков и предметов: цифры скорости, «СТОП», остановки, зебры, места стоянки. Меняется вместе с ними
   signPaint() {
-    const L = [], tc = this.ed.tc, V = PROP.s_speed.vals; for (const o of this.ed.objs.list.values()) { const k = o.k; if (k === 's_speed') L.push({ k, x: o.x, y: o.y, z: o.z, r: o.r, n: V[(o.v || 0) % V.length] }); else if (SIGNS.has(k)) L.push({ k, x: o.x, y: o.y, z: o.z, r: o.r }); else if (tc && k.startsWith('m_')) L.push({ k: 'car', x: o.x, y: o.y, z: o.z, r: o.r }); }
+    const L = [], tc = this.ed.tc, V = PROP.s_speed.vals; for (const o of this.ed.objs.list.values()) { const k = o.k; if (k === 's_speed') L.push({ k, x: o.x, y: o.y, z: o.z, r: o.r, n: V[(o.v || 0) % V.length] }); else if (SIGNS.has(k)) L.push({ k, x: o.x, y: o.y, z: o.z, r: o.r }); else if (tc && k.startsWith('m_') && tc.has(o.x, o.z)) L.push({ k: 'car', x: o.x, y: o.y, z: o.z, r: o.r }); }
     const key = this.CH.length + JSON.stringify(L); if (key === this.signKey && this.signV === this.meshes) return; this.signKey = key; this.signV = this.meshes;
     for (const m of this.signM) { this.group.remove(m); m.geometry.dispose(); } this.signM = []; const M = new GB(); signMarks(M, this, L, tc ? { gate: (x, z) => tc.cls(x, z) === 4 } : {}); const g0 = M.geo(); if (!g0) return;
     for (const g of tiles(g0, 1600)) { const m = new THREE.Mesh(g, this.M.mark); m.receiveShadow = true; m.castShadow = m.matrixAutoUpdate = false; this.group.add(m); this.signM.push(m); }
@@ -221,7 +221,7 @@ export class EdRoads {
   addEdge(a, b, t, lamps, id, tun) {
     if (a === b) return null;
     for (const e of this.edges.values()) if ((e.a === a && e.b === b) || (e.a === b && e.b === a)) return null;
-    const e = { id: id ?? this.eid++, a, b, t, lamps: lamps ?? RT[t].lamps, tun: !!XF(tun).tun, bs: XF(tun).bs || 0, bh: XF(tun).bh || 7 }; this.eid = Math.max(this.eid, e.id + 1); this.edges.set(e.id, e); this.dirty = true; return e;
+    const e = { id: id ?? this.eid++, a, b, t, lamps: lamps ?? RT[t].lamps, tun: !!XF(tun).tun, bs: XF(tun).bs || 0, bh: XF(tun).bh || 7, z: XF(tun).z || 0 }; this.eid = Math.max(this.eid, e.id + 1); this.edges.set(e.id, e); this.dirty = true; return e;
   }
   deg(id) { let k = 0; for (const e of this.edges.values()) if (e.a === id || e.b === id) k++; return k; }
   nearestNode(x, z, r, skip) { let best = null, bd = r; for (const n of this.nodes.values()) { if (n.id === skip) continue; const d = Math.hypot(n.x - x, n.z - z); if (d < bd) { bd = d; best = n; } } return best; }
@@ -280,7 +280,7 @@ export class EdRoads {
   // кисть «удалить»: вырезать из дорог всё, что внутри круга; вернуть true, если что-то удалено. before() — перед первым удалением
   // Туннель и мост — цельные: туннель убирается, если задет вход, мост до 500 м — если задета любая часть
   eraseCircle(x, z, r, before) {
-    let hit = false; const N = this.nodes, go = () => { if (!hit) { hit = true; before(); } }, near = (p, q) => (p.x - x) ** 2 + (p.z - z) ** 2 < q * q, whole = new Set(), kept = new Set();
+    let hit = false; const N = this.nodes, go = () => { if (!hit) { hit = true; before(); } }, near = (p, q) => (p.x - x) ** 2 + (p.z - z) ** 2 < q * q, whole = new Set(), kept = new Set(); for (const e of this.edges.values()) if (e.z) kept.add(e);   // улицы Ташкент-Сити кисть не стирает
     for (const c of this.CH) { const q = r + RT[c.t].hwC; let runs = null;
       if (c.cov && c.edges.some(e => e.tun)) { const T = c.edges.filter(e => e.tun); if (c.p.some(p => p.tn && p.tu !== 2 && near(p, q))) T.forEach(e => whole.add(e)); else T.forEach(e => kept.add(e)); }
       if (c.edges.some(e => e.bs) && c.p.some(p => p.bs && near(p, q))) { runs = []; for (const e of c.edges) { if (!e.bs) { runs.push([]); continue; } if (!runs.length) runs.push([]); runs[runs.length - 1].push(e); }
@@ -310,8 +310,8 @@ export class EdRoads {
     this.nodes.delete(id); this.prune();
   }
   clear() { this.nodes.clear(); this.edges.clear(); this.dirty = true; }
-  pack() { return { nodes: [...this.nodes.values()].map(n => [n.id, Math.round(n.x * 10) / 10, Math.round(n.z * 10) / 10, n.tl ? 1 : 0]), edges: [...this.edges.values()].map(e => [e.id, e.a, e.b, e.t, e.lamps ? 1 : 0, ...(e.bs ? [0, e.bs, e.bh] : e.tun ? [1] : [])]) }; }
-  unpack(d) { this.clear(); for (const [id, x, z, tl] of d.nodes || []) this.addNode(x, z, id).tl = !!tl; for (const [id, a, b, t, l, tn, bs, bh] of d.edges || []) if (this.nodes.has(a) && this.nodes.has(b) && RT[t]) this.addEdge(a, b, t, !!l, id, { tun: !!tn, bs: bs || 0, bh }); this.prune(); }
+  pack() { return { nodes: [...this.nodes.values()].map(n => [n.id, Math.round(n.x * 10) / 10, Math.round(n.z * 10) / 10, n.tl ? 1 : 0]), edges: [...this.edges.values()].map(e => [e.id, e.a, e.b, e.t, e.lamps ? 1 : 0, ...(e.z ? [e.tun ? 1 : 0, e.bs, e.bh, e.z] : e.bs ? [0, e.bs, e.bh] : e.tun ? [1] : [])]) }; }
+  unpack(d) { this.clear(); for (const [id, x, z, tl] of d.nodes || []) this.addNode(x, z, id).tl = !!tl; for (const [id, a, b, t, l, tn, bs, bh, z] of d.edges || []) if (this.nodes.has(a) && this.nodes.has(b) && RT[t]) this.addEdge(a, b, t, !!l, id, { tun: !!tn, bs: bs || 0, bh, z }); this.prune(); }
 
   // ---------- пересборка ----------
   // возвращает прямоугольник рельефа, который поменялся (или null)
@@ -326,7 +326,7 @@ export class EdRoads {
       const g = s / 5; n.y = g < 0.4 ? 6.5 : Math.max(g, 0.6);
       const L = adj.get(n.id).map(e => { const o = e.a === n.id, dx = o ? e.dx : -e.dx, dz = o ? e.dz : -e.dz; return { e, end: o ? 'a' : 'b', dx, dz, nx: -dz, nz: dx, th: Math.atan2(dz, dx), R: RT[e.t] }; }).sort((p, q) => p.th - q.th);
       n.L = L; if (!L.length) { n.kind = 'none'; continue; } n.kind = L.length === 1 ? 'end' : 'junc';
-      if (L.length === 2 && L[0].e.t === L[1].e.t) {
+      if (L.length === 2 && L[0].e.t === L[1].e.t && !L[0].e.z === !L[1].e.z) {
         let ga = L[1].th - L[0].th; if (ga > Math.PI) ga = 2 * Math.PI - ga;
         const dev = Math.PI - ga, R = L[0].R;
         if (dev < 0.035) n.kind = 'straight';
@@ -338,8 +338,8 @@ export class EdRoads {
     const chains = this.CH = this.chains(); chains.forEach(c => { c.done = false; }); this.twins(); for (const c of [...chains].sort((p, q) => p.edges.some(e => e.bs) - q.edges.some(e => e.bs))) { this.profile(c); c.done = true; }   // мосты — последними: они знают высоту дорог под собой
     // геометрия
     const G = { asph: new GB(4), dirt: new GB(), mark: new GB(), pave: new GB(), trim: new GB(), grass: new GB(), gravel: new GB(), conc: new GB(), pole: new GB(), steel: new GB(), stone: new GB() };
-    this.medL = []; const corr = new Map(), lamps = [], pk = this.ed.tc?.d.pk && new Set(this.ed.tc.d.pk); this.sigL = [];
-    for (const c of chains) { const cr = [], na = this.isJ(c.na), nb = this.isJ(c.nb), E = c.edges; this.strip(G, c.p, RT[c.t], { lamps, corr: cr, mk: { na, nb, la: na?.L.find(l => l.e === E[0]), lb: nb?.L.find(l => l.e === E[E.length - 1]), yc: !this.ed.tc, pk: !!pk && E.some(e => pk.has(e.id)) } });
+    this.medL = []; const corr = new Map(), lamps = []; this.sigL = []; if (this.ed.tc) this.ed.tc.med = [];
+    for (const c of chains) { const cr = [], na = this.isJ(c.na), nb = this.isJ(c.nb), E = c.edges; this.strip(G, c.p, RT[c.t], { lamps, corr: cr, mk: { na, nb, la: na?.L.find(l => l.e === E[0]), lb: nb?.L.find(l => l.e === E[E.length - 1]), yc: !c.z, pk: c.pk, z: c.z } });
       for (let i = 0; i < cr.length; i += 16) corr.set('c' + c.id + ':' + i, cr.slice(i, i + 16)); }
     for (const n of nodes.values()) {
       if (n.kind === 'none') continue;
@@ -351,7 +351,7 @@ export class EdRoads {
     this.lampDirty = true;   // сами фонари — модель игрока (двойной фонарь), рисует PropLayer
     for (const m of this.meshes) { this.group.remove(m); m.geometry.dispose(); }
     this.meshes = [];
-    const add = (g0, mat, shadow = true) => { if (!g0) return; for (const g of tiles(g0, this.ed.tc ? 760 : 380)) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = shadow; m.matrixAutoUpdate = false; this.group.add(m); this.meshes.push(m); } };
+    const add = (g0, mat, shadow = true) => { if (!g0) return; for (const g of tiles(g0, this.ed.slot === 'tc' ? 760 : 380)) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = shadow; m.matrixAutoUpdate = false; this.group.add(m); this.meshes.push(m); } };
     add(G.asph.geo('aLamp'), this.M.asph, false); add(G.dirt.geo(), this.M.dirt, false); add(G.mark.geo(), this.M.mark, false); add(G.pave.geo(), this.bm.pave, false); add(G.trim.geo(), this.bm.trim);   // тень бордюра даёт его вертикальная грань
     add(G.grass.geo(), this.M.grass, false); add(G.gravel.geo(), this.M.gravel, false); add(G.conc.geo(), this.M.conc); add(G.pole.geo(), this.M.pole); add(G.steel.geo(), this.M.steel); add(G.stone.geo(), this.M.stone);
     for (const [g, m, sh] of parts) add(g, m, sh);
@@ -361,9 +361,9 @@ export class EdRoads {
   // светофоры на перекрёстки: где сходятся хотя бы три асфальтовые дороги. Короткий заезд к дому (тупик до 65 м)
   // за дорогу не считается, если не попросили «везде» (all)
   lightsAll(only, all) {
-    const A = new Map(); for (const e of this.edges.values()) for (const id of [e.a, e.b]) { let q = A.get(id); if (!q) A.set(id, q = []); q.push(e); }
+    const A = new Map(); for (const e of this.edges.values()) for (const id of [e.a, e.b]) { let q = A.get(id); if (!q) A.set(id, q = []); q.push(e); } const own = L => L.every(e => e.z);   // внутри Ташкент-Сити светофоры стоят, как в жизни
     const stub = (id, e) => { let l = 0; for (let q = 0; q < 40; q++) { const o = e.a === id ? e.b : e.a, a = this.nodes.get(id), b = this.nodes.get(o); l += Math.hypot(a.x - b.x, a.z - b.z); if (l > 65) return false; const L = A.get(o); if (L.length !== 2) return L.length === 1; e = L[0] === e ? L[1] : L[0]; id = o; } return false; };
-    let k = 0; for (const n of this.nodes.values()) { const L = A.get(n.id); if (n.tl || !L || L.length < 3 || only && !only(n)) continue; if (L.filter(e => e.t !== 'dirt' && !e.tun && (all || !stub(n.id, e))).length < 3) continue; n.tl = true; k++; } if (k) this.dirty = true; return k;
+    let k = 0; for (const n of this.nodes.values()) { const L = A.get(n.id); if (n.tl || !L || L.length < 3 || own(L) || only && !only(n)) continue; if (L.filter(e => e.t !== 'dirt' && !e.tun && (all || !stub(n.id, e))).length < 3) continue; n.tl = true; k++; } if (k) this.dirty = true; return k;
   }
   isJ(id) { const n = this.nodes.get(id); return n && n.kind === 'junc' && n.L.length >= 3 ? n : null; }
   trim(l, T) { if (l.end === 'a') l.e.ta = T; else l.e.tb = T; }
@@ -406,7 +406,7 @@ export class EdRoads {
         const q = next(e, id), n = this.nodes.get(id); if (n.kind === 'bend') for (const a of this.arc(n, e)) put(a.x, a.z, a.dx, a.dz, e.lamps, e); n.at = P.length - 1; n.ch = c;
         if (seen.has(q.id)) { c.loop = q === c.edges[0]; break; } e = q;
       }
-      c.nb = id; out.push(c);
+      c.nb = id; c.z = c.edges.some(e => e.z) ? 1 : 0; c.pk = c.edges.some(e => e.z === 2); out.push(c);
     }
     return out;
   }
@@ -479,7 +479,7 @@ export class EdRoads {
       else if (R.sh > 0) rib(G.gravel, p, sd * hw, -0.03, sd * ho, -0.03, { us: 1.3, f: 'u' });
     }
     // разделитель: газон на бордюре (проспект), бетонный отбойник (автострада)
-    if (R.city && md > 0) { { for (let a = 0; a + 1 < p.length;) { const cv = p[a].tu > 0; let b = a + 1; while (b + 1 < p.length && (p[b].tu > 0) === cv) b++; if (this.ed.tc && !cv) this.ed.tc.med.push([p.slice(a, b + 1), md, a === 0 && !!o.mk?.na, b === p.length - 1 && !!o.mk?.nb]); else { if (!cv) this.medL.push([p.slice(a, b + 1), md]); rib(cv ? G.pave : G.grass, p.slice(a, b + 1), -md, 0.15, md, 0.15, { world: true, us: 3, f: 'u' }); } a = b; } }   // в туннеле посередине плитка, а не газон
+    if (R.city && md > 0) { { for (let a = 0; a + 1 < p.length;) { const cv = p[a].tu > 0; let b = a + 1; while (b + 1 < p.length && (p[b].tu > 0) === cv) b++; if (o.mk?.z && this.ed.tc && !cv) this.ed.tc.med.push([p.slice(a, b + 1), md, a === 0 && !!o.mk?.na, b === p.length - 1 && !!o.mk?.nb]); else { if (!cv) this.medL.push([p.slice(a, b + 1), md]); rib(cv ? G.pave : G.grass, p.slice(a, b + 1), -md, 0.15, md, 0.15, { world: true, us: 3, f: 'u' }); } a = b; } }   // в туннеле посередине плитка, а не газон
       for (const sd of [-1, 1]) rib(G.trim, p, sd * md, 0.15, sd * md, 0, { vy: true, c: CURB, f: sd }); }
     else if (md > 0) { rib(G.conc, p, -0.3, 0.01, -0.12, 0.9); rib(G.conc, p, -0.12, 0.9, 0.12, 0.9); rib(G.conc, p, 0.12, 0.9, 0.3, 0.01); }
     if (!R.dirt) chainMarks(G.mark, p, R, o.mk);
@@ -548,7 +548,7 @@ export class EdRoads {
         l.grp = grp; (n.posts ||= []).push([px, pz]); this.sigL.push({ x: px, y: py, z: pz, r: Math.atan2(-l.dx, -l.dz), so });   // модель: стрела — влево по ходу, над полосами
       }
     }
-    if (k >= 3 && !dirt) junctionMarks(G.mark, n, { yc: !this.ed.tc });
+    if (k >= 3 && !dirt) junctionMarks(G.mark, n, { yc: !L.some(l => l.e.z) });
     // рельеф: круг под асфальтом и «спицы» до начала дорог
     let r = 0; for (const l of L) r = Math.max(r, Math.hypot(l.T, l.w));
     cl.push({ c: 1, x: n.x, z: n.z, y, r: Math.max(r, 2), lift: Math.max(...L.map(l => l.R.lift)) });

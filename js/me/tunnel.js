@@ -3,7 +3,7 @@
 // выемка с подпорными стенами и портал. Рельеф — сетка с шагом 4 м, поэтому клетки над выемкой вырезаются, а края
 // выемки закрываются точными полосами той же земли.
 import * as THREE from 'three';
-import { HM, RES, NV, clamp, lerp } from './common.js';
+import { GX, GZ, RES, NV, clamp, lerp } from './common.js';
 
 // сечение: полуширина, высота стен, подъём свода, полная высота
 export const TUN = R => { const hi = R.hwO, cr = Math.min(2.2, hi * 0.22), wall = 4.6; return { hi, wall, cr, H: wall + cr }; };
@@ -59,7 +59,7 @@ export class Tunnels {
   }
   // собрать всё заново (после того как рельеф под дорогами уже пересчитан)
   build(chains, RT) {
-    for (const m of this.meshes) { this.group.remove(m); m.geometry.dispose(); } this.meshes = [];
+    for (const m of this.meshes) { this.group.remove(m); m.geometry.dispose(); } this.meshes = []; this.pits = [];   // pits — выемки у въездов: [x0, z0, x1, z1, полуширина] — над ними пусто, трава там не растёт
     const S = { conc: new Sheet(), tube: new Sheet(), band: new Sheet(), light: new Sheet() }, holes = new Set(), gnd = [], dash = [];
     for (const c of chains) { const p = c.p, n = p.length; if (!p.some(q => q.tu)) continue;
       for (let a = 0; a < n; a++) { if (!p[a].tu) continue; let b = a; while (b + 1 < n && p[b + 1].tu) b++; this.run(S, p, a, b, TUN(RT[c.t]), holes, gnd, dash); a = b; } }
@@ -91,7 +91,7 @@ export class Tunnels {
           const W = []; for (let k = k0; k >= 0 && (k > a || p[a].s - p[k].s < 8) && (k >= i || k < a); k--) W.unshift(p[k]); for (let k = k0 + 1; k < p.length && (k < b || p[k].s - p[b].s < 8) && (k <= k1 || k > b); k++) W.push(p[k]);
           if (W.length > 1) gnd.push(sd > 0 ? this.lay(W, hi + 0.3, hi + 7, false, true) : this.lay(W, -(hi + 7), -(hi + 0.3), true, false)); }
         // вырезать клетки рельефа над выемкой
-        for (let k = k0; k < k1; k++) { const A = p[k], B = p[k + 1], m = Math.max(1, Math.ceil((B.s - A.s) / 1)); for (let q = 0; q <= m; q++) { const f = q / m, x = lerp(A.x, B.x, f), z = lerp(A.z, B.z, f), nu = Math.ceil((hi + 0.4) * 2); for (let w = 0; w <= nu; w++) { const u = -hi - 0.4 + w * (2 * hi + 0.8) / nu, cx = Math.floor((x - A.dz * u + HM) / RES), cz = Math.floor((z + A.dx * u + HM) / RES); if (cx >= 0 && cz >= 0 && cx < NV - 1 && cz < NV - 1) holes.add(cz * NV + cx); } } }
+        for (let k = k0; k < k1; k++) { const A = p[k], B = p[k + 1]; this.pits.push([A.x, A.z, B.x, B.z, hi + 0.65]); const m = Math.max(1, Math.ceil((B.s - A.s) / 1)); for (let q = 0; q <= m; q++) { const f = q / m, x = lerp(A.x, B.x, f), z = lerp(A.z, B.z, f), nu = Math.ceil((hi + 0.4) * 2); for (let w = 0; w <= nu; w++) { const u = -hi - 0.4 + w * (2 * hi + 0.8) / nu, cx = Math.floor((x - A.dz * u - GX) / RES), cz = Math.floor((z + A.dx * u - GZ) / RES); if (cx >= 0 && cz >= 0 && cx < NV - 1 && cz < NV - 1) holes.add(cz * NV + cx); } } }
       }
       i = j;
     }
@@ -110,7 +110,7 @@ export class Tunnels {
   // полосы земли — тем же материалом, что и весь рельеф (раскраска и нормали берутся с сетки)
   ground(L) {
     const T = this.ed.ter, A = T.geo.attributes, P = [], N = [], UV = [], C = [], E = [], I = [];
-    const smp = (arr, x, z) => { const fx = clamp((x + HM) / RES, 0, NV - 1.001), fz = clamp((z + HM) / RES, 0, NV - 1.001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = (j * NV + i) * 3, o = []; for (let c = 0; c < 3; c++) o.push(lerp(lerp(arr[k + c], arr[k + 3 + c], u), lerp(arr[k + NV * 3 + c], arr[k + NV * 3 + 3 + c], u), v)); return o; };
+    const smp = (arr, x, z) => { const fx = clamp((x - GX) / RES, 0, NV - 1.001), fz = clamp((z - GZ) / RES, 0, NV - 1.001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = (j * NV + i) * 3, o = []; for (let c = 0; c < 3; c++) o.push(lerp(lerp(arr[k + c], arr[k + 3 + c], u), lerp(arr[k + NV * 3 + c], arr[k + NV * 3 + 3 + c], u), v)); return o; };
     for (const R of L) { const m = R[0].length, b0 = P.length / 3; R.forEach((r, k) => r.forEach(([x, y, z], i) => { P.push(x, y, z); N.push(...smp(A.normal.array, x, z)); UV.push(x / 9, z / 9); C.push(...smp(A.color.array, x, z)); E.push(...smp(A.aExt.array, x, z)); if (k && i) { const q = b0 + k * m + i; for (const [a, b, c] of [[q - m - 1, q - m, q], [q - m - 1, q, q - 1]]) { const ux = P[b * 3] - P[a * 3], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[c * 3] - P[a * 3], vz = P[c * 3 + 2] - P[a * 3 + 2]; if (uz * vx - ux * vz > 0) I.push(a, b, c); else I.push(a, c, b); } } })); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(C), 3, true)); g.setAttribute('aExt', new THREE.BufferAttribute(new Uint8Array(E), 3, true)); g.setIndex(I); g.computeBoundingSphere(); return g;
   }

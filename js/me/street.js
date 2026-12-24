@@ -1,5 +1,5 @@
 // Уличная мелочь на тротуарах города и уборка курорта: он был на восточном берегу в одной версии игры, игрок попросил его убрать.
-import { HM, NV, clamp } from './common.js';
+import { GX, GZ, NV, NV1, HM1, RES, clamp } from './common.js';
 import { RT } from './roads.js';
 
 // ---------- убрать курорт с карты, где он уже сохранён ----------
@@ -20,7 +20,7 @@ export function resortDown(ed, tools) {
   if (sA && A && B) R.addEdge(A.id, B.id, sA.t, sA.lamps); R.prune(); R.dirty = true;
   for (let i = 0; i < TREES.length; i += 6) { const [k, ...v] = TREES.slice(i, i + 6), [x, z, r, sc, w] = v.map(Number); if (L.some(o => W.has(o.i) && Math.hypot(o.x - x, o.z - z) < 1)) continue; if (!kitReady(NAT[k])) ed.needKit(kitOf(NAT[k])); ed.objs.add({ i: ed.oid++, k, x, z, r, s: 0, w: 0, d: 0, f: 0, sc, v: w }); }
   // песок — отдельный шаг отмены; то, что игрок перекрасил сам, не трогаем
-  const C = new Map(); let k = 0; for (let i = 0; i < RUNS.length; i += 2) { k += RUNS[i]; for (let j = 0; j < RUNS[i + 1]; j++) C.set(k + j, null); k += RUNS[i + 1]; } k = 0; for (let i = 0; i < PAINT.length; i += 5) { k += PAINT[i]; C.set(k, PAINT.slice(i + 1, i + 5)); }
+  const C = new Map(), at = k => ((k / NV1 | 0) + (-HM1 - GZ) / RES) * NV + k % NV1 + (-HM1 - GX) / RES; let k = 0; for (let i = 0; i < RUNS.length; i += 2) { k += RUNS[i]; for (let j = 0; j < RUNS[i + 1]; j++) C.set(at(k + j), null); k += RUNS[i + 1]; } k = 0; for (let i = 0; i < PAINT.length; i += 5) { k += PAINT[i]; C.set(at(k), PAINT.slice(i + 1, i + 5)); }   // номера — на прежней карте 513 × 513
   let i0 = NV, i1 = 0, j0 = NV, j1 = 0; for (const q of C.keys()) { const i = q % NV, j = q / NV | 0; i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
   const w = i1 - i0 + 1, H = new Float32Array(w * (j1 - j0 + 1)), P = new Uint8Array(H.length * 4); for (let j = j0; j <= j1; j++) { H.set(T.H.subarray(j * NV + i0, j * NV + i1 + 1), (j - j0) * w); P.set(T.P.subarray((j * NV + i0) * 4, (j * NV + i1 + 1) * 4), (j - j0) * w * 4); }
   for (const [q, v] of C) if (T.P[q * 4 + 3] === 255 && !T.P[q * 4] && !T.P[q * 4 + 1] && !T.P[q * 4 + 2]) for (let c = 0; c < 4; c++) T.P[q * 4 + c] = v ? v[c] : 0;

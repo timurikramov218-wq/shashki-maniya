@@ -12,7 +12,7 @@ import { PROP, PropLayer } from './props.js';
 import { LOTS } from './villa.js';
 import { plan } from './park.js';
 import { FieldLayer } from './fields.js';
-import { HM, clamp } from './common.js';
+import { GX, GZ, GS, clamp } from './common.js';
 
 const BAY = KIT.BAY;
 const pal = (r, P, k = 1) => KIT.lin(r.pick(P), k);
@@ -125,7 +125,7 @@ function mergeXf(list) {
 }
 const rngS = seed => { let s = (seed * 2654435761 >>> 0) % 2147483647; if (s <= 0) s += 2147483646; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); r.pick = a => a[Math.floor(r() * a.length) % a.length]; return r; };
 
-const CH = 256;   // размер участка слияния, м
+const CH = 256, NC = Math.ceil(GS / CH);   // размер участка слияния, м
 export class EdObjects {
   constructor(ed) {
     this.ed = ed; this.list = new Map(); this.group = new THREE.Group(); this.selGroup = new THREE.Group();
@@ -173,7 +173,7 @@ export class EdObjects {
     for (const [i, p] of N) if (!eq(p, O.get(i))) { add(p); if (O.has(i)) add(O.get(i)); } for (const [i, p] of O) if (!N.has(i)) add(p);
     this.padM = N; T.pads = [...N.values()]; this.parks = T.pads.filter(p => p.L); if (R[0] < R[2]) this.ed.terrainChanged(R, true);
   }
-  key(o) { return clamp(Math.floor((o.x + HM) / CH), 0, 7) + 8 * clamp(Math.floor((o.z + HM) / CH), 0, 7); }
+  key(o) { return clamp(Math.floor((o.x - GX) / CH), 0, NC - 1) + NC * clamp(Math.floor((o.z - GZ) / CH), 0, NC - 1); }
   // модель здания (кэш по виду, размерам, этажам, зерну и глубине цоколя; крепость и площадь повторяют рельеф — для них ещё и место)
   geom(o) {
     const B = BLD[o.k], fd = o.fd ?? 1;
@@ -192,7 +192,7 @@ export class EdObjects {
   add(o) { this.list.set(o.i, o); this.place(o); this.touch(o); return o; }
   remove(id) { const o = this.list.get(id); if (!o) return; if (this.selId === id) this.select(null); this.list.delete(id); this.touch(o); }
   touch(o) { if (blocks(o)) this.fields.dirty = true; if (PROP[o.k]) { if (!PROP[o.k].field) this.propsDirty = true; return; } if (NAT[o.k] || BLD[o.k].trees) this.treesDirty = true; if (!NAT[o.k]) { this.dirty.add(this.key(o)); if (o.i === this.selId) this.selShow(o); } }
-  touchAll() { for (let k = 0; k < 64; k++) this.dirty.add(k); this.treesDirty = this.propsDirty = this.fields.dirty = true; const o = this.list.get(this.selId); if (o && BLD[o.k]) this.selShow(o); }
+  touchAll() { for (let k = 0; k < NC * NC; k++) this.dirty.add(k); this.treesDirty = this.propsDirty = this.fields.dirty = true; const o = this.list.get(this.selId); if (o && BLD[o.k]) this.selShow(o); }
   // выбранное здание рисуется отдельно: его можно двигать и крутить без пересборки участка
   select(id) {
     const prev = this.selId; if (prev === id) return; this.selId = id;

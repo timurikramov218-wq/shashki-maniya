@@ -530,8 +530,21 @@ for w in ways:
     p = poly(w)
     if p is None or p.area < 90 or RING.buffer(18).intersects(p) or walk.intersects(p): continue
     lv = float(str(t.get('building:levels') or 0).split(';')[0] or 0) or (4 if p.area > 900 else 2); outer.append([enc(cw(list(p.simplify(.5).exterior.coords)), 10), lv])
+# ---------- только квадрат: дороги наружу от кольца улиц не выпускаются (последние 9 цепочек списка S; они нужны были для расчёта углов) ----------
+TAIL = sum(len(q) - 2 for q in S[-9:]); STUB = {n for e in edges[-TAIL:] for n in e[1:3]}; CORN = [g(*J[k]) for k in ('SW', 'NW', 'NE', 'SE', 'KS')]; edges = edges[:-TAIL]; used = {n for e in edges for n in e[1:3]}
+nodes = [[n[0], n[1], n[2], 0 if n[0] in {jid[k] for k in ('SW', 'NW', 'NE', 'SE')} else n[3]] for n in nodes if n[0] in used]; pk &= {e[0] for e in edges}
+edges = [e + [0, 0, 0, 2 if e[0] in pk else 1] for e in edges]   # последнее число — улица района; 2 — у обочин стоят машины
+# внешний край района: дороги кольца вместе с тротуарами — по нему игра узнаёт, где район, а где город вокруг
+_el = [(e[3], LineString([nd[1:3] for i in e[1:3] for nd in nodes if nd[0] == i])) for e in edges]
+_o = Polygon(unary_union(list(polygonize(unary_union([l for _, l in _el]))) + [l.buffer(CW[t] + SW[t]) for t, l in _el]).exterior).simplify(.05)
+RINGO = [[round(x, 1), round(z, 1)] for x, z in _o.exterior.coords[:-1]]
+KEEPR = RING.buffer(CW['bul'] + SW['bul'] + 4.5); prepare(KEEPR); prepare(RING)
+def stay(x, z): return contains_xy(RING, x, z) or contains_xy(KEEPR, x, z) and all(math.hypot(x - u, z - v) > 44 for u, v in CORN)      # снаружи у углов тоже пусто: там был тротуар убранных дорог
+n0 = (len(trees), len(objs), len(sbed)); trees = [t for t in trees if stay(t[1] / 10, t[2] / 10)]; objs = [o for o in objs if stay(o[2], o[3])]; rib = [q for q in rib if all(stay(x, z) for x, z in q[1])]
+bench, rack, lamps, bins, sbed, pot, clit, tpit, stop, kiosk = ([q for q in A if stay(q[0], q[1])] for A in (bench, rack, lamps, bins, sbed, pot, clit, tpit, stop, kiosk))
+print('квадрат: дорог убрано', TAIL, 'деревьев', n0[0] - len(trees), 'предметов', n0[1] - len(objs), 'клумб', n0[2] - len(sbed))
 r1 = lambda q: [round(v, 2) for v in q]
-tc = {'src': '© участники OpenStreetMap (ODbL)', 'sp': SP, 'trees': [v for t in trees for v in t], 'pk': sorted(pk), 'ground': ground, 'curbs': curbs, 'lake': rings(lake.simplify(.05)), 'lakeIn': [rings(p) for p in polys(lake.buffer(-5).simplify(.15))], 'pool': [rings(p) for p in polys(pool)], 'reg': [rings(p.simplify(.4)) for p in polys(REG)], 'park': rings(Park.simplify(.2)),
+tc = {'src': '© участники OpenStreetMap (ODbL)', 'sp': SP, 'trees': [v for t in trees for v in t], 'ring': RINGO, 'ground': ground, 'curbs': curbs, 'lake': rings(lake.simplify(.05)), 'lakeIn': [rings(p) for p in polys(lake.buffer(-5).simplify(.15))], 'pool': [rings(p) for p in polys(pool)], 'reg': [rings(p.simplify(.4)) for p in polys(REG)], 'park': rings(Park.simplify(.2)),
       'b': B, 'part': Pt, 'outer': outer, 'bridge': [[i, rings(a) if a else 0, [r1(q) for q in P], w] for i, a, P, w in bridges], 'stairs': [[[r1(q) for q in P], w] for P, w in stairs], 'shel': [rings(a) for a in shel],
       'bench': [r1(q) for q in bench], 'rack': [r1(q) for q in rack], 'lamp': [r1(q) for q in lamps], 'bins': [r1(q) for q in bins], 'info': [r1(q) for q in info], 'marks': [r1(q) for q in marks],
       'sbed': [r1(q) for q in sbed], 'pot': [r1(q) for q in pot], 'clit': [r1(q) for q in clit], 'tpit': [r1(q) for q in tpit], 'rib': [[k, enc([(a, b) for a, b in q], 100)] for k, q in rib], 'stop': [[*r1(q[:3]), q[3]] for q in stop], 'kiosk': [r1(q) for q in kiosk], 'fw': fw,

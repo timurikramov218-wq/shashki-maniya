@@ -755,7 +755,7 @@ async function startCity(slot) {
   if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; }
   cityBusy = true; tuneSnap(); audio.init(); dragClear(); const fromEd = !!med?.on; $('fade').classList.add('on'); note(med ? 'Готовлю поездку…' : 'Строю твой город…');
   try {
-    await new Promise(r => setTimeout(r, 90)); const m = getMed(slot); if (slot) m.use(slot); await m.ready; if (!m.slot) throw new Error('нет интернета'); if (fromEd) { m.close(); scene.add(sky); } if (WM) leaveWorld();
+    await new Promise(r => setTimeout(r, 90)); const m = getMed(slot); if (slot) m.use(slot); await m.ready; if (!m.slot) throw new Error('нет интернета'); await m.tcAgain(); if (fromEd) { m.close(); scene.add(sky); } if (WM) leaveWorld();
     if (!m.traffic.lanes.length || m.graphDirty) { if (m.roads.dirty) m.update(0, t); m.graphDirty = false; m.traffic.graph(); }
     if (!m.traffic.lanes.length) { resume = null; goText(); garage.scene.add(car); $('menu').hidden = false; $('fade').classList.remove('on'); note('В городе пока нет дорог — нарисуй хотя бы одну'); return; }
     for (let i = 0; i < 24 && m.kitsLeft(); i++) await new Promise(r => setTimeout(r, 250));   // докачиваются модели предметов
@@ -768,7 +768,7 @@ async function startCity(slot) {
     const back = !!resume; resume = null; goText(); $('btn-edit').hidden = m.locked;
     playing = true; paused = false; if (!back) lastBiome = ''; scene.add(car);
     $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
-    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); setTimeout(() => $('fade').classList.remove('on'), 250);
+    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); m.tc?.prime(o => compileFor(o, scene)); setTimeout(() => $('fade').classList.remove('on'), 250);
   } catch (e) { console.error('city', e); $('menu').hidden = false; $('fade').classList.remove('on'); note('Не получилось открыть город: ' + e.message); } finally { cityBusy = false; }
 }
 // видеокарту могли отобрать (не хватило памяти, планшет долго лежал свёрнутым): вместо чёрного экрана страница открывается заново
