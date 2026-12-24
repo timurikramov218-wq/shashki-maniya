@@ -7,7 +7,7 @@ import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
 import { prefetchModel, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildB850, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRover, buildRRS, buildDefender, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L, npcLights } from './cars.js';
-import { seatDriver, tickDriver, driverInfo, eyeShift } from './driver.js';
+import { seatDriver, tickDriver, driverInfo, eyeShift, turnHands } from './driver.js';
 import { Traffic } from './traffic.js';
 import { EngineDSP, engineCfg, workletSrc } from './engine.js';
 import { mp, MAX_PLAYERS } from './mp.js';
@@ -28,6 +28,7 @@ import { isAuthor } from './me/vault.js';
 import { City } from './me/city.js';
 import { shadowPass, hull, caster, SHM } from './me/lod.js';
 import { fitMirrors, drawMirrors, seatFov, LOOK } from './mirrors.js';
+import { AMB, tickCab, tickM5 } from './rrscab.js';
 import { moonlight } from './w/clock.js';
 
 const $ = id => document.getElementById(id);
@@ -2015,7 +2016,7 @@ const SEAT = {
   m6: { side: 0.38, y: 1.07, z: -0.25 }, m5: { side: 0.38, y: 1.17, z: -0.25 }, x7: { side: 0.4, y: 1.4, z: -0.15 },
   vantage: { side: 0.36, y: 1.0, z: -0.45 }, cayenne: { side: 0.4, y: 1.3, z: -0.2 },
   dbx: { side: 0.4, y: 1.3, z: -0.2 }, urus: { side: 0.4, y: 1.25, z: -0.2 }, sterrato: { side: 0.36, y: 1.0, z: -0.3 }, m4csl: { side: 0.36, y: 1.08, z: -0.45 }, puro: { side: 0.4, y: 1.2, z: -0.3 },
-  rover: { side: 0.4, y: 1.42, z: -0.15 }, rrs: { side: 0.48, y: 1.36, z: -0.2 }, defender: { side: 0.4, y: 1.52, z: 0.25 }, b850: { side: 0.4, y: 1.17, z: 0 },
+  rover: { side: 0.4, y: 1.42, z: -0.15 }, rrs: { side: 0.435, y: 1.46, z: -0.12 }, m5cs: { side: 0.367, y: 1.12, z: -0.26 }, defender: { side: 0.4, y: 1.52, z: 0.25 }, b850: { side: 0.4, y: 1.17, z: 0 },
   // у M5 CS и GLE салон в моделях не проработан — вида из салона нет
 };
 const camOK = i => !CAMS[i].seat || !!SEAT[save.car];
@@ -2388,7 +2389,7 @@ function placePlayer(dt) {
   const lit = Math.max(curL.night, lighting.tun || 0), braking = (P.brk > 0.1 && P.vx > 0.5) || input.hand;
   car.userData.brake.emissiveIntensity = braking ? 10 : 1.6 + lit * 2;
   for (const g of brakeGlow) g.material.opacity = braking ? 0.9 : 0.12 + lit * 0.35;
-  updateHeadlights(dt, lit);
+  updateHeadlights(dt, lit); if (car?.userData.cabWheel || car?.userData.m5scr) { const G = inGarage; (car.userData.m5scr ? tickM5 : tickCab)(car, dt, { night: G ? 0 : Math.min(1, lit * 1.2), k: G ? 0.85 : Math.min(1, Math.max(lit * 1.2, HL.on * 0.4)), look: !G && !!CAMS[save.cam]?.seat && !cine, color: save.amb || 'Лёд', steer: G ? 0 : THREE.MathUtils.clamp(P.steer * 1.7, -1.1, 1.1), v: P.v * 3.6, rpm: playing ? P.rpm : 800, gear: !playing || P.park ? 'P' : P.vx < -0.3 ? 'R' : 'D' + P.gear, fuel: WM?.play?.fuel ? Math.min(1, WM.play.fuel.level / 60) : 0.8 }); if (!G && car.userData.cabWheel) turnHands(car.userData.cabWheel.rotation.z); }
   // следы и дым из-под колёс при заносе, пробуксовке, ручнике
   const burn = P.spin > 0.35 && P.v < 22, rear = P.slideR > 0.025 || burn || P.lock > 0.5, front = P.slideF > 0.05;
   const amt = Math.min(1, P.slideR * 4 + (burn ? P.spin * 0.6 : 0) + P.lock * 0.6);
@@ -2717,10 +2718,12 @@ function selectCar(id) {
   if (bounce.on) toggleBounce(); bounce.amp = 0; for (const b of ['btn-bounce', 'btn-bounce2']) $(b).hidden = !CARS[id].bounce;
   setPaint(save.paint?.[id] || '#f2f2ee', false);   // по умолчанию все машины белые
   if (TUNE_ON) applyLook(c, save.look?.[id]);
-  fitMirrors(car, id); putDriver(); mpHello(); releaseCars(id);
+  fitMirrors(car, id); putDriver(); ambBtn(); mpHello(); releaseCars(id);
 }
 // водитель в машине игрока: кто сидит — кнопка «Водитель» в гараже
-function putDriver() { seatDriver(car, save.car, SEAT[save.car] || (save.car === 'm5cs' ? { side: 0.36, y: 1.15, z: -0.3 } : null)); }
+function ambBtn() { const b = $('btn-amb'); b.hidden = save.car !== 'rrs'; $('amb-t').textContent = AMB[save.amb] || save.amb === 'Выкл' ? save.amb : 'Лёд'; }
+$('btn-amb').onclick = () => { const k = [...Object.keys(AMB), 'Выкл']; save.amb = k[(k.indexOf($('amb-t').textContent) + 1) % k.length]; persist(); ambBtn(); };
+function putDriver() { seatDriver(car, save.car, SEAT[save.car]); }
 if (save.gfxV !== 2) { if (save.gfx === 'high') save.gfx = 'ultra'; save.gfxV = 2; persist(); }   // все на «Максимум» (чёткость сама подстроится под устройство)
 if (save.paintV !== 2) { save.paint = {}; save.paintV = 2; persist(); }   // один раз сбрасываем старые цвета — стартуем с белых
 function setPaint(p, store = true) {
@@ -2801,5 +2804,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { driverInfo, tickDriver, eyeShift, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { driverInfo, tickDriver, eyeShift, tickCab, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })();

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEX } from './textures.js';
+import { cabMaterial, rigCab, rigM5 } from './rrscab.js';
 import { fogHook } from './sky.js';
 import { hull, caster, part, SHM } from './me/lod.js';
 
@@ -676,7 +677,8 @@ export function buildRover(id = 'rover', len = 5.0) {
 }
 // Range Rover Sport (2023, Unn Interativa): материалы без текстур — свойства задаются здесь
 export function buildRRS(id = 'rrs', len = 4.95) {
-  return buildGroupedCar(id, len, 0x3a3d41, (o, n, K) => {
+  const g = buildGroupedCar(id, len, 0x3a3d41, (o, n, K) => {
+    if (/^cab_/.test(n)) { o.material = cabMaterial(n); o.castShadow = false; if (n === 'cab_amb') o.receiveShadow = false; return; }   // свой салон: js/rrscab.js
     n = n.replace('2023_Land_Rover_Range_Rover_Sport_', '');
     if (n === 'Firenze_Red') { o.material = K.paint; return; }
     if (n === 'DarkRed' || n === 'RedMain' || n === 'Reflectors') { o.material = K.brake; if (n !== 'Reflectors') K.tails.push(o); return; }
@@ -688,6 +690,7 @@ export function buildRRS(id = 'rrs', len = 4.95) {
     else if (n === 'TailightsGlass') { m.color.setRGB(0.05, 0.05, 0.055); m.metalness = 0; m.roughness = 0.03; m.opacity = 0.22; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
     else if (/Rotors|object_29/.test(n)) { m.color.setScalar(/2$/.test(n) ? 0.12 : 0.45); m.metalness = 1; m.roughness = 0.35; }
   });
+  if (g) g.userData.cabWheel = rigCab(g); return g;
 }
 // Land Rover Defender 130 Outbound (2024, geyges): кузов — светлый атлас с тенями, умножается на выбранный цвет
 export function buildDefender(id = 'defender', len = 5.36) {
@@ -740,22 +743,13 @@ export function buildM6(id = 'm6', len = 4.9) {
 }
 
 // BMW M5 (G90, 2025) — Ddiaz Design
-export const buildM5 = (id = 'm5') => fitBMWInterior(buildDdiaz(id, 5.10, 0xe9eaec, { paint: /Paint_Material/, red: /red_glass/, glass: /Window_Material/, light: /LightA_Material/, base: /Base_Material/ }));
+// салон — непрозрачный, иначе сквозь руль видна дорога
+export const buildM5 = (id = 'm5') => { const g = fitBMWInterior(buildDdiaz(id, 5.10, 0xe9eaec, { paint: /Paint_Material/, red: /red_glass/, glass: /Window_Material/, light: /LightA_Material/, base: /Base_Material/ })); if (!g) return g;
+  g.traverse(o => { if (o.isMesh && /InteriorA_/.test(o.material.name)) { const m = o.material; m.transparent = false; m.depthWrite = true; m.alphaTest = 0.4; } });
+  return g; };
 
-// BMW M5 CS (F90, Es-star kings): материалы TEX.0xx — по свойствам из исходника
-export function buildM5CS(id = 'm5cs', len = 4.98) {
-  return fitBMWInterior(buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
-    if (n === 'TEX.005') { o.material = K.paint; return; }
-    if (n === 'TEX.010') { o.material = K.brake; K.tails.push(o); return; }
-    if (n === 'TEX.013') { o.material = K.headM; K.heads.push(o); return; }
-    const m = o.material = o.material.clone(); m.envMapIntensity = 1.2;
-    if (n === 'TEX.016' || n === 'TEX.017') { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
-    else if (n === 'TEX.014') { m.metalness = 0; m.roughness = 0.05; m.opacity = 0.55; m.depthWrite = false; }
-    else if (n === 'TEX.012') { m.color.setRGB(0.35, 0.02, 0.02); m.metalness = 0; m.roughness = 0.05; }
-    else if (n === 'TEX.003') { m.color.setRGB(0.75, 0.5, 0.08); m.metalness = 0.4; m.roughness = 0.35; }   // золотые суппорты CS
-    else if (m.roughness > 0.9) m.roughness = 0.6;
-  }));
-}
+// BMW M5 CS (F90, 2022, Ddiaz Design): золотые колёса и решётка CS — из модели
+export const buildM5CS = (id = 'm5cs') => { const g = buildDdiaz(id, 4.98, 0x3f4a3c, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ }); return g && rigM5(g); };
 
 // BMW X7 M60i (rexrain studio)
 export function buildX7(id = 'x7', len = 5.18) {
