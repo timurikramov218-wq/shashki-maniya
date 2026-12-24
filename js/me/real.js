@@ -19,12 +19,13 @@ vec3 rDirt(vec3 c, vec2 m, float h, float k){
 // из чего сделана часть: по имени материала; крашеные части без картинки — штукатурка, а скаты у них — черепица
 const kindOf = m => { const n = m.name || ''; if (/glass|window_pane|translucent|water|pond/i.test(n)) return 'glass'; if (/brick|cega|klinkier/i.test(n)) return 'wbrick'; if (/wood|plank|madeira|desk|drewno|brus|board|bark|siding|log/i.test(n)) return 'wwood'; if (/stone|pedra|block/i.test(n)) return 'wstone'; return 'wplas'; };
 
+// у предметов из кода (userData.wear) свои потёртости: здесь их заменяет материал стены, вместе два шейдера не собираются
 export function real(m, P = {}, tower) {
   if (!m.isMeshStandardMaterial || m.userData.real || m.alphaTest > 0 || !PHOTO.wplas_d) return m; m.userData.real = 1;
   const kind = P.wall || kindOf(m), tex = !!m.map;
   if (tower && (m.metalnessMap || m.emissiveMap || /glass|window|blind|emmi|parra|billb|light/i.test(m.name) || m.color.b > m.color.r * 1.6 && !tex)) { if (!tex) { const l = m.color.r * 0.3 + m.color.g * 0.59 + m.color.b * 0.11; m.color.lerp(new THREE.Color(l, l, l), 0.7).multiplyScalar(0.45); m.roughness = 0.06; m.envMapIntensity = 1.2; } return m; }   // стёкла высоток остаются стёклами
   if (kind === 'glass' || m.transparent) { m.roughness = 0.05; m.metalness = 0; m.envMapIntensity = 1.35; if (!tex) m.color.multiplyScalar(0.35); m.opacity = Math.max(m.opacity, 0.72); return m; }
-  const W = SET[kind], rk = P.roof || (m.color.b > m.color.r * 0.95 && !m.vertexColors ? 'wslate' : 'wroof'), R = SET[rk], base = m.onBeforeCompile, key = m.customProgramCacheKey?.call(m) || '', wd = tex ? (P.det ?? 0.42) : 0.95, nk = tex ? (P.det ?? 0.42) * 1.1 : 1;
+  const W = SET[kind], rk = P.roof || (m.color.b > m.color.r * 0.95 && !m.vertexColors ? 'wslate' : 'wroof'), R = SET[rk], wear = m.userData.wear, base = wear ? null : m.onBeforeCompile, key = wear ? 'vcr' : m.customProgramCacheKey?.call(m) || '', wd = tex ? (P.det ?? 0.42) : 0.95, nk = tex ? (P.det ?? 0.42) * 1.1 : 1;
   m.roughness = Math.max(m.roughness, 0.72); m.metalness = Math.min(m.metalness, 0.1); m.envMapIntensity = 0.6; if (m.normalMap) m.normalScale.multiplyScalar(1.25);
   const U = { uWd: { value: PHOTO[kind + '_d'] }, uWn: { value: PHOTO[kind + '_n'] }, uRd: { value: PHOTO[rk + '_d'] }, uRn: { value: PHOTO[rk + '_n'] }, uWs: { value: new THREE.Vector4(...W) }, uRs: { value: new THREE.Vector4(...R) }, uRk: { value: new THREE.Vector3(wd, nk, tower ? 0.5 : tex ? 0.75 : 1) } };   // числа — в uniform: шейдер один на все дома, собирается быстрее
   m.onBeforeCompile = (sh, rd) => {

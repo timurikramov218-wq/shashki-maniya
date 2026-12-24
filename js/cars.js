@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEX } from './textures.js';
+import { assetUrl, siteFile } from './files.js';
 import { cabMaterial, rigCab, rigM5 } from './rrscab.js';
 import { gleMaterial } from './glecab.js';
 import { fogHook } from './sky.js';
@@ -292,16 +293,26 @@ function buildTruck(T, add, P, brake) {
 
 // ----- загрузка GLB-моделей -----
 export const MODELS = new Map();
-// адрес файла с отпечатком содержимого (?h=…): пока файл не поменялся, он берётся из памяти устройства (sw.js), а не из сети
-export const assetUrl = url => { const h = window.__H?.[url]; return h ? url + '?h=' + h : url; };
+export { assetUrl };
 // файл модели; prefetchModel можно вызвать заранее — скачивание идёт, пока игра занята другим
 const BYTES = new Map();
 // again — повтор после сбоя: в обход хранилища устройства (вдруг файл сохранился битым), прямо из сети
 export const MODEL_ERR = new Map();
-export function prefetchModel(id, url, again) {
+// связь может «замереть» (мобильная сеть, VPN): если байтов нет STALL мс — обрываем и пробуем снова; третья попытка — с запасного адреса (те же файлы на GitHub)
+const STALL = 12000;
+export const PROGRESS = new Map();   // id → доля скачанного, 0…1
+async function grab(id, u, kind, again) {
+  const A = new AbortController(); let T; const alive = () => { clearTimeout(T); T = setTimeout(() => A.abort(), STALL); }; alive();
+  try { const r = await fetch(u, { signal: A.signal, ...(again ? { cache: 'reload' } : {}) }); if (!r.ok) throw Error(u + ' ' + r.status); if (!r.body?.getReader) { clearTimeout(T); return await r[kind](); }
+    const R = r.body.getReader(), L = [], all = +r.headers.get('content-length') || 0, zip = r.headers.get('content-encoding'); let n = 0;
+    for (;;) { alive(); const { done, value } = await R.read(); if (done) break; L.push(value); n += value.length; if (all && !zip) PROGRESS.set(id, Math.min(1, n / all)); }
+    const B = new Blob(L); return kind === 'text' ? await B.text() : await B.arrayBuffer();
+  } catch (e) { throw A.signal.aborted ? Error('связь прервалась: ' + u) : e; } finally { clearTimeout(T); PROGRESS.delete(id); }
+}
+export function prefetchModel(id, url, again = 0) {
   let p = BYTES.get(id); if (p) return p;
-  const un = t => Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, in64 = window.__MODELS?.[id], ext = window.__EXT?.[id], get = async (u, k) => { const r = await fetch(u, again ? { cache: 'reload' } : undefined); if (!r.ok) throw Error(u + ' ' + r.status); return r[k](); };
-  p = in64 ? Promise.resolve().then(() => un(in64)) : ext ? get(ext, 'text').then(t => un(t.trim())) : get(again ? url + '?r=' + Date.now() : assetUrl(url), 'arrayBuffer');
+  const un = t => Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, in64 = window.__MODELS?.[id], ext = window.__EXT?.[id];
+  p = in64 ? Promise.resolve().then(() => un(in64)) : ext ? grab(id, ext, 'text', again).then(t => un(t.trim())) : grab(id, siteFile(url, again), 'arrayBuffer', again);
   p.catch(() => BYTES.delete(id)); BYTES.set(id, p); return p;
 }
 // убрать файл из хранилища устройства (sw.js)
@@ -317,7 +328,7 @@ export async function loadModels(list) {
     // не скачалось или не разобралось — ещё две попытки
     for (let i = 0; i < 3 && !MODELS.has(id); i++) {
       if (i) await new Promise(r => setTimeout(r, i * 1500));
-      try { const buf = await prefetchModel(id, url, i > 0); MODELS.set(id, plainGlass((await L.parseAsync(buf, '')).scene)); MODEL_ERR.delete(id); }
+      try { const buf = await prefetchModel(id, url, i); MODELS.set(id, plainGlass((await L.parseAsync(buf, '')).scene)); MODEL_ERR.delete(id); }
       catch (e) { console.warn('model', id, e); MODEL_ERR.set(id, String(e && e.message || e)); forget(assetUrl(url)); } finally { BYTES.delete(id); }
     } }));
 }

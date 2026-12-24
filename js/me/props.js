@@ -161,7 +161,7 @@ const VC = () => { const old = MT.vc, m = mat('vc', { vertexColors: true, roughn
   sh.fragmentShader = 'varying vec3 vPl, vPn; float pWear = 0.5;\n' + NOISE + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
     { vec3 a = abs(vPn); vec2 q = a.y > a.x && a.y > a.z ? vPl.xz : a.x > a.z ? vPl.zy : vPl.xy; float df = 1.0 - smoothstep(12.0, 45.0, length(vViewPosition)), n1 = rN(q * 2.3 + 1.7), n2 = rN(q * vec2(17.0, 6.0) + 9.1), n3 = rN(q * 71.0); pWear = mix(0.5, n1 * 0.5 + n2 * 0.3 + n3 * 0.2, df);
       diffuseColor.rgb *= 1.0 + (pWear - 0.5) * 0.42; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.66, 0.6, 0.52), exp(-max(vPl.y, 0.0) * 4.0) * (0.35 + 0.4 * n1) * (1.0 - a.y * 0.6)); }`)
-    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor + (pWear - 0.5) * 0.5, 0.2, 1.0);'); }; m.customProgramCacheKey = () => 'vc-wear'; } return m; };
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor + (pWear - 0.5) * 0.5, 0.2, 1.0);'); }; m.customProgramCacheKey = () => 'vc-wear'; m.userData.wear = 1; } return m; };
 const CCC = new THREE.Color();
 class Kit {
   constructor() { this.L = []; }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { siteFile } from './files.js';
 
 // Процедурные текстуры высокого разрешения: асфальт с разметкой, окна небоскрёбов, неон, шум для рельефа.
 export const TEX = {};
@@ -289,13 +290,15 @@ export const loadWalls = (aniso = 8) => walls ||= Promise.all(WALLS.flatMap(n =>
   const t = PHOTO[id] = new THREE.Texture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, aniso); t.colorSpace = k === 'd' ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true;
   try { const q = await new THREE.ImageLoader().loadAsync(b64 ? 'data:image/webp;base64,' + b64 : 'textures/' + id + '.webp' + (window.__H?.['textures/' + id + '.webp'] ? '?h=' + window.__H['textures/' + id + '.webp'] : '')); t.dispose(); t.image = q; t.needsUpdate = true; } catch (e) { console.warn('tex', id, e); }
 })));
+// картинка не пришла за 20 с или связь оборвалась — ещё две попытки (последняя — с запасного адреса)
+async function photo(L, url) { for (let i = 0; ; i++) { let T; try { return await Promise.race([L.loadAsync(siteFile(url, i)), new Promise((_, no) => { T = setTimeout(() => no(Error('связь прервалась: ' + url)), 20000); })]); } catch (e) { if (i > 1) throw e; } finally { clearTimeout(T); } } }
 export async function loadPhoto(aniso = 8) {
   const L = new THREE.TextureLoader();
   const jobs = [...PHOTO_NAMES.map(n => [n, ['d', 'n']]), ...FACADES.map((f, i) => ['fac' + i, f.m ? ['d', 'n', 'e', 'm'] : ['d', 'n', 'e']])];
   await Promise.all(jobs.flatMap(([n, kinds]) => kinds.map(async k => {
     const id = n + '_' + k, b64 = window.__TEX?.[id];
     try {
-      const t = await L.loadAsync(b64 ? 'data:image/webp;base64,' + b64 : 'textures/' + id + '.webp' + (window.__H?.['textures/' + id + '.webp'] ? '?h=' + window.__H['textures/' + id + '.webp'] : ''));
+      const t = b64 ? await L.loadAsync('data:image/webp;base64,' + b64) : await photo(L, 'textures/' + id + '.webp');
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, aniso);
       t.colorSpace = k === 'd' || k === 'e' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       PHOTO[id] = t;

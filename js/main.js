@@ -6,7 +6,7 @@ import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
-import { prefetchModel, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildB850, buildGhost, buildWraith, buildEscalade, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRover, buildRRS, buildDefender, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L, npcLights } from './cars.js';
+import { prefetchModel, PROGRESS, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildB850, buildGhost, buildWraith, buildEscalade, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRover, buildRRS, buildDefender, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L, npcLights } from './cars.js';
 import { seatDriver, tickDriver, driverInfo, eyeShift, turnHands, WHEEL } from './driver.js';
 import { rigWheel, swing } from './wheels.js';
 import { Traffic } from './traffic.js';
@@ -2745,12 +2745,14 @@ function setPaint(p, store = true) {
   const keys = Object.keys(CARS), step = d => { if (!garage) return; const id = keys[(keys.indexOf(want || save.car) + d + keys.length) % keys.length]; want = id; showroom.idle = 0;
     if (MODELS.has(id)) { want = null; $('btn-run').disabled = !worldReady; selectCar(id); return; }
     $('car-name').textContent = CARS[id].name; $('car-sub').textContent = 'Загрузка…'; $('btn-run').disabled = true;
-    loadModels([[id, CARS[id].url]]).then(() => { if (want !== id) return; want = null; $('btn-run').disabled = !worldReady; selectCar(MODELS.has(id) ? id : save.car); }); };
+    const T = setInterval(() => { if (want !== id) return clearInterval(T); const k = PROGRESS.get(id); if (k !== undefined) $('car-sub').textContent = 'Загрузка… ' + Math.round(k * 100) + '%'; }, 200);
+    loadModels([[id, CARS[id].url]]).then(() => { clearInterval(T); if (want !== id) return; want = null; $('btn-run').disabled = !worldReady; const ok = MODELS.has(id); selectCar(ok ? id : save.car); if (!ok) $('car-sub').textContent = CARS[id].name + ' не скачался: связь прервалась. Нажми стрелку ещё раз'; }); };
   $('car-prev').onclick = () => step(-1); $('car-next').onclick = () => step(1);
 }
 
 // ---------- запуск ----------
 // ---------- заставка загрузки: настоящий прогресс по шагам + плавная полоса ----------
+window.__go = 1;   // код игры дошёл и запустился (см. заставку в index.html)
 const bootUI = (() => {
   let target = 0, shown = 0, done = false, ti = 0, tipT = 0;
   const bar = $('boot-bar'), pct = $('boot-p'), txt = $('boot-t');
@@ -2812,4 +2814,4 @@ function saveForNext() {
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
   window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { driverInfo, tickDriver, eyeShift, tickCab, tickGle, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
-})();
+})().catch(e => { console.error(e); window.__bootSay?.('Ошибка запуска: ' + (e && e.message || e)); });
