@@ -23,7 +23,8 @@ import { Skids, Smoke } from './fx.js';
 import { SkySystem, CLM } from './sky.js';
 import { DEM } from './dem.js';
 import { PHOTO } from './textures.js';
-import { makeTuner, prepTune, untune, loadBay, ENGINES, applyLook, RIMS, CALS, FINISH } from './tuning.js';
+import { makeTuner, prepTune, untune, loadBay, ENGINES, applyLook, miniShot, miniFree, CALS, FINISH } from './tuning.js';
+import { makeMechanic } from './mechanic.js';
 import { MapEditor } from './me/editor.js';
 import { isAuthor } from './me/vault.js';
 import { City } from './me/city.js';
@@ -281,6 +282,9 @@ const audio = {
     if (!c) return;
     if (c.state !== 'running') c.resume?.().catch(() => {});
     if (!this.kick) { try { const b = c.createBuffer(1, 1, 22050), s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); this.kick = true; } catch {} }
+  },
+  tick() {   // щелчок трещотки
+    const c = this.ctx; if (!c || c.state !== 'running' || this.muted || !this.noise) return; const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime; s.buffer = this.noise; f.type = 'bandpass'; f.frequency.value = 3400 + Math.random() * 500; f.Q.value = 5; g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.03); s.connect(f); f.connect(g); g.connect(this.m); s.start(t, Math.random() * 0.8, 0.04);
   },
   setMute(m) { this.muted = m; save.mute = m; persist(); if (this.m) this.m.gain.setTargetAtTime(m ? 0 : 0.5, this.ctx.currentTime, 0.05); },
   init() {
@@ -913,24 +917,13 @@ const TUNE_UI = [
 const fmtS = x => x == null ? '—' : x.toFixed(2).replace('.', ',') + ' с';
 // Режим тюнинга: машина в центре, крутим её пальцем на 360°. Внизу вкладки, над ними — варианты; слева схема машины:
 // нажал на капот или дверь — открылись. То же самое можно сделать, нажав прямо на машину.
-const ic = d => `<svg viewBox="0 0 24 24">${d}</svg>`;
-const TABS = [
-  ['paint', 'Цвет', ic('<path d="M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3Z"/><path d="M9 15a3 3 0 0 0 3 3"/>')],
-  ['fin', 'Покрытие', ic('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M18.5 16v4M16.5 18h4"/>')],
-  ['rim', 'Диски', ic('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M12 10V3.2M13.9 11.4l6.5-2.1M13.2 13.6l4 5.5M10.8 13.6l-4 5.5M10.1 11.4 3.6 9.3"/>'), 'wheel'],
-  ['cal', 'Суппорты', ic('<path d="M19.5 7.5A9 9 0 1 0 21 12"/><circle cx="12" cy="12" r="3.2"/><path d="M15.5 4.5c3.5 1.5 5.5 5 5 9l-4-.5c.2-2.2-.8-4-2.7-5Z"/>'), 'wheel'],
-  null,
-  ['eng', 'Двигатель', ic('<path d="M7 9h2l2-2h4v2h2l2 2v2h2v5h-2l-2 2H9l-2-2H5v-3M5 11v5M3 13.5h2M13 7V4.5M10.5 4.5h5"/>'), 'engine'],
-  ['gear', 'Коробка', ic('<circle cx="6" cy="6" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><path d="M6 8v8M12 8v8M18 8v4H6"/>')],
-  ['tire', 'Шины', ic('<rect x="7" y="3" width="10" height="18" rx="3"/><path d="M10 6.5 12 8l2-1.5M10 11l2 1.5 2-1.5M10 15.5l2 1.5 2-1.5"/>'), 'wheel'],
-  ['wt', 'Облегчение', ic('<path d="M20 4C10 4 5 9 5 16v4M5 16c8 1 14-3 15-12M9 13l4-1"/>')],
-];
+const TABS = [['paint', 'Цвет'], ['fin', 'Покрытие'], ['cal', 'Суппорты', 'wheel'], ['eng', 'Двигатель', 'engine'], ['gear', 'Коробка'], ['tire', 'Шины', 'wheel'], ['wt', 'Облегчение']];
 let tuning = false, txSel = 'paint', autoHood = false;
 const tuner = makeTuner({ canvas: $('game'), camera, getCar: () => car, onPick: tunePick });
 const look = () => (save.look ||= {})[save.car] ||= {};
 function tuneStats() {
   const id = save.car, a = perf(id, true), b = perf(id); applyCar(id);
-  const cell = (n, v, d, unit) => `<div><small>${n}</small><b>${v} <i>${unit}</i></b><s${d ? '' : ' class="z"'}>${d || 'сток'}</s></div>`, n2 = x => Math.abs(x).toFixed(2).replace('.', ',');
+  const cell = (n, v, d, unit) => `<div><b>${v}<i>${unit}</i></b><small>${n}${d ? `<s>${d}</s>` : ''}</small></div>`, n2 = x => Math.abs(x).toFixed(2).replace('.', ',');
   $('tx-stats').innerHTML = cell('Мощность', b.hp, b.hp > a.hp ? '+' + (b.hp - a.hp) : '', 'л.с.') + cell('0–100', n2(b.t100), b.t100 < a.t100 - 0.005 ? '−' + n2(a.t100 - b.t100) + ' с' : b.t100 > a.t100 + 0.005 ? '+' + n2(b.t100 - a.t100) + ' с' : '', 'с')
     + cell('Масса', b.m, b.m < a.m ? '−' + (a.m - b.m) : '', 'кг') + cell('Максимум', Math.round(b.top), b.top > a.top + 1 ? '+' + Math.round(b.top - a.top) : b.top < a.top - 1 ? '−' + Math.round(a.top - b.top) : '', 'км/ч');
 }
@@ -938,32 +931,34 @@ const CHECK = 'conic-gradient(#e8e8e8 0 25%, #2b2d31 0 50%, #e8e8e8 0 75%, #2b2d
 function tuneTray() {
   const id = save.car, T = TUNE[id] || {}, L = look(), box = $('tx-rows'), keep = box.dataset.k === txSel ? box.scrollLeft : 0; box.innerHTML = ''; box.dataset.k = txSel;
   const add = (html, on, fn, cls, c) => { const b = document.createElement('button'); b.className = cls + (on ? ' on' : ''); b.innerHTML = html; if (c) b.style.setProperty('--c', c); b.setAttribute('aria-pressed', !!on); b.onclick = fn; box.append(b); return b; };
-  const sw = (opts, key, col) => opts.forEach((o, i) => add(`<i></i><span>${o.n}</span>`, (L[key] || 0) === i, () => { L[key] = i; persist(); applyLook(car, L); tuneTray(); }, 'tx-s', col(o, i)));
-  if (txSel === 'paint') { const cur = save.paint?.[id] || '#f2f2ee'; for (const p of PAINTS) add('<i></i>', p === cur, () => { setPaint(p); tuneTray(); }, 'tx-s', p === 'orig' ? CHECK : p).setAttribute('aria-label', p === 'orig' ? 'Заводской цвет' : 'Цвет ' + p); }
-  else if (txSel === 'fin') FINISH.forEach((o, i) => add(o.n, (L.fin || 0) === i, () => { L.fin = i; persist(); applyLook(car, L); tuneTray(); }, 'tx-o'));
-  else if (txSel === 'rim') sw(RIMS, 'rim', o => o.c || CHECK);
+  const sw = (opts, key, col) => opts.forEach((o, i) => add(`<i></i><span>${o.n}</span>`, (L[key] || 0) === i, () => { L[key] = i; persist(); applyLook(car, L); tuneTray(); tuneMini(); }, 'tx-s', col(o, i)));
+  if (txSel === 'paint') { const cur = save.paint?.[id] || '#f2f2ee'; for (const p of PAINTS) add('<i></i>', p === cur, () => { setPaint(p); tuneTray(); tuneMini(); }, 'tx-s', p === 'orig' ? CHECK : p).setAttribute('aria-label', p === 'orig' ? 'Заводской цвет' : 'Цвет ' + p); }
+  else if (txSel === 'fin') FINISH.forEach((o, i) => add(o.n, (L.fin || 0) === i, () => { L.fin = i; persist(); applyLook(car, L); tuneTray(); tuneMini(); }, 'tx-o'));
   else if (txSel === 'cal') sw(CALS, 'cal', o => o.c || CHECK);
   else TUNE_UI.find(r => r[0] === txSel)[3].forEach((o, i) => { const [n, d] = o.split(' · '); add(n + (d ? `<small>${d}</small>` : ''), (T[txSel] || 0) === i, () => setTune(txSel, i), 'tx-o'); });
   box.scrollLeft = keep;
 }
-// схема сверху: нос вверх, +x машины — слева
+// мини-макет: сама машина сверху (снимок настоящей модели), нос вверх, +x машины — слева. Поверх — невидимые зоны нажатия и точки
+const MINI = { w: 168, h: 232 }; let miniT = 0;
+const NAMES = { engine: 'Капот', doorFL: 'Левая передняя дверь', doorFR: 'Правая передняя дверь', doorRL: 'Левая задняя дверь', doorRR: 'Правая задняя дверь' };
 function tuneMap() {
-  const P = car.userData.tune?.parts || {}, on = k => P[k]?.tgt > 0, four = !!P.doorRL, svg = $('tx-map'), Z = [];
-  const zone = (k, name, d, hit, open, org) => { if (P[k]) Z.push(`<g class="z${on(k) ? ' on' : ''}" data-k="${k}" role="button" tabindex="0" aria-label="${name}" aria-pressed="${on(k)}"><path d="${d}" style="transform-origin:${org};${on(k) ? 'transform:' + open : ''}"/><rect class="hit" x="${hit[0]}" y="${hit[1]}" width="${hit[2]}" height="${hit[3]}"/></g>`); };
-  if (P.engine?.back) zone('engine', 'Крышка мотора', 'M36 172h48q2 16-2 30-22 6-44 0-4-14-2-30Z', [30, 164, 60, 52], 'translateY(9px) scaleY(.8)', '50% 0%');
-  else zone('engine', 'Капот', 'M34 60q-2-24 4-38 22-8 44 0 6 14 4 38-26-7-52 0Z', [28, 8, 64, 56], 'translateY(-9px) scaleY(.8)', '50% 100%');
-  const [y0, y1, y2] = four ? [78, 119, 162] : [78, 148, 0], door = (k, name, sx, a, b) => { const L = sx > 0, x = L ? 24 : 96, w = L ? 9 : -9, back = P[k]?.back; zone(k, name, `M${x} ${a}h${w}V${b}h${-w}Z`, [L ? 2 : 74, a - 1, 44, b - a + 2], `rotate(${(L ? 1 : -1) * (back ? -1 : 1) * 58}deg)`, `${L ? 100 : 0}% ${back ? 100 : 0}%`); };
-  door('doorFL', 'Левая передняя дверь', 1, y0, y1); door('doorFR', 'Правая передняя дверь', -1, y0, y1); if (four) { door('doorRL', 'Левая задняя дверь', 1, y1 + 2, y2); door('doorRR', 'Правая задняя дверь', -1, y1 + 2, y2); }
-  svg.innerHTML = `<path class="bd" d="M30 30q4-20 30-22 26 2 30 22l6 40v90l-4 44q-6 16-32 18-26-2-32-18l-4-44V70Z"/><path class="gl" d="M36 74q24-9 48 0l-6 18q-18-5-36 0ZM42 170q18 5 36 0l5 14q-23 7-46 0Z"/>` + Z.join('');
+  const P = car.userData.tune?.parts || {}, on = k => P[k]?.tgt > 0, svg = $('tx-map'), Hm = (car.userData.len || 5) + 0.45, Wm = Hm * MINI.w / MINI.h;
+  svg.setAttribute('viewBox', `${-Wm / 2} ${-Hm / 2} ${Wm} ${Hm}`);
+  svg.innerHTML = Object.keys(P).map(k => {
+    const q = P[k], e = k === 'engine', x0 = e ? -q.hw : q.sx > 0 ? -(on(k) ? 2.05 : q.hw + 0.35) : 0.28, w = e ? q.hw * 2 : (on(k) ? 2.05 : q.hw + 0.35) - 0.28, cy = -(q.z0 + q.z1) / 2, cx = e ? 0 : -q.sx * (on(k) ? q.hw + 0.42 : q.hw - 0.24), hy = !e && on(k) ? (q.back ? -q.z0 - 0.3 : -q.z1 + 0.3) : cy;
+    return `<g class="z${on(k) ? ' on' : ''}" data-k="${k}" role="button" tabindex="0" aria-label="${e && q.back ? 'Крышка мотора' : NAMES[k]}" aria-pressed="${on(k)}"><rect class="hit" x="${x0}" y="${-q.z1}" width="${w}" height="${q.z1 - q.z0}" rx=".12"/><circle class="h" cx="${cx}" cy="${hy}" r=".15"/><circle cx="${cx}" cy="${hy}" r=".075"/></g>`; }).join('');
   for (const g of svg.querySelectorAll('.z')) { g.onclick = () => tuneToggle(g.dataset.k); g.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tuneToggle(g.dataset.k); } }; }
-  const ks = Object.keys(P); $('tx-open').hidden = !ks.length; $('tx-all').textContent = ks.length && ks.every(on) ? 'Закрыть всё' : 'Открыть всё';
+  const ks = Object.keys(P); $('tx-open').hidden = false; $('tx-all').hidden = !ks.length; $('tx-all').textContent = ks.length && ks.every(on) ? 'Закрыть всё' : 'Открыть всё'; tuneMini(Hm);
+}
+function tuneMini(Hm) {   // снимок — в следующем кадре, даже если за раз поменялось несколько вещей
+  if (Hm) MINI.m = Hm; if (miniT) return; miniT = requestAnimationFrame(() => { miniT = 0; if (!tuning || !garage) return; const cv = $('tx-mini'), d = Math.min(3, Math.max(2, devicePixelRatio || 1)); if (cv.width !== MINI.w * d) { cv.width = MINI.w * d; cv.height = MINI.h * d; } try { miniShot(renderer, garage.scene, car, cv, MINI.m); } catch (e) { console.warn('mini', e); } });
 }
 function tuneToggle(k, v) {
   if (k === 'engine') autoHood = false;
   const open = tuner.toggle(k, v); tuner.focus(open ? k : null); tuneMap();
 }
 function tuneTab(k) {
-  const was = txSel; txSel = k; const f = TABS.find(t => t?.[0] === k)?.[3], P = car.userData.tune?.parts.engine;
+  const was = txSel; txSel = k; const f = TABS.find(t => t[0] === k)?.[2], P = car.userData.tune?.parts.engine;
   if (k === 'eng') { if (P && !P.tgt) { tuner.toggle('engine', 1); autoHood = true; } tuner.focus(P ? 'engine' : null); }
   else { if (autoHood && was === 'eng') { tuner.toggle('engine', 0); autoHood = false; }
     if (f === 'wheel') { tuner.st.wheel = car.userData.wheels.find(w => w.front && w.m.position.x > 0) || car.userData.wheels[0]; tuner.focus('wheel'); } else if (was !== k) tuner.focus(null); }
@@ -972,7 +967,7 @@ function tuneTab(k) {
 function tuneUI() {
   $('tx-car').textContent = CARS[save.car].name; const small = innerWidth <= 700;
   tuner.st.shift = [small ? -0.07 : 0, small ? 0.06 : 0.085]; tuner.st.dmul = small ? 1.4 : 1;   // лента снизу — кадр чуть выше
-  const nav = $('tx-parts'); if (!nav.children.length) for (const t of TABS) { if (!t) { nav.append(document.createElement('span')); continue; } const b = document.createElement('button'); b.dataset.p = t[0]; b.innerHTML = t[2] + t[1]; b.onclick = () => tuneTab(t[0]); nav.append(b); }
+  const nav = $('tx-parts'); if (!nav.children.length) for (const t of TABS) { const b = document.createElement('button'); b.dataset.p = t[0]; b.textContent = t[1]; b.onclick = () => tuneTab(t[0]); nav.append(b); }
   for (const b of nav.querySelectorAll('button')) { const on = b.dataset.p === txSel; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); if (on && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: b.offsetLeft - nav.clientWidth / 2 + b.offsetWidth / 2, behavior: 'smooth' }); }
   tuneTray(); tuneMap();
 }
@@ -980,12 +975,23 @@ function setTune(k, v) {
   const id = save.car, T = TUNE[id] = Object.assign({}, TUNE[id], { [k]: v });
   if (!T.eng && !T.tire && !T.wt && !T.gear) delete TUNE[id];
   persist(); applyCar(id); tuneTray(); tuneStats();
+  if (k === 'eng') mechWork();   // механик подходит к мотору и крутит болты
 }
 function tuneTag() { const el = $('car-sub'); el.textContent = el.textContent.replace(/ · тюнинг$/, '') + (TUNE[save.car] ? ' · тюнинг' : ''); }
 function tunePick(what) {   // нажали прямо на машину
-  if (what === 'wheel') { txSel = txSel === 'cal' || txSel === 'tire' ? txSel : 'rim'; tuner.focus('wheel'); tuneUI(); }
+  if (what === 'wheel') { txSel = txSel === 'tire' ? txSel : 'cal'; tuner.focus('wheel'); tuneUI(); }
   else if (what && what !== 'body') tuneToggle(what);
   else if (!what) tuner.focus(null);
+}
+// ---------- механик у мотора ----------
+let mech = null;
+function mechShow(c) {
+  mech ||= makeMechanic({ scene: () => garage.scene, click: () => audio.tick() });
+  mech.load().then(async ok => { if (!ok || !tuning || car !== c) return; try { await compileFor(MODELS.get('mechanic'), garage.scene); } catch {} if (tuning && car === c) mech.show(c); });
+}
+function mechWork() {
+  const P = car.userData.tune?.parts.engine; if (!P) return; if (!P.tgt) { tuner.toggle('engine', 1); autoHood = true; tuneMap(); }
+  tuner.focus('mech'); mech?.work();
 }
 let hintT = 0;
 function tuneHint(t, ms) { const h = $('tx-hint'); clearTimeout(hintT); h.hidden = !t; h.textContent = t || ''; if (ms) hintT = setTimeout(() => h.hidden = true, ms); }
@@ -995,10 +1001,10 @@ function openTune() {
   tuning = true; txSel = 'paint'; autoHood = false; $('menu').hidden = true; $('tunex').hidden = false; tuner.enter(); tuneUI(); tuneStats();
   const tip = 'Крути машину пальцем. Нажми на капот или дверь, чтобы открыть';
   // мотор — отдельный файл: грузим только сейчас
-  if (T?.parts.engine && ENGINES.has(id) && !T.bay) { tuneHint('Загружаю мотор…'); loadBay(c, id).then(ok => { if (car === c && tuning) ok ? tuneHint(tip, 4500) : tuneHint('Мотор не скачался: связь прервалась. Выйди и зайди в тюнинг ещё раз', 8000); }); } else tuneHint(tip, 4500);
+  if (T?.parts.engine && ENGINES.has(id) && !T.bay) { tuneHint('Загружаю мотор…'); loadBay(c, id).then(ok => { if (car === c && tuning) ok ? (tuneHint(tip, 4500), tuneMini(), mechShow(c)) : tuneHint('Мотор не скачался: связь прервалась. Выйди и зайди в тюнинг ещё раз', 8000); }); } else { tuneHint(tip, 4500); if (T?.parts.engine) mechShow(c); }
 }
-function tuneSnap() { if (tuning) closeTune(); tuner.exit(true); untune(car); }   // перед заездом капот на месте, машина снова цельная
-function closeTune() { if (!tuning) return; tuning = false; tuner.exit(); $('tunex').hidden = true; $('menu').hidden = false; tuneTag(); showroom.idle = 0; showroom.yaw = garage.yaw; }
+function tuneSnap() { if (tuning) closeTune(); tuner.exit(true); untune(car); mech?.free(); miniFree(); }   // перед заездом капот на месте, машина снова цельная
+function closeTune() { if (!tuning) return; tuning = false; tuner.exit(); mech?.hide(); $('tunex').hidden = true; $('menu').hidden = false; tuneTag(); showroom.idle = 0; showroom.yaw = garage.yaw; }
 $('btn-tune').onclick = openTune; $('tx-back').onclick = closeTune;
 $('tx-all').onclick = () => { const P = car.userData.tune?.parts || {}, ks = Object.keys(P), v = ks.every(k => P[k].tgt > 0) ? 0 : 1; autoHood = false; for (const k of ks) tuner.toggle(k, v); tuner.focus('all'); tuneMap(); };
 
@@ -2629,6 +2635,7 @@ function frame() {
   const FRN = playing && mp.live ? friends().filter(R => wkey() === (R.w || 0)).sort((a, b) => Math.abs(a.s - P.s) - Math.abs(b.s - P.s))[0] : null;   // в табличке — ближайший друг
   if (FRN) { const R = FRN; $('fr').hidden = false; $('fr').style.setProperty('--fc', FR_COL[R.col]); const d = Math.round(R.s - P.s); setT('fr-d', WM ? Math.round(Math.hypot(R.s - P.s, R.u - P.u)) + ' м' : (d >= 0 ? '+' : '−') + Math.abs(d) + ' м'); setT('fr-s', fmt(R.score)); setC('fr', 'crash', R.crashed); }
   else if (!$('fr').hidden) $('fr').hidden = true;
+  if (tuning) mech?.update(dt);
   tuner.update(dt);   // петли капота/дверей доезжают и вне гаража; камера — только в режиме тюнинга
   renderPass.scene = tvNow ? tv.scene : medNow ? med.scene : inGarage ? garage.scene : scene; renderPass.camera = tvNow ? tv.camera : medNow ? med.camera : camera;
   const SC = renderPass.scene; if (SC === scene || medNow) { npcLights(SC, [traffic.group, med?.traffic.group]); for (const c of SC.children) c.matrixWorldAutoUpdate = c.visible; }   // спрятанные миры не пересчитываются
@@ -2892,5 +2899,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { duo = new URLSearchParams(location.search).get('m') === 'city' ? 'city' : 'run'; $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { tune: { tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { tune: { mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })().catch(e => { console.error(e); window.__bootSay?.('Ошибка запуска: ' + (e && e.message || e)); });

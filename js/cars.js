@@ -328,7 +328,7 @@ export async function loadModels(list) {
     // не скачалось или не разобралось — ещё две попытки
     for (let i = 0; i < 3 && !MODELS.has(id); i++) {
       if (i) await new Promise(r => setTimeout(r, i * 1500));
-      try { const buf = await prefetchModel(id, url, i); MODELS.set(id, plainGlass((await L.parseAsync(buf, '')).scene)); MODEL_ERR.delete(id); }
+      try { const buf = await prefetchModel(id, url, i); const g = await L.parseAsync(buf, ''), o = plainGlass(g.scene); if (id === 'mechanic') o.userData.clips = g.animations; MODELS.set(id, o); MODEL_ERR.delete(id); }
       catch (e) { console.warn('model', id, e); MODEL_ERR.set(id, String(e && e.message || e)); forget(assetUrl(url)); } finally { BYTES.delete(id); }
     } }));
 }

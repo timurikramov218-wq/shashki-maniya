@@ -37,12 +37,12 @@ function split(car, id) {
     const g = o.geometry, ix = g.index?.array, all = ix ? ix.length : g.attributes.position.count, grs = g.groups.length ? g.groups : [{ start: 0, count: all, materialIndex: 0 }], multi = Array.isArray(o.material);
     const A = Array.from({ length: NB }, () => []), G = A.map(() => []), M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld); let hit = false, C = null;
     for (const q of grs) {
-      const e = Math.min(all, q.start + q.count), n = (e - q.start) / 3, k = cnt[n] = (cnt[n] ?? -1) + 1, w = want.get(n + ':' + k), h = w && bits(w[2], n), x = w && bits(w[3], n), dw = wd.get(n + ':' + k), d = dw && bits(dw[2], n), df = dw && bits(dw[3], n);
+      const e = Math.min(all, q.start + q.count), n = (e - q.start) / 3, k = cnt[n] = (cnt[n] ?? -1) + 1, w = want.get(n + ':' + k), h = w && bits(w[2], n), x = w && bits(w[3], n), dw = wd.get(n + ':' + k), d = dw && bits(dw[2], n), df = dw && bits(dw[3], n), dr = dw?.[4] && bits(dw[4], n);
       if (w) found++; if (w || dw) hit = true; if (dw && !C) C = cut(g, M);
       const s0 = A.map(a => a.length);
       for (let t = 0; t < n; t++) {
         const i = q.start + t * 3, a = ix ? ix[i] : i, b = ix ? ix[i + 1] : i + 1, c = ix ? ix[i + 2] : i + 2;
-        if (d?.[t] && !h?.[t]) C.tri(a, b, c, df[t], A); else A[h?.[t] ? 1 : x?.[t] ? 2 : 0].push(a, b, c);
+        if (d?.[t] && !h?.[t]) C.tri(a, b, c, df[t] ? 1 : dr?.[t] ? 2 : 0, A); else A[h?.[t] ? 1 : x?.[t] ? 2 : 0].push(a, b, c);
       }
       A.forEach((a, j) => { if (a.length > s0[j]) G[j].push([s0[j], a.length - s0[j], q.materialIndex]); });
     }
@@ -61,12 +61,12 @@ function split(car, id) {
   const parts = {};
   if (pivot.children.length) {
     body.add(pivot); const back = !!H.r, sgn = (back ? 1 : -1) * (H.f ? -1 : 1);
-    parts.engine = { name: 'engine', pivot, axis: 'x', ang: sgn * (H.f ? 0.95 : 1.02), hinge: [0, ...H.p], back, z: (H.b[2] + H.b[5]) / 2, y: H.b[4], t: 0, tgt: 0 };
+    parts.engine = { name: 'engine', pivot, axis: 'x', ang: sgn * (H.f ? 0.95 : 1.02), hinge: [0, ...H.p], back, z: (H.b[2] + H.b[5]) / 2, y: H.b[4], z0: H.b[2], z1: H.b[5], hw: (H.b[3] - H.b[0]) / 2, fh: !back && !!H.f, side: back || H.f ? -1 : 1, t: 0, tgt: 0 };
   }
   const jambs = [];
   for (const d of doors) if (d.pivot.children.length) {
     const s = doorShells(d, u.paints?.[0]); d.pivot.add(s.door); body.add(s.jamb); jambs.push(s.jamb); undo.push(s.dispose); body.add(d.pivot);
-    const z = d.P.map(p => p[0]); parts[d.name] = { name: d.name, door: true, pivot: d.pivot, axis: 'y', ang: (d.back ? 1 : -1) * d.sx * 1.12, sx: d.sx, back: d.back, z: (Math.min(...z) + Math.max(...z)) / 2, jamb: s.jamb, inner: s.door, t: 0, tgt: 0 };
+    const z = d.P.map(p => p[0]); parts[d.name] = { name: d.name, door: true, pivot: d.pivot, axis: 'y', ang: (d.back ? 1 : -1) * d.sx * 1.12, sx: d.sx, back: d.back, z: (Math.min(...z) + Math.max(...z)) / 2, z0: Math.min(...z), z1: Math.max(...z), hw: Math.max(...d.P.map(p => p[2])), jamb: s.jamb, inner: s.door, t: 0, tgt: 0 };
   }
   if (!Object.keys(parts).length) { for (const f of undo.reverse()) f(); return null; }
   undo.push(() => { for (const k in parts) { const q = parts[k].pivot; body.remove(q); q.traverse(o => o.userData.own && o.geometry.dispose()); } for (const m of [...under, ...jambs]) { body.remove(m); if (m.geometry) m.geometry.dispose(); } });
@@ -97,47 +97,19 @@ function freeEngine(id) {
   src.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const k in o.material) if (o.material[k]?.isTexture) o.material[k].dispose(); o.material.dispose(); });
 }
 
-// ---------- диски, суппорты, покрытие ----------
+// ---------- суппорты, покрытие ----------
 export function applyLook(car, look = {}) {
   const u = car.userData;
-  // диски: оттенок всех материалов колеса, кроме суппортов/дисков
-  if (!u.rimMats) {
-    // обод: снаружи колеса (у наружной плоскости шины) и большого радиуса; тормозной диск — глубже и меньше
-    const rim = [], cal = [], bb = new THREE.Box3(), inv = new THREE.Matrix4();
-    for (const w of u.wheels || []) {
-      w.m.updateMatrixWorld(true); inv.copy(w.m.matrixWorld).invert();
-      const side = Math.sign(w.m.position.x) || 1, R = u.R || 0.35, info = [];
-      w.m.traverse(o => {
-        if (!o.isMesh || o === w.blur) return;
-        bb.copy(o.geometry.boundingBox || o.geometry.computeBoundingBox() || o.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
-        info.push({ o, out: side > 0 ? bb.max.x : -bb.min.x, rad: Math.max(bb.max.y - bb.min.y, bb.max.z - bb.min.z) / 2 });
-      });
-      const face = Math.max(...info.map(i => i.out));
-      for (const { o, out, rad } of info) {
-        const ms = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of ms) {
-          if (!m || m === u.blurMat || m.isShaderMaterial || m.blending === THREE.AdditiveBlending) continue;
-          const nm = (o.name || '') + '|' + (m.name || '');
-          if (/^cal|calli|caliper/i.test(o.name || '') || /calli|caliper/i.test(m.name || '')) { if (!/iron|disk|disc|rotor/i.test(nm)) cal.push(m); continue; }
-          if (/iron|disk|disc|rotor|brake|tire|tyre|rubber|protector|sidewall/i.test(nm)) continue;
-          const l = m.color.r * 0.3 + m.color.g * 0.59 + m.color.b * 0.11;
-          if (!m.map && l < 0.25 && m.roughness > 0.7 && rad > R * 0.93) continue;   // резина
-          if (rad < R * 0.66 || out < face - 0.12) continue;   // диск тормоза, ступица изнутри
-          rim.push(m);
-        }
-      }
-    }
-    u.rimMats = [...new Set(rim)].map(m => ({ m, c: m.color.clone(), r: m.roughness, mt: m.metalness }));
-    u.calMats = [...new Set(cal)].map(m => ({ m, c: m.color.clone() }));
-  }
-  const RIM = RIMS[look.rim || 0];
-  for (const r of u.rimMats) {
-    if (!RIM.c) { r.m.color.copy(r.c); r.m.roughness = r.r; r.m.metalness = r.mt; continue; }
-    // светлые части окрашиваем, тёмные (резина в общей текстуре) почти не меняются
-    r.m.color.set(RIM.c); if (!r.m.map) { r.m.metalness = RIM.mt; r.m.roughness = RIM.r; }
+  if (!u.calMats && look.cal) {
+    const cal = new Set();
+    for (const w of u.wheels || []) w.m.traverse(o => {
+      if (!o.isMesh || o === w.blur) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m?.color && (/^cal|calli|caliper/i.test(o.name || '') || /calli|caliper/i.test(m.name || '')) && !/iron|disk|disc|rotor/i.test((o.name || '') + '|' + (m.name || ''))) cal.add(m);
+    });
+    u.calMats = [...cal].map(m => ({ m, c: m.color.clone() }));
   }
   const CAL = CALS[look.cal || 0];
-  for (const r of u.calMats) r.m.color.copy(CAL.c ? new THREE.Color(CAL.c) : r.c);
+  for (const r of u.calMats || []) r.m.color.copy(CAL.c ? new THREE.Color(CAL.c) : r.c);
   // покрытие кузова
   const F = FINISH[look.fin || 0];
   for (const m of u.paints || []) {
@@ -148,11 +120,6 @@ export function applyLook(car, look = {}) {
     m.needsUpdate = true;
   }
 }
-export const RIMS = [
-  { n: 'Заводские' }, { n: 'Серебро', c: '#d9dde2', mt: 1, r: 0.28 }, { n: 'Графит', c: '#4a4e55', mt: 0.9, r: 0.35 },
-  { n: 'Чёрный глянец', c: '#141518', mt: 0.6, r: 0.18 }, { n: 'Чёрный мат', c: '#18191b', mt: 0.3, r: 0.7 },
-  { n: 'Бронза', c: '#8a6a3c', mt: 1, r: 0.32 }, { n: 'Золото', c: '#d4af37', mt: 1, r: 0.22 }, { n: 'Хром', c: '#ffffff', mt: 1, r: 0.04 },
-];
 export const CALS = [
   { n: 'Заводские' }, { n: 'Красные', c: '#d0101b' }, { n: 'Жёлтые', c: '#f2c200' }, { n: 'Синие', c: '#1f5fe0' },
   { n: 'Чёрные', c: '#1a1b1e' }, { n: 'Зелёные', c: '#1f9a4a' }, { n: 'Оранжевые', c: '#ff6a12' },
@@ -198,16 +165,17 @@ export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
     if (what === 'body' && T) for (let o = h.object; o; o = o.parent) if (o === T.bay) what = 'engine';
     onPick(what, h);
   }
-  function enter() { st.on = true; st.want = { yaw: getCar().rotation.y + 0.75, pitch: 0.26, dist: 7.2, at: [0, 0.65, 0] }; }
+  function enter() { st.on = true; st.want = { yaw: getCar().rotation.y - 0.75, pitch: 0.26, dist: 7.2, at: [0, 0.65, 0] }; }
   function exit(snap) { st.on = false; const T = getCar()?.userData.tune; if (T) for (const k in T.parts) { T.parts[k].tgt = 0; if (snap) T.parts[k].t = 0; } if (snap) { st.kx = st.ky = 0; st.dm = 1; if (camera.view?.enabled) noView(); update(0); } }
   function toggle(k, v) { const T = getCar().userData.tune, P = T?.parts[k]; if (!P) return false; P.tgt = v ?? (P.tgt ? 0 : 1); return P.tgt > 0; }
   function focus(kind) {
     const car = getCar(), u = car.userData, T = u.tune, ry = car.rotation.y;
     const P = T?.parts[kind];
-    if (P?.door) st.want = { yaw: ry + P.sx * (P.back ? 1.15 : 1.98), pitch: 0.2, dist: 4.6, at: [P.sx * 0.35, 0.72, P.z + (P.back ? 0.1 : -0.1)] };
-    else if (kind === 'all') st.want = { yaw: ry + 0.95, pitch: 0.42, dist: 7.6, at: [0, 0.75, 0] };
+    if (kind === 'mech') { const E = T?.parts.engine; if (E) st.want = { yaw: ry + (E.fh ? 1.95 : (E.back ? Math.PI : 0) - 0.7), pitch: 0.42, dist: 4.4, at: [E.side * 0.3, E.y - 0.02, E.z] }; }
+    else if (P?.door) st.want = { yaw: ry + P.sx * (P.back ? 1.15 : 1.98), pitch: 0.2, dist: 4.6, at: [P.sx * 0.35, 0.72, P.z + (P.back ? 0.1 : -0.1)] };
+    else if (kind === 'all') st.want = { yaw: ry - 0.95, pitch: 0.42, dist: 7.6, at: [0, 0.75, 0] };
     else if (P) {
-      const w = P.back ? Math.PI : 0, fh = !P.back && P.hinge[2] > P.z; st.want = { yaw: ry + (fh ? 1.95 : w + 0.42), pitch: fh ? 0.8 : 0.62, dist: 4.1, at: [0, P.y - 0.2, P.z] };
+      const w = P.back ? Math.PI : 0, fh = !P.back && P.hinge[2] > P.z; st.want = { yaw: ry + (fh ? 1.95 : w - 0.42), pitch: fh ? 0.8 : 0.62, dist: 4.1, at: [0, P.y - 0.2, P.z] };
     } else if (kind === 'wheel' && st.wheel) { const w = st.wheel.m.position; st.want = { yaw: ry + Math.sign(w.x) * (Math.PI / 2 - Math.sign(w.z) * 0.35), pitch: 0.1, dist: 3, at: [w.x, 0.36, w.z] }; }
     else st.want = { yaw: st.yaw, pitch: 0.26, dist: 7.2, at: [0, 0.65, 0] };
   }
@@ -253,3 +221,24 @@ export function prepTune(car, id) {
   return u.tune;
 }
 export function untune(car) { const T = car?.userData.tune; if (!T) return; for (const f of T.undo.reverse()) f(); car.userData.tune = null; }
+
+// ---------- мини-макет: эта же машина, снятая сверху ----------
+// Настоящий кузов в своём цвете; двери и капот — как открыты сейчас. Снимок делается один раз на каждое изменение.
+let MV = null;
+export function miniShot(renderer, scene, car, cv, H = 6) {
+  const LAY = 5; if (!MV) {
+    const V3 = THREE.Vector3; void V3; MV = { cam: new THREE.PerspectiveCamera(15, 1, 5, 60), q: new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.RawShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { t: { value: null } }, vertexShader: 'attribute vec3 position; attribute vec2 uv; varying vec2 v; void main() { v = vec2(uv.x, 1.0 - uv.y); gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'precision highp float; uniform sampler2D t; varying vec2 v; void main() { vec4 c = texture2D(t, v); float a = clamp(c.a, 0.0, 1.0); vec3 x = min(max(c.rgb, vec3(0.0)), vec3(40.0)) / max(a, 0.001) * 0.85; x = x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14); x = mix(x * 12.92, 1.055 * pow(max(x, vec3(0.0001)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), x)); gl_FragColor = vec4(x, a); }' })), c2: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
+    MV.q.frustumCulled = false; MV.cam.layers.set(LAY);
+  }
+  const w = cv.width, h = cv.height; if (MV.w !== w || MV.h !== h) { MV.a?.dispose(); MV.b?.dispose(); MV.a = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 }); MV.b = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }); MV.w = w; MV.h = h; }
+  const T = car.userData.tune, pose = (k, open) => { const P = T.parts[k]; P.pivot.rotation[P.axis] = open ? P.ang : 0; if (P.door) P.jamb.visible = P.inner.visible = open; if (k === 'engine') { if (T.bay) T.bay.visible = T.lid.visible = open; for (const m of T.under) m.visible = !open; } };
+  if (T) for (const k in T.parts) pose(k, T.parts[k].tgt > 0);
+  scene.traverse(o => { if (o.isLight) o.layers.enable(LAY); }); car.traverse(o => { const m = o.isMesh && [].concat(o.material)[0]; if (m && !o.isSprite && m.blending !== THREE.AdditiveBlending && !m.isShaderMaterial) o.layers.enable(LAY); else o.layers.disable(LAY); });
+  car.updateMatrixWorld(true); const C = MV.cam, D = H / 2 / Math.tan(C.fov * Math.PI / 360) + 0.8, ry = car.rotation.y; C.aspect = w / h; C.updateProjectionMatrix(); C.up.set(Math.sin(ry), 0, Math.cos(ry)); C.position.set(car.position.x, car.position.y + D, car.position.z); C.lookAt(car.position); C.updateMatrixWorld(true);
+  const old = renderer.getRenderTarget(), bg = scene.background, cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), sh = renderer.shadowMap.autoUpdate, fog = scene.fog; scene.background = null; renderer.shadowMap.autoUpdate = false;
+  renderer.setClearColor(0, 0); renderer.setRenderTarget(MV.a); renderer.clear(); renderer.render(scene, C); MV.q.material.uniforms.t.value = MV.a.texture; renderer.setRenderTarget(MV.b); renderer.clear(); renderer.render(MV.q, MV.c2);
+  const px = new Uint8Array(w * h * 4); renderer.readRenderTargetPixels(MV.b, 0, 0, w, h, px); renderer.setRenderTarget(old); renderer.setClearColor(cc, ca); scene.background = bg; scene.fog = fog; renderer.shadowMap.autoUpdate = sh;
+  cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0);
+}
+export function miniFree() { if (!MV) return; MV.a?.dispose(); MV.b?.dispose(); MV.a = MV.b = null; MV.w = 0; }

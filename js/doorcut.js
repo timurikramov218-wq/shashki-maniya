@@ -46,7 +46,7 @@ export function cutter(doors) {
     return {
       tri(a, b, c, whole, out) {
         const x = at(a)[0] + at(b)[0] + at(c)[0], ks = doors.map((d, k) => k).filter(k => Math.sign(x) === doors[k].sx);
-        if (whole) { out[3 + ks[0]].push(a, b, c); return; }   // зеркало целиком едет с передней дверью
+        if (whole) { out[3 + (ks[whole - 1] ?? ks[0])].push(a, b, c); return; }   // обшивка, динамики, ручки, зеркало — целиком с дверью: 1 — передняя, 2 — задняя
         const go = (n, a, b, c) => { if (n === ks.length) out[0].push(a, b, c); else clip(ks[n], a, b, c, out[3 + ks[n]], (a, b, c) => go(n + 1, a, b, c)); }; go(0, a, b, c);
       },
       attributes() {
