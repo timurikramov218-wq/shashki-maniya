@@ -60,7 +60,8 @@ export function bendUp(d, g) {
 function turn(a, b) { return Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]); }
 function cross(p, h, q, k) { const D = h[0] * k[1] - h[1] * k[0], t = ((q[0] - p[0]) * k[1] - (q[1] - p[1]) * k[0]) / D; return [p[0] + h[0] * t, p[1] + h[1] * t]; }
 
-// Второй шаг: с моста на южный берег дорога делала петлю на 250° радиусом 60 м. Теперь она уходит с моста сразу дальше: пологая дуга вправо (R 170)
+// Второй шаг — отменён, поворот вернули прежним. Нужен только, чтобы разобрать города, которые успели с ним сохраниться (см. bendBack).
+// С моста на южный берег дорога делала петлю на 250° радиусом 60 м. Теперь она уходит с моста сразу дальше: пологая дуга вправо (R 170)
 // и пологая влево (R 165), а верхнее кольцо у кирпичных домиков остаётся боковой дорогой с развилкой. Узнаёт карту по узлам первого шага.
 const ONE = [[-1645, -1220], [-1650.7, -1206], [-1673.4, -1186], [-1702.6, -1178.2], [-1732.3, -1184.1], [-1756.2, -1202.6], [-1769.4, -1229.8], [-1769.3, -1260], [-1755.7, -1287], [-1698.1, -1330.4], [-1847.3, -1354], [-1838, -1236], [-1746, -1102], [-1704.6, -1024.7], [-1719.2, -945.3], [-1619.6, -868.9]];
 export function bendSouth(d, g) {
@@ -94,5 +95,22 @@ export function bendSouth(d, g) {
     if (bi.has(o)) { const i = bi.get(o), [px, pz, h] = pos(nM, sJ + 34 + i * (s14 - sJ - 50) / Math.max(1, blocks.length - 1)), c = o.slice(), w = near(oU, x, z), u = Math.max(14.6, Math.min(16.5, Math.abs(w[0]))); c[2] = r1(px - h[1] * u); c[3] = r1(pz + h[0] * u); let r = o[4] + Math.atan2(h[0], h[1]) - w[2]; while (r > Math.PI) r -= D2; while (r < -Math.PI) r += D2; c[4] = Math.round(r * 1000) / 1000; objs.push(c); continue; }
     const nat = NAT[o[1]], dn = nat && Math.abs(near(deck, x, z)[0]) < W + 4 ? 0 : dist(x, z); if (!nat && /^([sd]_|p_)/.test(o[1])) { const od = Math.min(Math.abs(near(oU, x, z)[0]), Math.abs(near(oR, x, z)[0])); if (dn < W - 1.2 || od < 24 && dn > 26) continue; objs.push(o); continue; }
     if (dn > W + (o[1] === 'cliff' ? 12 : 3)) { objs.push(o); continue; } if (o[1] === 'cliff') continue; if (!nat || fi * 7 >= free.length * 7 || !free.length) { if (!nat) objs.push(o); continue; } const c = o.slice(), q = free[(fi++ * 7) % free.length]; c[2] = r1(q[0]); c[3] = r1(q[1]); objs.push(c); }
+  return [{ ...d, nodes, edges, objs }, { H, P: g.P }];
+}
+
+// Возвращает прежний поворот в городе, сохранённом со «вторым шагом». R — тот же участок из города в игре: [после первого шага, после второго].
+// Всё, что игрок построил или поменял сам, остаётся: назад идёт только то, что изменил второй шаг.
+export const isSouth = d => [[-1680.8, -1185.2], [-1664.7, -1198.5], [-1733.3, -1113.9]].every(([x, z]) => d.nodes?.some(n => Math.hypot(n[1] - x, n[2] - z) < 0.3));
+export function bendBack(d, g, [[a, ga], [b, gb]]) {
+  const same = (p, q, i = 1) => Math.hypot(p[i] - q[i], p[i + 1] - q[i + 1]) < 0.15, inA = new Map(a.nodes.map(n => [n[0], n])), inB = new Map(b.nodes.map(n => [n[0], n])), fresh = b.nodes.filter(n => !inA.has(n[0])), moved = b.nodes.filter(n => inA.has(n[0]) && !same(n, inA.get(n[0]))), find = n => d.nodes.find(q => same(q, n));
+  const F = fresh.map(find), M = moved.map(find); if (F.some(n => !n) || M.some(n => !n)) return null; const drop = new Set(F.map(n => n[0])), mv = new Map(M.map((n, i) => [n[0], inA.get(moved[i][0])]));
+  const nodes = d.nodes.filter(n => !drop.has(n[0])).map(n => (mv.has(n[0]) ? [n[0], mv.get(n[0])[1], mv.get(n[0])[2], n[3]] : n)), used = new Set(d.nodes.map(n => n[0])), map = new Map(); let nid = Math.max(...used) + 1;
+  for (const n of a.nodes) { const q = nodes.find(m => same(m, n)); if (q) map.set(n[0], q[0]); else if (!inB.has(n[0])) { const i = used.has(n[0]) && !drop.has(n[0]) ? nid++ : n[0]; map.set(n[0], i); nodes.push([i, n[1], n[2], n[3]]); } }
+  const edges = d.edges.filter(e => !drop.has(e[1]) && !drop.has(e[2])), eu = new Set(edges.map(e => e[0])), eb = new Set(b.edges.map(e => e[0] + ':' + e[1] + ':' + e[2])); let eid = Math.max(...d.edges.map(e => e[0])) + 1;
+  for (const e of a.edges) if (!eb.has(e[0] + ':' + e[1] + ':' + e[2]) && map.has(e[1]) && map.has(e[2])) { const c = e.slice(); c[1] = map.get(e[1]); c[2] = map.get(e[2]); if (edges.some(q => q[1] === c[1] && q[2] === c[2] || q[1] === c[2] && q[2] === c[1])) continue; if (eu.has(c[0])) c[0] = eid++; eu.add(c[0]); edges.push(c); }
+  const oa = new Map(a.objs.map(o => [o[0], o])), ob = new Map(b.objs.map(o => [o[0], o])), have = new Set(d.objs.map(o => o[0])); let oid = Math.max(...have) + 1;
+  const objs = d.objs.map(o => { const p = ob.get(o[0]), q = oa.get(o[0]); if (!p || !q || p === q || o[1] !== p[1] || same(p, q, 2) || !same(o, p, 2)) return o; const c = o.slice(); c[2] = q[2]; c[3] = q[3]; c[4] = q[4]; return c; });
+  for (const o of a.objs) if (!ob.has(o[0])) objs.push(have.has(o[0]) ? [oid++, ...o.slice(1)] : o);
+  const H = g.H.slice(); for (let k = 0; k < H.length; k++) if (ga.H[k] !== gb.H[k]) H[k] += ga.H[k] - gb.H[k];
   return [{ ...d, nodes, edges, objs }, { H, P: g.P }];
 }
