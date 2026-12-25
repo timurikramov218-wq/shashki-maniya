@@ -773,7 +773,7 @@ async function startCity(slot) {
     if (!m.traffic.lanes.length || m.graphDirty) { if (m.roads.dirty) m.update(0, t); m.graphDirty = false; m.traffic.graph(); }
     if (!m.traffic.lanes.length) { resume = null; goText(); hideModes(); garage.scene.add(car); $('menu').hidden = false; $('fade').classList.remove('on'); note('В городе пока нет дорог — нарисуй хотя бы одну'); return; }
     for (let i = 0; i < 24 && m.kitsLeft(); i++) await new Promise(r => setTimeout(r, 250));   // докачиваются модели предметов
-    if (!city) { city = new City(m, scene); city.camera = camera; city.mates = () => mp.live ? friends().filter(R => R.w === wkey()).map(R => ({ x: -R.u, y: R.y || 0, z: R.s, fx: Math.sin(R.h), fz: Math.cos(R.h), v: R.v, len: 4.7, wid: 1.95 })) : null; } if (!m.traffic.on) m.traffic.set(true); city.enter(); traffic.reset(); WM = city; track?.show(false); zone = null; $('score').parentElement.hidden = true; setRoadVis(false);
+    if (!city) { city = new City(m, scene); city.camera = camera; city.sigT = t => mp.live ? (srvNow() / 1000) % 28 : t; city.mates = () => mp.live ? friends().filter(R => R.w === wkey()).map(R => ({ x: -R.u, y: R.y || 0, z: R.s, fx: Math.sin(R.h), fz: Math.cos(R.h), v: R.v, len: 4.7, wid: 1.95 })) : null; } if (!m.traffic.on) m.traffic.set(true); city.enter(); traffic.reset(); WM = city; track?.show(false); zone = null; $('score').parentElement.hidden = true; setRoadVis(false);
     wreck = 0; slowT = 0; timeScale = 1; picking = false; $('pick').hidden = true;
     Object.assign(P, newState(), { vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, sink: 0 }); WM.spawn(P); if (resume) backTo(resume); else if (mp.live) byFriend();
     skids.reset(); smoke.reset(); resetOrbit(); placePlayer.g = placePlayer.r = undefined;
@@ -1717,12 +1717,22 @@ function netHits(dt) {
   }
 }
 let netT = 0, trT = 0;
+// время суток и погода в городе общие: их задаёт тот, кто въехал первым (метка — по часам сервера), остальные подстраиваются; светофоры идут по часам сервера
+let cityT0 = 0; const srvNow = () => Date.now() + mp.skew;
+function clockSync(rdt) {
+  if (!WM?.isCity) { cityT0 = 0; return; } if (!cityT0) { cityT0 = Math.round(srvNow()); clockSync.id = null; }
+  let L = null, bt = cityT0, id = mp.uid; for (const R of friends()) if (R.w === wkey() && R.ck && (R.ct < bt || R.ct === bt && R.uid < id)) { L = R; bt = R.ct; id = R.uid; }
+  if (!L) { clockSync.id = null; return; } const C = WM.clock, k = L.ck, first = clockSync.id !== L.uid; clockSync.id = L.uid;
+  const dh = ((k[0] - C.h + 36) % 24) - 12, j = first || Math.abs(dh) > 0.3 ? 1 : Math.min(1, rdt * 2); C.h = (C.h + dh * j + 24) % 24; k[0] = (k[0] + rdt * C.speed) % 24; C.next = k[1]; C.wLeft = Math.max(C.wLeft, 3);
+  ['clouds', 'rain', 'fog'].forEach((w, i) => { C.mix[w] += (k[i + 2] - C.mix[w]) * j; }); C.wet += (k[5] - C.wet) * j;
+}
+const clockPack = () => { const C = WM.clock, r = x => Math.round(x * 1e3) / 1e3; return [Math.round(C.h * 1e4) / 1e4, C.next, r(C.mix.clouds), r(C.mix.rain), r(C.mix.fog), r(C.wet)]; };
 function netTick(rdt) {
-  mp.tick(); if (!mp.live) return;
+  mp.tick(); if (!mp.live) { cityT0 = WM?.isCity ? cityT0 || Math.round(srvNow()) : 0; return; } clockSync(rdt);
   if ((netT -= rdt) <= 0) {
     netT = 1 / 15; const r = x => Math.round(x * 100) / 100;
     const rc = lap?.mode === 'race' && WM === track;
-    mp.send({ t: 'p', w: wkey(), ri: rc ? lap.rid : 0, rp: rc ? r(raceProg() * 10) / 10 : 0, rf: rc && lap.fin != null ? +lap.fin.toFixed(3) : 0, s: r(P.s), u: r(P.u), h: r(P.psi + P.crashSpin), v: r(P.vx < -0.1 ? -P.v : P.v), st: r(P.steer), rl: Math.round((car?.userData.body?.rotation.z || 0) * 1e3) / 1e3, pt: Math.round((car?.userData.body?.rotation.x || 0) * 1e3) / 1e3, hl: r(HL.on), lk: P.lock > 0.5 ? 1 : 0, a: onRoad() ? 1 : 0, c: P.crashed ? 1 : 0, sc: Math.round(run?.score || 0), b: P.brk > 0.1 ? 1 : 0, f: P.fly ? [r(P.fly.pitch), r(P.fly.roll), r(P.fly.h)] : 0 });
+    mp.send({ t: 'p', w: wkey(), ...(WM?.isCity && cityT0 ? { ct: cityT0, ck: clockPack() } : {}), ri: rc ? lap.rid : 0, rp: rc ? r(raceProg() * 10) / 10 : 0, rf: rc && lap.fin != null ? +lap.fin.toFixed(3) : 0, s: r(P.s), u: r(P.u), h: r(P.psi + P.crashSpin), v: r(P.vx < -0.1 ? -P.v : P.v), st: r(P.steer), rl: Math.round((car?.userData.body?.rotation.z || 0) * 1e3) / 1e3, pt: Math.round((car?.userData.body?.rotation.x || 0) * 1e3) / 1e3, hl: r(HL.on), lk: P.lock > 0.5 ? 1 : 0, a: onRoad() ? 1 : 0, c: P.crashed ? 1 : 0, sc: Math.round(run?.score || 0), b: P.brk > 0.1 ? 1 : 0, f: P.fly ? [r(P.fly.pitch), r(P.fly.roll), r(P.fly.h)] : 0 });
   }
   if (!WM && mp.role === 'host' && friends().length && (trT -= rdt) <= 0) { trT = 0.1; mp.send({ t: 'tr', r: traffic.snap() }); }
 }
@@ -1732,7 +1742,7 @@ function netMsg(m, from) {
     case 'hi': remoteCar(remoteOf(from), m.car, m.paint); mpUI(); break;
     case 'p': {
       const R = remoteOf(from), was = R.active; R.seen = performance.now();
-      R.ts = m.s + m.v * 0.05; R.tu = m.u; R.th = m.h; R.v = m.v; R.active = !!m.a; R.crashed = !!m.c; R.score = m.sc; R.brk = !!m.b; R.tst = m.st || 0; R.trl = m.rl || 0; R.tpt = m.pt || 0; R.hl = m.hl || 0; R.lk = !!m.lk; R.fly = m.f || null; R.rid = m.ri || null; R.rp = m.rp || 0; R.rf = m.rf || 0; if (R.w !== (m.w || 0)) { R.w = m.w || 0; R.s = R.ts; R.u = m.u; R.h = m.h; }
+      R.ts = m.s + m.v * 0.05; R.tu = m.u; R.th = m.h; R.v = m.v; R.active = !!m.a; R.crashed = !!m.c; R.score = m.sc; R.brk = !!m.b; R.tst = m.st || 0; R.trl = m.rl || 0; R.tpt = m.pt || 0; R.hl = m.hl || 0; R.lk = !!m.lk; R.ct = m.ct || 0; R.ck = m.ck ? m.ck.slice() : null; R.fly = m.f || null; R.rid = m.ri || null; R.rp = m.rp || 0; R.rf = m.rf || 0; if (R.w !== (m.w || 0)) { R.w = m.w || 0; R.s = R.ts; R.u = m.u; R.h = m.h; }
       if (!was && R.active) { R.s = R.ts; R.u = m.u; R.h = m.h; }
       if (road && !R.w) road.extend(R.s + 1800);
       if (was !== R.active && !$('mpm').hidden) mpUI();
