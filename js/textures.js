@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { siteFile } from './files.js';
+import { buildRoad } from './roadtex.js';
 
 // Процедурные текстуры высокого разрешения: асфальт с разметкой, окна небоскрёбов, неон, шум для рельефа.
 export const TEX = {};
@@ -46,65 +47,14 @@ export const ROAD = { left: -9, right: 12.5, lane: 3.5, ours: [1.75, 5.25, 8.75]
 
 export function makeTextures(maxAniso = 16) {
   const W = 2048, H = 2048, span = ROAD.right - ROAD.left, px = u => (u - ROAD.left) / span * W;
-  // асфальт: щебень разной крупности, пятна, накатанные колеи, масляные дорожки, трещины, заливка трещин битумом,
-  // заплатки; разметка — краской с потёртостями. Параллельно рисуется карта шероховатости тех же мест.
-  const rough = canvas(1024, 1024, g => { g.fillStyle = '#d4d4d4'; g.fillRect(0, 0, 1024, 1024); }), rg = rough.getContext('2d'), RS = 1024 / W;
-  const R = (fn) => { rg.save(); rg.scale(RS, RS); fn(rg); rg.restore(); };
+  // холст дороги «Шашек» — только краска (чёрное — асфальт, его рисует шейдер roadtex.js)
   const roadC = canvas(W, H, (g) => {
-    g.fillStyle = '#2b2d30'; g.fillRect(0, 0, W, H);
-    // крупные пятна тона
-    for (let i = 0; i < 260; i++) {
-      const x = Math.random() * W, y = Math.random() * H, r = 40 + Math.random() * 220, l = Math.random() < 0.5, gr = g.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, l ? 'rgba(80,80,78,0.10)' : 'rgba(8,8,10,0.13)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-    // зерно и щебень
-    const img = g.getImageData(0, 0, W, H), d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      let n = (Math.random() - 0.5) * 16; const r = Math.random();
-      if (r < 0.06) n += 8 + Math.random() * 22; else if (r < 0.1) n -= 10 + Math.random() * 8;
-      d[i] += n; d[i + 1] += n; d[i + 2] += n * 1.03;
-    }
-    g.putImageData(img, 0, 0);
-    // отдельные светлые камешки 2–4 px
-    for (let i = 0; i < 16000; i++) { const v = 58 + Math.random() * 34 | 0; g.fillStyle = `rgba(${v},${v - 2},${v - 5},0.55)`; const sz = 1.2 + Math.random() * 1.8; g.fillRect(Math.random() * W, Math.random() * H, sz, sz * (0.6 + Math.random() * 0.8)); }
-    // колеи: отполированные шинами полосы (темнее, глаже) и масляная дорожка посередине полосы
-    for (const c of [...ROAD.ours, ...ROAD.oncoming]) {
-      for (const o of [-0.88, 0.88]) {
-        const x = px(c + o), gr = g.createLinearGradient(x - 34, 0, x + 34, 0);
-        gr.addColorStop(0, 'rgba(12,12,14,0)'); gr.addColorStop(0.5, 'rgba(12,12,14,0.3)'); gr.addColorStop(1, 'rgba(12,12,14,0)'); g.fillStyle = gr; g.fillRect(x - 34, 0, 68, H);
-        R(r => { const q = r.createLinearGradient(x - 34, 0, x + 34, 0); q.addColorStop(0, 'rgba(150,150,150,0)'); q.addColorStop(0.5, 'rgba(150,150,150,0.55)'); q.addColorStop(1, 'rgba(150,150,150,0)'); r.fillStyle = q; r.fillRect(x - 34, 0, 68, H); });
-      }
-      const x = px(c);
-      for (let y = 0; y < H; y += 3) { const w = 10 + Math.sin(y * 0.01 + c) * 6 + Math.random() * 6; g.fillStyle = `rgba(6,6,8,${0.05 + Math.random() * 0.09})`; g.fillRect(x - w / 2 + (Math.random() - 0.5) * 8, y, w, 3); }
-    }
-    // заплатки: прямоугольники свежего (темнее) или старого (светлее) асфальта с чёткими краями
-    for (let i = 0; i < 5; i++) {
-      const lane = [...ROAD.ours, ...ROAD.oncoming][Math.floor(Math.random() * 5)], w = (1.2 + Math.random() * 2) * W / span, h = 80 + Math.random() * 260, x = px(lane) - w / 2 + (Math.random() - 0.5) * 40, y = Math.random() * (H - h);
-      const dark = Math.random() < 0.6; g.fillStyle = dark ? 'rgba(10,10,12,0.35)' : 'rgba(90,90,88,0.18)'; g.fillRect(x, y, w, h);
-      g.strokeStyle = 'rgba(5,5,6,0.7)'; g.lineWidth = 2.5; g.strokeRect(x, y, w, h);
-      R(r => { r.fillStyle = dark ? 'rgba(120,120,120,0.35)' : 'rgba(255,255,255,0.2)'; r.fillRect(x, y, w, h); });
-    }
-    // трещины и битумная заливка (блестит)
-    const crack = (x, y, len, ang, tar) => {
-      g.beginPath(); g.moveTo(x, y); const pts = [[x, y]];
-      for (let k = 0; k < len; k++) { ang += (Math.random() - 0.5) * 0.9; x += Math.cos(ang) * 14; y += Math.sin(ang) * 14; g.lineTo(x, y); pts.push([x, y]); }
-      g.strokeStyle = tar ? 'rgba(4,4,5,0.85)' : 'rgba(6,6,7,0.8)'; g.lineWidth = tar ? 5 + Math.random() * 3 : 1.6; g.stroke();
-      if (tar) R(r => { r.beginPath(); pts.forEach(([a, b], i) => (i ? r.lineTo(a, b) : r.moveTo(a, b))); r.strokeStyle = 'rgba(40,40,40,1)'; r.lineWidth = 7; r.stroke(); });
-    };
-    for (let i = 0; i < 16; i++) crack(Math.random() * W, Math.random() * H, 8 + Math.random() * 26, Math.random() * Math.PI * 2, false);
-    for (let i = 0; i < 9; i++) crack(Math.random() * W, Math.random() * H, 10 + Math.random() * 30, Math.random() < 0.5 ? Math.PI / 2 : Math.random() * 6.28, true);
-    // продольный шов укладки по оси
-    g.fillStyle = 'rgba(5,5,6,0.5)'; g.fillRect(px(0) - 1, 0, 2, H);
-    // обочины: светлее, пыль и песок к краю
-    for (const [a, b, dir] of [[0, px(-7.2), -1], [px(10.7), W, 1]]) {
-      g.fillStyle = 'rgba(110,106,98,0.16)'; g.fillRect(a, 0, b - a, H);
-      const e = dir < 0 ? a : b, gr = g.createLinearGradient(e, 0, e - dir * 120, 0); gr.addColorStop(0, 'rgba(120,104,82,0.45)'); gr.addColorStop(1, 'rgba(120,104,82,0)'); g.fillStyle = gr; g.fillRect(Math.min(e, e - dir * 120), 0, 120, H);
-    }
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
     // разметка: рисуем на отдельном слое, «истираем» шумом и накладываем
     const mk = canvas(W, H, () => {}), m = mk.getContext('2d');
     const paint = (u, w, col, dash) => {
       m.fillStyle = col; const x = px(u) - w * W / span / 2, ww = w * W / span;
-      const rect = (y, hh) => { m.fillRect(x, y, ww, hh); R(r => { r.fillStyle = 'rgba(110,110,110,1)'; r.fillRect(x, y, ww, hh); }); };
+      const rect = (y, hh) => m.fillRect(x, y, ww, hh);
       if (!dash) rect(0, H); else for (let y = 0; y < H; y += H / 2) rect(y, H / 2 * dash);
     };
     paint(-7, 0.16, '#efeee6'); paint(10.5, 0.16, '#efeee6');
@@ -116,19 +66,15 @@ export function makeTextures(maxAniso = 16) {
     g.globalAlpha = 0.95; g.drawImage(mk, 0, 0); g.globalAlpha = 1;
   });
   TEX.road = tex(roadC); TEX.road.wrapS = THREE.ClampToEdgeWrapping; TEX.road.anisotropy = maxAniso;
-  TEX.roadN = normalFrom(roadC, 1.8); TEX.roadN.wrapS = THREE.ClampToEdgeWrapping; TEX.roadN.anisotropy = maxAniso;
-  // шероховатость: колеи и битум глаже, разметка глаже — фары и фонари бликуют
-  { const d = rg.getImageData(0, 0, 1024, 1024); for (let i = 0; i < d.data.length; i += 4) { const n = (Math.random() - 0.5) * 30; d.data[i] += n; d.data[i + 1] += n; d.data[i + 2] += n; } rg.putImageData(d, 0, 0); }
-  TEX.roadR = tex(rough, { srgb: false }); TEX.roadR.wrapS = THREE.ClampToEdgeWrapping;
   // плавный крупный шум — разнообразие тона дороги и лужи (чтобы не было видно повтора текстуры)
   TEX.macro = (() => {
     const n = 256, c = canvas(n, n, () => {}), g = c.getContext('2d'), img = g.createImageData(n, n), lat = [];
-    for (let o = 0; o < 4; o++) { const f = 4 << o, a = []; for (let i = 0; i < f * f; i++) a.push(Math.random()); lat.push([f, a]); }
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    for (let o = 0; o < 12; o++) { const f = 4 << (o & 3), a = []; for (let i = 0; i < f * f; i++) a.push(Math.random()); lat.push([f, a]); }   // три независимых шума: R, G, B
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) for (let ch = 0, k = (y * n + x) * 4; ch < 3; ch++) {
       let v = 0, amp = 0.5, tot = 0;
-      for (const [f, a] of lat) { const fx = x / n * f, fy = y / n * f, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty), at = (i, j) => a[((j % f) * f + (i % f))];
-        v += amp * ((at(ix, iy) * (1 - sx) + at(ix + 1, iy) * sx) * (1 - sy) + (at(ix, iy + 1) * (1 - sx) + at(ix + 1, iy + 1) * sx) * sy); tot += amp; amp *= 0.5; }
-      const k = (y * n + x) * 4, val = v / tot * 255; img.data[k] = img.data[k + 1] = img.data[k + 2] = val; img.data[k + 3] = 255;
+      for (let o = 0; o < 4; o++) { const [f, a] = lat[ch * 4 + o], fx = x / n * f, fy = y / n * f, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty), i1 = (ix + 1) % f, r0 = (iy % f) * f, r1 = ((iy + 1) % f) * f;
+        v += amp * ((a[r0 + ix] * (1 - sx) + a[r0 + i1] * sx) * (1 - sy) + (a[r1 + ix] * (1 - sx) + a[r1 + i1] * sx) * sy); tot += amp; amp *= 0.5; }
+      img.data[k + ch] = v / tot * 255; img.data[k + 3] = 255;
     }
     g.putImageData(img, 0, 0); return tex(c, { srgb: false });
   })();
@@ -295,6 +241,8 @@ async function photo(L, url) { for (let i = 0; ; i++) { let T; try { return awai
 export async function loadPhoto(aniso = 8) {
   const L = new THREE.TextureLoader();
   const jobs = [...PHOTO_NAMES.map(n => [n, ['d', 'n']]), ...FACADES.map((f, i) => ['fac' + i, f.m ? ['d', 'n', 'e', 'm'] : ['d', 'n', 'e']])];
+  // четыре слоя живого асфальта (roadtex.js)
+  jobs.push(['road', ['g', 'c', 'a', 'k']]);
   await Promise.all(jobs.flatMap(([n, kinds]) => kinds.map(async k => {
     const id = n + '_' + k, b64 = window.__TEX?.[id];
     try {
@@ -304,4 +252,5 @@ export async function loadPhoto(aniso = 8) {
       PHOTO[id] = t;
     } catch (e) { console.warn('tex', id, e); }
   })));
+  const rd = ['g', 'c', 'a', 'k'].map(k => PHOTO['road_' + k]); if (rd.every(Boolean)) { try { buildRoad(rd.map(t => t.image), aniso); } catch (e) { console.warn('road', e); } for (const t of rd) t.dispose(); }
 }

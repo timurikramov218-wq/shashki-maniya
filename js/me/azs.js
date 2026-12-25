@@ -4,7 +4,7 @@ import { strip } from './fuel.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LIVE } from './anim.js';
-import { asphaltTex } from './roads.js';
+import { roadPad } from '../roadtex.js';
 
 const HP = Math.PI / 2, BLUE = 0x1254b0, WHITE = 0xe9ecef, KERB = 0xc9ccd0, DARK = 0x26292e;
 // open — участок без забора и ворот; gate — где дорога: по ней берётся высота площадки
@@ -29,7 +29,7 @@ const sign = (k, h, x, y, z, ry = 0, tilt = 0) => { const [a, b, w, q] = REG[k],
 let PM = null; const glow = () => { if (PM) return PM; const c = document.createElement('canvas'); c.width = c.height = 64; const q = c.getContext('2d'), r = q.createRadialGradient(32, 32, 2, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(0.55, '#8a8a8a'); r.addColorStop(1, '#000'); q.fillStyle = r; q.fillRect(0, 0, 64, 64); const m = PM = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: 0xe6f0ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }); LIVE.push((t, n) => { m.opacity = n * 0.36; m.visible = n > 0.02; }); return m; };
 
 export function azs({ Kit, mat, raw, H }) {
-  const asph = () => mat('azsasph', { map: asphaltTex(8), color: new THREE.Color().setRGB(1.35, 1.36, 1.4), roughness: 0.93 });
+  const asph = () => { const m = mat('azsasph', {}); return m.userData.rp ? m : (m.userData.rp = 1, roadPad(m, 1.15)); };
   return {
     MAKE: { azs() {
       let M = raw('r_azs', 'azs'); if (!M) return null; M = strip(M); const K = new Kit(), G = [], S = [], P = []; K.B = []; const { hw, hd } = AZS, line = (w, d, x, z, c = WHITE, r = 0) => K.box(w, 0.012, d, x, 0.066, z, c, r);

@@ -16,7 +16,8 @@ import { CityLight } from './citylight.js';
 import { bufGeo } from './models.js';
 import { TUN, Tunnels, dive, classify } from './tunnel.js';
 import { buildBridge, rise, BGAP } from './bridge.js';
-import { chainMarks, junctionMarks, signMarks } from './marks.js';
+import { chainMarks, junctionMarks, signMarks, lanesOf } from './marks.js';
+import { ROADG, roadU } from '../roadtex.js';
 import { clamp, lerp, sst } from './common.js';
 
 export const RT = {
@@ -74,9 +75,9 @@ export function rib(B, path, u0, y0, u1, y1, o = {}) {
     const ex = bx - ax, ey = yb - ya, ez = bz - az, dl = Math.hypot(1, p.dy || 0), dx = p.dx / dl, dy = (p.dy || 0) / dl, dz = p.dz / dl;
     let qx = ey * dz - ez * dy, qy = ez * dx - ex * dz, qz = ex * dy - ey * dx; const l = Math.hypot(qx, qy, qz) || 1; qx /= l; qy /= l; qz /= l;
     if (o.f !== undefined) { const D = o.f === 'u' ? [0, 1, 0] : o.f === 'd' ? [0, -1, 0] : [nx * o.f, 0, nz * o.f]; if (qx * D[0] + qy * D[1] + qz * D[2] < 0) { qx = -qx; qy = -qy; qz = -qz; } }
-    const va = o.v0 ?? (o.vy ? ya : u0) / us, vb = o.v1 ?? (o.vy ? yb : u1) / us, su = (o.world ? null : p.s / us);
-    const a = B.v(ax, ya, az, qx, qy, qz, o.world ? ax / us : su, o.world ? az / us : va, c, o.lamp && [p.s - o.lamp[0] / 2, u0, o.lamp[0], o.lamp[1]]);
-    const b = B.v(bx, yb, bz, qx, qy, qz, o.world ? bx / us : su, o.world ? bz / us : vb, c, o.lamp && [p.s - o.lamp[0] / 2, u1, o.lamp[0], o.lamp[1]]);
+    const va = o.v0 ?? (o.vy ? ya : u0) / us, vb = o.v1 ?? (o.vy ? yb : u1) / us, su = (o.world ? null : p.s / us), L = o.lamp && [p.s + (o.so || 0) - o.lamp[0] / 2, u0, o.lamp[0], o.lamp[1]], U = o.uvc;
+    const a = B.v(ax, ya, az, qx, qy, qz, U ? U[0] : o.world ? ax / us : su, U ? U[1] : o.world ? az / us : va, c, L);
+    const b = B.v(bx, yb, bz, qx, qy, qz, U ? U[0] : o.world ? bx / us : su, U ? U[1] : o.world ? bz / us : vb, c, L && [L[0], u1, L[2], L[3]]);
     if (k > k0) {
       if (flip === null) { const P = B.P, i = a - 2, j = b - 2; const ux = P[j * 3] - P[i * 3], uy = P[j * 3 + 1] - P[i * 3 + 1], uz = P[j * 3 + 2] - P[i * 3 + 2], vx = P[a * 3] - P[i * 3], vy = P[a * 3 + 1] - P[i * 3 + 1], vz = P[a * 3 + 2] - P[i * 3 + 2];
         flip = (uy * vz - uz * vy) * qx + (uz * vx - ux * vz) * qy + (ux * vy - uy * vx) * qz < 0; }
@@ -112,16 +113,6 @@ export function box(B, cx, cy, cz, ax, az, ha, hh, hb, c) {
 }
 
 // ---------- материалы ----------
-export function asphaltTex(an) {
-  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), im = g.createImageData(S, S), d = im.data;
-  let sd = 9157; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < S * S; i++) { const r = rnd(); let v = 50 + (rnd() - 0.5) * 16; if (r < 0.06) v += 8 + rnd() * 22; else if (r < 0.1) v -= 9 + rnd() * 8; d[i * 4] = v; d[i * 4 + 1] = v + 1; d[i * 4 + 2] = v + 3; d[i * 4 + 3] = 255; }
-  g.putImageData(im, 0, 0);
-  for (let k = 0; k < 40; k++) { const x = rnd() * S, y = rnd() * S, r = 30 + rnd() * 110, gr = g.createRadialGradient(x, y, 0, x, y, r), a = rnd() < 0.5 ? 'rgba(10,10,12,' : 'rgba(92,90,86,';
-    gr.addColorStop(0, a + (0.05 + rnd() * 0.07) + ')'); gr.addColorStop(1, a + '0)'); g.fillStyle = gr; for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { g.save(); g.translate(ox, oy); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); } }   // пятно, вышедшее за край, продолжается с другой стороны — стыков плитки не видно
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = an;
-  return t;
-}
 // кладка из тёсаных блоков (каменный мост): 5 м на плитку, 10 рядов
 function stoneTex(an) {
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'); let sd = 4211; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
@@ -135,10 +126,11 @@ function stoneTex(an) {
 function paintMat() {
   const m = new THREE.MeshStandardMaterial({ color: 0xeeeee8, vertexColors: true, roughness: 0.66, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = sh => {
-    fogHook(sh); sh.uniforms.macroMap = { value: TEX.macro };
+    fogHook(sh); roadU(sh);
     sh.vertexShader = 'varying vec2 vWxz;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWxz = (modelMatrix * vec4(position, 1.0)).xz;');
-    sh.fragmentShader = 'uniform sampler2D macroMap; varying vec2 vWxz;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        { float a = texture2D(macroMap, vWxz * 0.11).r, b = texture2D(macroMap, vWxz * 0.73 + 0.4).r, w = smoothstep(0.52, 0.86, a * 0.55 + b * 0.6); diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.86, 1.0, b), vec3(0.05, 0.052, 0.056), w * 0.42); }`)
+    sh.fragmentShader = 'uniform sampler2D rdM; uniform highp sampler2DArray rdT; varying vec2 vWxz;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        { float a = texture2D(rdM, vWxz * 0.11).r, b = texture2D(rdM, vWxz * 0.73 + 0.4).r, c = texture2D(rdM, vWxz * 0.013 + 0.7).r, g = texture(rdT, vec3(vWxz / 1.9, 0.0)).r - 0.5, k = texture(rdT, vec3(vWxz.yx / 9.0, 1.0)).r;
+          float w = smoothstep(0.42, 0.66, a * 0.5 + b * 0.4 + (c - 0.5) * 0.45 + g * 0.8); w = max(w * 0.8, smoothstep(0.2, 0.6, k) * smoothstep(0.4, 0.6, c) * 0.9); diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.72, 0.98, b) * (1.0 + g * 0.35), vec3(0.066, 0.0665, 0.068) * (1.0 + g), w); }`)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.25));');   // разметка не слепит в свете фар
   };
   m.customProgramCacheKey = () => 'med-paint'; return m;
@@ -152,13 +144,16 @@ function gravelMat(map, normalMap) {
         { float a = texture2D(macroMap, vWxz * 0.031).r, b = texture2D(macroMap, vWxz * 0.23 + 0.3).r; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.18, 0.145), smoothstep(0.5, 0.85, a * 0.6 + b * 0.5) * 0.55) * mix(0.82, 1.12, a); }`); };
   m.customProgramCacheKey = () => 'med-gravel'; return m;
 }
-function roadMat(map, key) {
-  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.9, normalMap: TEX.noiseN, normalScale: new THREE.Vector2(0.3, 0.3) });
+// полотно: живой асфальт (roadtex.js) в осях дороги; uv — ось полос, число полос и «город» одним числом + ширина полосы (0 — перекрёсток)
+export const LN = (R, x) => x ? [R ? 1000 : 0, 0] : [(R.city ? 1000 : 0) + lanesOf(R) * 100 + R.med, R.cw / lanesOf(R)];
+function roadMat(key) {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.9 });
   m.onBeforeCompile = sh => {
-    fogHook(sh); sh.uniforms.uLamp = LAMP; sh.uniforms.macroMap = { value: TEX.macro };
-    sh.vertexShader = 'attribute vec4 aLamp; varying vec4 vLamp; varying vec2 vWxz;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLamp = aLamp; vWxz = (modelMatrix * vec4(position, 1.0)).xz;');
+    fogHook(sh); roadU(sh); sh.uniforms.uLamp = LAMP;
+    sh.vertexShader = 'attribute vec4 aLamp; varying vec4 vLamp; varying vec2 vWxz; flat varying vec4 vLn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLamp = aLamp; vWxz = (modelMatrix * vec4(position, 1.0)).xz; { float c = step(999.5, uv.x), n = floor((uv.x - c * 1000.0 + 0.01) / 100.0); vLn = vec4(uv.x - c * 1000.0 - n * 100.0, uv.y, n, c); }');
     sh.fragmentShader = `#define NO_CLM
- uniform float uLamp; uniform sampler2D macroMap; varying vec4 vLamp; varying vec2 vWxz;
+ uniform float uLamp; varying vec4 vLamp; varying vec2 vWxz; flat varying vec4 vLn;
+      ${ROADG}
       float lampE(float s, float u, float sp, float lo) {
         if (sp < 1.0 || uLamp < 0.001) return 0.0;
         float k0 = floor(s / sp + 0.5), E = 0.0;
@@ -166,9 +161,9 @@ function roadMat(map, key) {
         return E * uLamp;
       }
       ` + sh.fragmentShader
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        float mac = texture2D(macroMap, vWxz * 0.021).r, mac2 = texture2D(macroMap, vWxz * 0.0047 + 0.3).r;
-        diffuseColor.rgb *= mix(0.84, 1.12, mac * 0.5 + mac2 * 0.5);`)
+      .replace('#include <map_fragment>', 'roadA(vWxz, vLamp.xy, vLn); diffuseColor.rgb = rdC;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rdR;')
+      .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(rdN.x, 0.0, rdN.y, 0.0)).xyz);')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.3));
         { float E = uCLr.w > 0.001 ? cityE(cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz, 1.0) : lampE(vLamp.x, vLamp.y, vLamp.z, vLamp.w); vec3 lc = vec3(1.0, 0.8, 0.55) * E;
@@ -188,9 +183,8 @@ export class EdRoads {
     this.ed = ed; this.nodes = new Map(); this.edges = new Map(); this.nid = 1; this.eid = 1;
     this.group = new THREE.Group(); this.meshes = []; this.signM = []; this.corr = new Map(); this.dirty = true; this.SIGT = { value: 0 };
     const an = Math.min(16, ed.renderer.capabilities.getMaxAnisotropy()), ph = n => PHOTO[n + '_d'] || null, pn = n => PHOTO[n + '_n'] || null;
-    const asph = asphaltTex(an);
     this.M = {
-      asph: roadMat(asph, 'a'),
+      asph: roadMat('a'),
       dirt: new THREE.MeshStandardMaterial({ map: ph('dryground'), normalMap: pn('dryground'), color: 0xd8c4a4, roughness: 0.97 }),
       mark: paintMat(),
       grass: lawnMat(),
@@ -484,7 +478,7 @@ export class EdRoads {
     // асфальт (со светом фонарей) или грунт
     if (R.dirt) { rib(G.dirt, p, -hw, -0.04, hw, -0.04, { world: true, us: 5, f: 'u' }); for (const sd of [-1, 1]) rib(G.dirt, p, sd * hw, -0.04, sd * hw, -0.8, { vy: true, us: 5, f: sd }); }
     else for (let k0 = 0; k0 < p.length - 1;) { let k1 = k0 + 1; while (k1 < p.length - 1 && p[k1].lm === p[k0].lm) k1++;
-      rib(G.asph, p, -hw, 0, hw, 0, { k0, k1, world: true, us: 8, f: 'u', lamp: p[k0].lm ? [R.lamp, R.sw > 0 ? hw - 0.4 : ho - 0.6] : [0, 0] }); k0 = k1; }
+      rib(G.asph, p, -hw, 0, hw, 0, { k0, k1, f: 'u', uvc: LN(R), so: ((Math.abs(p[0].x * 7 + p[0].z * 13) | 0) % 60) * (R.lamp || 40) + (p[k0].lm ? R.lamp / 2 : 0), lamp: p[k0].lm ? [R.lamp, R.sw > 0 ? hw - 0.4 : ho - 0.6] : [0, 0] }); k0 = k1; }
     // мосты: участки подряд
     const runs = []; for (let k = 0; k < p.length; k++) { const b = p[k].br; if (!runs.length || runs[runs.length - 1].b !== b) runs.push({ b, k0: Math.max(0, k - (k ? 1 : 0)), k1: k }); else runs[runs.length - 1].k1 = k; }
     const top = R.sw > 0 ? 0.15 : R.dirt ? -0.04 : -0.03;
@@ -542,8 +536,8 @@ export class EdRoads {
     }
     // асфальт: веер (у перекрёстка нет света фонарей по длине — только общий)
     // сошлись одни грунтовки — перекрёсток тоже грунтовый
-    const dirt = L.every(l => l.R.dirt), A = dirt ? G.dirt : G.asph, us = dirt ? 5 : 8, ya = dirt ? y - 0.04 : y, X4 = dirt ? undefined : [0, 0, 0, 0], c = A.v(n.x, ya, n.z, 0, 1, 0, n.x / us, n.z / us, WHITE, X4);
-    const ids = P.map(v => A.v(v[0], ya, v[1], 0, 1, 0, v[0] / us, v[1] / us, WHITE, X4));
+    const dirt = L.every(l => l.R.dirt), A = dirt ? G.dirt : G.asph, us = dirt ? 5 : 8, ya = dirt ? y - 0.04 : y, X4 = dirt ? undefined : [0, 0, 0, 0], J = dirt ? null : LN(L.some(l => l.R.city), 1), c = A.v(n.x, ya, n.z, 0, 1, 0, J ? J[0] : n.x / us, J ? J[1] : n.z / us, WHITE, J ? [n.x, n.z, 0, 0] : X4);
+    const ids = P.map(v => A.v(v[0], ya, v[1], 0, 1, 0, J ? J[0] : v[0] / us, J ? J[1] : v[1] / us, WHITE, J ? [v[0], v[1], 0, 0] : X4));
     for (let i = 0; i < ids.length; i++) A.t(c, ids[(i + 1) % ids.length], ids[i], 0, 1, 0);
     // углы: тротуар (бордюр, плитка, стенка вниз) или обочина
     for (let i = 0; i < k; i++) {

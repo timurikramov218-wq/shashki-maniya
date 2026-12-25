@@ -438,15 +438,15 @@ const EXH = {
 };
 // немецкие номера (с полосой ЕС, наклейкой техосмотра и печатью земли): высота центра площадки спереди/сзади (м)
 const PLATE = {
-  porsche: { f: 0.42, r: 0.48, n: { city: 'S', let: 'GT', num: '911', state: 'bw' } }, sf90: { f: 0.35, r: 0.37, n: { city: 'M', let: 'SF', num: '90', state: 'by' } }, f812: { f: 0.3, r: 0.42, n: { city: 'MO', let: 'FC', num: '812', state: 'bw' } }, bmw: { f: 0.44, r: 0.79, n: { city: 'M', let: 'MW', num: '3080', state: 'by' } },
+  porsche: { f: 0.42, r: 0.48, n: { city: 'S', let: 'GT', num: '911', state: 'bw' } }, sf90: { f: 0.33, fz: 2.32, r: 0.37, n: { city: 'M', let: 'SF', num: '90', state: 'by' } }, f812: { f: 0.3, r: 0.42, n: { city: 'MO', let: 'FC', num: '812', state: 'bw' } }, bmw: { f: 0.44, r: 0.79, n: { city: 'M', let: 'MW', num: '3080', state: 'by' } },
   m6: { f: 0.455, r: 0.5, n: { city: 'M', let: 'MS', num: '6013', state: 'by' } }, m5: { f: 0.45, r: 0.79, n: { city: 'M', let: 'M', num: '5090', state: 'by' } },
-  m5cs: { f: 0.37, r: 0.77, n: { city: 'M', let: 'CS', num: '535', state: 'by' } }, maybach: { f: 0.52, r: 0.78, n: { city: 'S', let: 'MB', num: '600', state: 'bw' } },
-  g63: { f: 0.47, r: 0.52, n: { city: 'S', let: 'G', num: '463', state: 'bw' } }, b850: { f: 0.4, r: 0.845, n: { city: 'BOT', let: 'BR', num: '850', state: 'nw' } }, ghost: { f: 0.42, r: 0.75, n: { city: 'M', let: 'RR', num: '66', state: 'by' } }, wraith: { f: 0.42, r: 0.62, n: { city: 'M', let: 'WR', num: '632', state: 'by' } }, escalade: { f: 0.55, r: 1.113, n: { city: 'M', let: 'ES', num: '600', state: 'by' } },
+  m5cs: { f: 0.37, r: 0.77, n: { city: 'M', let: 'CS', num: '535', state: 'by' } }, maybach: { f: 0.52, r: 0.99, n: { city: 'S', let: 'MB', num: '600', state: 'bw' } },
+  g63: { f: 0.47, r: 0.52, n: { city: 'S', let: 'G', num: '463', state: 'bw' } }, b850: { f: 0.4, r: 0.845, n: { city: 'BOT', let: 'BR', num: '850', state: 'nw' } }, ghost: { f: 0.42, r: 0.75, n: { city: 'M', let: 'RR', num: '66', state: 'by' } }, wraith: { f: 0.42, r: 0.8, n: { city: 'M', let: 'WR', num: '632', state: 'by' } }, escalade: { f: 0.55, r: 1.113, n: { city: 'M', let: 'ES', num: '600', state: 'by' } },
   e63: { f: 0.38, r: 0.72, n: { city: 'BOT', let: 'E', num: '800', state: 'nw' } }, brabus: { f: 0.33, r: 0.52, n: { city: 'BOT', let: 'S', num: '063', state: 'nw' } },
-  bentayga: { f: 0.51, r: 0.91, n: { city: 'B', let: 'BY', num: '778', state: 'be' } }, x7: { f: 0.46, r: 0.76, n: { city: 'M', let: 'X', num: '7760', state: 'by' } },
+  bentayga: { f: 0.51, r: 0.91, n: { city: 'B', let: 'BY', num: '778', state: 'be' } }, x7: { f: 0.46, r: 0.98, n: { city: 'M', let: 'X', num: '7760', state: 'by' } },
   vantage: { f: 0.36, r: 0.44, n: { city: 'GB', let: 'AM', num: '59', state: 'bw' } }, cayenne: { f: 0.42, r: 0.6, n: { city: 'S', let: 'GT', num: '640', state: 'bw' } },
   dbx: { f: 0.4, r: 0.6, n: { city: 'GB', let: 'DB', num: '707', state: 'bw' } }, urus: { f: 0.4, r: 0.6, n: { city: 'B', let: 'UR', num: '800', state: 'be' } },
-  sterrato: { f: 0.36, r: 0.5, n: { city: 'B', let: 'HS', num: '610', state: 'be' } }, m4csl: { f: 0.3, r: 0.6, n: { city: 'M', let: 'CS', num: '550', state: 'by' } },
+  sterrato: { f: 0.36, r: 0.5, n: { city: 'B', let: 'HS', num: '610', state: 'be' } }, m4csl: { f: 0.3, r: 0.82, n: { city: 'M', let: 'CS', num: '550', state: 'by' } },
   puro: { f: 0.4, r: 0.6, n: { city: 'S', let: 'PS', num: '725', state: 'bw' } },
   rover: { f: 0.66, r: 0.97, n: { city: 'B', let: 'RR', num: '5000', state: 'be' } }, rrs: { f: 0.5, r: 0.8, n: { city: 'B', let: 'RS', num: '530', state: 'be' } }, defender: { f: 0.7, r: 0.6, n: { city: 'B', let: 'LD', num: '130', state: 'be' } },
   gle: { f: 0.645, r: 0.645, n: { city: 'S', let: 'GL', num: '63', state: 'bw' } }, batur: { f: 0.33, r: 0.58, n: { city: 'B', let: 'BA', num: '1', state: 'be' } },
@@ -528,23 +528,24 @@ function plateTex(n) {
 function addPlates(c, id) {
   const P = PLATE[id], body = c.userData.body; if (!P || !body) return;
   c.updateMatrixWorld(true);
-  const all = []; body.traverse(o => { if (o.isMesh && o.visible) all.push(o); });
+  // табличка, которая уже есть в модели («LicensePlate», «ManufacturerPlate»), убирается, а номер встаёт ровно на её место
+  const all = [], own = []; body.traverse(o => { if (o.isMesh && o.visible) (/(license|manufacturer|number)_?plate/i.test(o.name) ? own : all).push(o); });
   const ray = new THREE.Raycaster(), inv = new THREE.Matrix4().copy(c.matrixWorld).invert(), v = new THREE.Vector3(), mw = new THREE.Matrix4();
   const tex = plateTex(P.n);
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05, roughness: 0.5, metalness: 0, envMapIntensity: 0.4, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 });
   const geo = new THREE.PlaneGeometry(0.52, 0.11);
-  for (const [side, y] of [[1, P.f], [-1, P.r]]) {
+  for (let [side, y] of [[1, P.f], [-1, P.r]]) {
+    const bx = new THREE.Box3(); for (const o of own) { const pa = o.geometry.attributes.position; mw.multiplyMatrices(inv, o.matrixWorld); for (let k = 0; k < pa.count; k++) { v.fromBufferAttribute(pa, k).applyMatrix4(mw); if (v.z * side > 1 && Math.abs(v.y - y) < 0.35) bx.expandByPoint(v); } }
+    if (!bx.isEmpty() && bx.max.x - bx.min.x > 0.2) y = (bx.min.y + bx.max.y) / 2;
     // только сетки, задевающие площадку номера — иначе лучи и перебор вершин слишком дорогие
     const reg = new THREE.Box3(new THREE.Vector3(-0.3, y - 0.08, side > 0 ? 0 : -99), new THREE.Vector3(0.3, y + 0.08, side > 0 ? 99 : 0));
     const cand = all.filter(o => { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); return o.geometry.boundingBox.clone().applyMatrix4(mw.multiplyMatrices(inv, o.matrixWorld)).intersectsBox(reg); });
     const solid = cand.filter(o => !(o.material.transparent && o.material.opacity < 0.9));
     const dir = -side, hit = (x, yy) => { ray.set(new THREE.Vector3(x, yy, -dir * 10).applyMatrix4(c.matrixWorld), new THREE.Vector3(0, 0, dir).transformDirection(c.matrixWorld)); const h = ray.intersectObjects(solid, false)[0]; return h ? h.point.applyMatrix4(inv) : null; };
     const c0 = hit(0, y); if (!c0) continue;
-    const top = hit(0, y + 0.05), bot = hit(0, y - 0.05);
-    let dz = top && bot ? top.z - bot.z : 0; dz = Math.max(-0.06, Math.min(0.06, dz));   // наклон до ~30°
-    const nrm = side > 0 ? new THREE.Vector3(0, -dz, 0.1) : new THREE.Vector3(0, dz, -0.1); nrm.normalize();
+    const nrm = new THREE.Vector3(0, 0, side);   // номер стоит строго ровно, без наклона
     // всё, что выступает над площадкой (рамки, планки, надписи), — номер ставим перед ним
-    let off = 0;
+    let off = 0; for (const x of [-0.24, 0, 0.24]) for (const h of [-0.053, 0.053]) { const q = hit(x, y + h), d = q ? (q.z - c0.z) * side : 0; if (d > off && d < 0.12) off = d; }
     for (const o of cand) {
       const pa = o.geometry.attributes.position; mw.multiplyMatrices(inv, o.matrixWorld);
       for (let k = 0; k < pa.count; k++) {
@@ -554,9 +555,10 @@ function addPlates(c, id) {
         if (d > off && d < 0.12) off = d;
       }
     }
-    const m = new THREE.Mesh(geo, mat); m.position.copy(c0).addScaledVector(nrm, off + 0.006);
-    m.lookAt(m.position.clone().add(nrm)); m.castShadow = false; m.receiveShadow = true; body.add(m);
+    const m = new THREE.Mesh(geo, mat); m.position.copy(c0).addScaledVector(nrm, off + 0.006); m.position.x = 0; if (side > 0 && P.fz) m.position.z = P.fz;
+    if (side < 0) m.rotation.y = Math.PI; m.castShadow = false; m.receiveShadow = true; body.add(m);
   }
+  for (const o of own) o.visible = false;
 }
 // огонь из выхлопа: каждый хлопок — короткая рваная вспышка (шейдер с турбулентным шумом), у каждой трубы — свои хлопки
 const FIRE_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
@@ -2303,7 +2305,7 @@ function lighting(dt, t) {
   renderer.toneMappingExposure = L.exposure; bloom.strength = Math.max(L.bloom, 0.35 * lighting.tun);
   // ночь: окна, фонари, звёзды, фары
   const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; for (const m of road.fm || []) m.emissiveIntensity = L.night * 0.85; for (const m of road.bm || []) m.emissiveIntensity = L.night; if (road.M.steel) road.M.steel.emissiveIntensity = L.night * 0.9; if (road.M.bridgeLit) road.M.bridgeLit.emissiveIntensity = L.night * 0.22; if (road.M.balc) road.M.balc.emissiveIntensity = L.night * 0.45; if (road.M.stInt) { road.M.stInt.emissiveIntensity = 0.55 + L.night * 0.45; road.M.stSign.emissiveIntensity = 0.35 + L.night * 0.6; } M.shop.emissiveIntensity = 0.1 + L.night * 0.85; M.hGlassLit.emissiveIntensity = L.night * 1.4 + (L.sunEl < 8 ? 0.15 : 0); WIND.value = t; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22); LAMP.value = L.night * 1.7; NIGHT.value = L.night;
-  M.road.userData.wet.value = L.wet; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.08 + L.night * 0.45 + lighting.tun * 0.4;
+  M.road.userData.wet.value = L.wet; M.road.userData.city.value = /^(city|cityday|nightway)$/.test(biomeAt(P.s, ORDER).a) ? 1 : 0; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.08 + L.night * 0.45 + lighting.tun * 0.4;
   sky.position.copy(camera.position);
   const skyChanged = skySys.update({ sun: sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, glow: Math.max(0.05, 1 - 0.65 * (biomeW(P.s, 'coast') + biomeW(P.s, 'savanna')) - 0.95 * L.rain), skyI: 1 - 0.5 * L.rain, night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark, time: t });
   rain.visible = L.rain > 0.01 && (lighting.tun || 0) < 0.5; rain.material.uniforms.uO.value = L.rain * 0.55; rain.material.uniforms.uT.value = t % 1000; rain.position.set(camera.position.x, camera.position.y - 14, camera.position.z);
@@ -2449,7 +2451,7 @@ function placePlayer(dt) {
   const lit = Math.max(curL.night, lighting.tun || 0), braking = (P.brk > 0.1 && P.vx > 0.5) || input.hand;
   car.userData.brake.emissiveIntensity = braking ? 10 : 1.6 + lit * 2;
   for (const g of brakeGlow) g.material.opacity = braking ? 0.9 : 0.12 + lit * 0.35;
-  updateHeadlights(dt, lit); const sw = swing(P.steer, dt, inGarage); if (car?.userData.cabWheel || car?.userData.m5scr) { const G = inGarage; (car.userData.m5scr ? tickM5 : car.userData.cabKind === 'gle' ? tickGle : tickCab)(car, dt, { night: G ? 0 : Math.min(1, lit * 1.2), k: G ? 0.85 : Math.min(1, Math.max(lit * 1.2, HL.on * 0.4)), look: !G && !!CAMS[save.cam]?.seat && !cine, near: G, color: save.amb || ambDef(), steer: sw, v: P.v * 3.6, rpm: playing ? P.rpm : 800, gear: !playing || P.park ? 'P' : P.vx < -0.3 ? 'R' : 'D' + P.gear, fuel: WM?.play?.fuel ? Math.min(1, WM.play.fuel.level / 60) : 0.8 }); }
+  updateHeadlights(dt, lit); const sw = swing(P.steer, dt, inGarage); if (car?.userData.cabWheel || car?.userData.m5scr) { const G = inGarage; (car.userData.m5scr ? tickM5 : car.userData.cabKind === 'gle' ? tickGle : tickCab)(car, dt, { night: G ? 0 : Math.min(1, lit * 1.2), k: G ? 0.85 : Math.min(1, Math.max(lit * 1.2, HL.on * 0.4)), look: !G && !!CAMS[save.cam]?.seat && !cine, near: G, color: save.car === 'gle' ? ambDef() : save.amb || ambDef(), steer: sw, v: P.v * 3.6, rpm: playing ? P.rpm : 800, gear: !playing || P.park ? 'P' : P.vx < -0.3 ? 'R' : 'D' + P.gear, fuel: WM?.play?.fuel ? Math.min(1, WM.play.fuel.level / 60) : 0.8 }); }
   // живая приборка: у GLE и Range Rover Sport своя, у остальных — js/gauges.js
   if (car && !car.userData.cabWheel) { if (!car.userData.gz) rigGauges(car, save.car); tickGauges(car, dt, { v: P.v * 3.6, rpm: playing ? P.rpm : 800, thr: playing ? P.thr : 0, gear: !playing || P.park ? 'P' : P.vx < -0.3 ? 'R' : 'D' + P.gear, fuel: WM?.play?.fuel ? Math.min(1, WM.play.fuel.level / 60) : 0.8, gx: (P.ay || 0) / 9.8, gy: (P.ax || 0) / 9.8, night: inGarage ? 0 : lit, look: !inGarage && !!CAMS[save.cam]?.seat && !cine }); }
   car?.userData.wheelRig?.turn(sw); if (car && !inGarage && (car.userData.cabWheel || car.userData.wheelRig)) turnHands(sw);
@@ -2801,8 +2803,8 @@ function selectCar(id) {
   fitMirrors(car, id); putDriver(); ambBtn(); mpHello(); releaseCars(id);
 }
 // водитель в машине игрока: кто сидит — кнопка «Водитель» в гараже
-const ambDef = () => save.car === 'gle' ? 'Красный' : 'Лёд';   // пока цвет не выбран — как на заводских фото
-function ambBtn() { const b = $('btn-amb'); b.hidden = save.car !== 'rrs' && save.car !== 'gle'; $('amb-t').textContent = AMB[save.amb] || save.amb === 'Выкл' ? save.amb : ambDef(); }
+const ambDef = () => save.car === 'gle' ? 'Красный' : 'Лёд';   // пока цвет не выбран — как на заводских фото; у GLE кнопки нет, цвет всегда заводской
+function ambBtn() { const b = $('btn-amb'); b.hidden = save.car !== 'rrs'; $('amb-t').textContent = AMB[save.amb] || save.amb === 'Выкл' ? save.amb : ambDef(); }
 $('btn-amb').onclick = () => { const k = [...Object.keys(AMB), 'Выкл']; save.amb = k[(k.indexOf($('amb-t').textContent) + 1) % k.length]; persist(); ambBtn(); };
 function putDriver() { seatDriver(car, save.car, SEAT[save.car]); }
 if (save.gfxV !== 2) { if (save.gfx === 'high') save.gfx = 'ultra'; save.gfxV = 2; persist(); }   // все на «Максимум» (чёткость сама подстроится под устройство)

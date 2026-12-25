@@ -1,6 +1,7 @@
 // Ташкент-Сити — материалы. Все стены района рисует один шейдер: вид стены берётся из таблицы стилей по номеру в вершине.
 // Рисунок считается в метрах по формуле, поэтому он чёткий вблизи и не рябит вдали (каждая линия сглажена по размеру пикселя),
 // а окна, рёбра и узорные решётки — с настоящей глубиной (сдвиг по лучу взгляда), тенью от солнца и комнатами за стеклом.
+import { ROADG, RD } from '../roadtex.js';
 import * as THREE from 'three';
 import { fogHook } from '../sky.js';
 import { PHOTO, TEX } from '../textures.js';
@@ -220,7 +221,7 @@ export const LAWN = `vec3 lawn(vec2 p, vec3 g) { float mc = texture2D(mac, p * 0
 // ---------- земля ----------
 // aK: вид (0 газон, 1 цветник, 2 плитка, 3 асфальт, 4 велодорожка, 5 резина площадки, 6 корт, 7 бордюр, 8 разметка), номер рисунка
 export function gndMat() {
-  const P = PHOTO, m = new THREE.MeshStandardMaterial({ roughness: 0.9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), U = { gd: { value: P.grass_d }, gn: { value: P.grass_n }, cd: { value: P.concrete_d }, cn: { value: P.concrete_n }, mac: { value: TEX.macro }, bC: BED.tC, bN: BED.tN, uNt: NT, uTm: TM, ...LM };
+  const P = PHOTO, m = new THREE.MeshStandardMaterial({ roughness: 0.9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), U = { gd: { value: P.grass_d }, gn: { value: P.grass_n }, cd: { value: P.concrete_d }, cn: { value: P.concrete_n }, mac: { value: TEX.macro }, rdT: RD, bC: BED.tC, bN: BED.tN, uNt: NT, uTm: TM, ...LM };
   m.onBeforeCompile = sh => {
     fogHook(sh); Object.assign(sh.uniforms, U);
     sh.vertexShader = 'attribute vec4 aK; flat varying vec4 vK; varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vK = aK; vWp = (modelMatrix * vec4(position, 1.0)).xyz;');
@@ -229,6 +230,7 @@ export function gndMat() {
       float h1(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float n1(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
       float gl(float x, float w, float f){ f = max(f, 1e-5); float a = x + 0.5 * (w + f), b = x + 0.5 * (w - f); return clamp((floor(a) * w + min(fract(a), w) - floor(b) * w - min(fract(b), w)) / f, 0.0, 1.0); }
+      ${ROADG.replace('uniform sampler2D rdM;', '').replaceAll('rdM', 'mac')}
       ${TURF}
       ${LAWN}
       // плитка a × b м со сдвигом рядов: шов (y) и тон (x)
@@ -246,7 +248,7 @@ export function gndMat() {
           else if (z < 5.5) { t = tl(p, vec2(1.0, 0.5), 0.5, f); a = vec3(0.31, 0.31, 0.315); b = vec3(0.25, 0.25, 0.26); }
           else { t = tl(p.yx, vec2(0.3, 0.3), 0.0, f); a = mix(vec3(0.44, 0.42, 0.39), vec3(0.42, 0.26, 0.2), step(0.5, fract(p.x / 2.4 + 0.1)) * step(0.5, fract(p.y / 2.4)) * 0.6); b = a * 0.85; }
           alb = mix(b, a, t.x) * (1.0 - t.y * 0.42) * mix(1.0, cl, 0.55) * mix(0.86, 1.1, mc); rgh = 0.72; }
-        else if (k < 3.5) { vec3 cq = texture2D(cd, p * 0.37).rgb; float cl = dot(cq, vec3(0.333)) * 2.0, g = h1(floor(p * 60.0)); alb = vec3(0.082, 0.084, 0.088) * mix(0.75, 1.3, mc) * mix(1.0, cl, 0.5) * mix(1.0, 0.75 + 0.5 * g, 1.0 - smoothstep(0.01, 0.05, f)); rgh = 0.86; nt = (texture2D(cn, p * 0.6).xy * 2.0 - 1.0) * 0.5; }
+        else if (k < 3.5) { roadA(p, p, vec4(0.0, 0.0, 0.0, 1.0)); alb = rdC * 1.15; rgh = rdR; nt = rdN; }
         else if (k < 4.5) { alb = vec3(0.4, 0.075, 0.05) * mix(0.85, 1.15, mc) * (0.9 + 0.2 * h1(floor(p * 50.0)) * (1.0 - smoothstep(0.01, 0.05, f))); rgh = 0.85; }
         else if (k < 5.5) { vec2 q = p * 0.11; float w = n1(q * 1.3 + 3.0) + 0.5 * n1(q * 2.7), s = fract(w * 2.3); alb = s < 0.36 ? vec3(0.03, 0.2, 0.55) : s < 0.62 ? vec3(0.05, 0.42, 0.62) : s < 0.84 ? vec3(0.78, 0.5, 0.05) : vec3(0.62, 0.07, 0.06); alb *= 0.88 + 0.24 * h1(floor(p * 70.0)) * (1.0 - smoothstep(0.01, 0.05, f)); rgh = 0.92; }
         else if (k < 6.5) { alb = vec3(0.04, 0.13, 0.4); rgh = 0.8; } else if (k < 7.5) { alb = vec3(0.46, 0.45, 0.43) * mix(0.85, 1.1, m2); rgh = 0.8; } else { alb = vec3(0.68) * mix(0.75, 1.0, m2); rgh = 0.7; }

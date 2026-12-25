@@ -1,3 +1,5 @@
+import { lampLod } from './me/lamplod.js';
+import { ROADG, roadU } from './roadtex.js';
 import * as THREE from 'three';
 import { fogHook } from './sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -118,22 +120,23 @@ export class Road {
   // ---------- материалы и заготовки ----------
   makeMaterials() {
     const M = this.M = {};
-    M.road = new THREE.MeshStandardMaterial({ map: TEX.road, normalMap: TEX.roadN, normalScale: new THREE.Vector2(0.75, 0.75), roughnessMap: TEX.roadR, roughness: 1, metalness: 0 });
+    M.road = new THREE.MeshStandardMaterial({ map: TEX.road, roughness: 1, metalness: 0 });
     // крупные пятна тона (без видимого повтора) и лужи на мокрой дороге — блестят в свете фар и фонарей
-    M.road.userData.wet = { value: 0 };
+    M.road.userData.wet = { value: 0 }; M.road.userData.city = { value: 0 };
     M.road.onBeforeCompile = sh => {
       fogHook(sh);
-      sh.uniforms.macroMap = { value: TEX.macro }; sh.uniforms.uWet = M.road.userData.wet; sh.uniforms.uLamp = LAMP;
-      sh.vertexShader = 'attribute float lampSp; varying vec3 vLampSU;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
- vLampSU = vec3(uv.y * 24.0, mix(${ROAD.left.toFixed(1)}, ${ROAD.right.toFixed(1)}, uv.x), lampSp);`);
-      sh.fragmentShader = 'uniform sampler2D macroMap; uniform float uWet; float puddle = 0.0; varying vec3 vLampSU;\n' + LAMP_GLSL + sh.fragmentShader
-        .replace('#include <map_fragment>', `#include <map_fragment>
-          float mac = texture2D(macroMap, vMapUv * vec2(0.8, 0.09) + vec2(0.17, 0.0)).r, mac2 = texture2D(macroMap, vMapUv * vec2(0.27, 0.023) + vec2(0.5, 0.3)).r;
-          diffuseColor.rgb *= mix(0.8, 1.16, mac * 0.55 + mac2 * 0.45);
+      roadU(sh); sh.uniforms.uWet = M.road.userData.wet; sh.uniforms.uRc = M.road.userData.city; sh.uniforms.uLamp = LAMP;
+      sh.vertexShader = 'attribute float lampSp; varying vec3 vLampSU; varying vec2 vRw;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+ vLampSU = vec3(uv.y * 24.0, mix(${ROAD.left.toFixed(1)}, ${ROAD.right.toFixed(1)}, uv.x), lampSp); vRw = (modelMatrix * vec4(position, 1.0)).xz;`);
+      sh.fragmentShader = 'uniform float uWet, uRc; float puddle = 0.0; varying vec3 vLampSU; varying vec2 vRw;\n' + ROADG + LAMP_GLSL + sh.fragmentShader
+        .replace('#include <map_fragment>', `float mac = texture2D(rdM, vMapUv * vec2(0.8, 0.09) + vec2(0.17, 0.0)).r, mac2 = texture2D(rdM, vMapUv * vec2(0.27, 0.023) + vec2(0.5, 0.3)).r;
+          roadA(vRw, vLampSU.xy, vec4(0.0, 3.5, vLampSU.y > 0.0 ? 3.0 : 2.0, uRc));
+          { vec3 pt = texture2D(map, vMapUv).rgb; float cov = clamp(pt.r / 0.79, 0.0, 1.0) * (1.0 - rdW * 0.75); diffuseColor.rgb = rdC * 0.78 * (1.0 - cov) + pt * (1.0 - rdW * 0.75) * (0.92 + (mac - 0.5) * 0.3); rdR = mix(rdR, 0.6, cov); rdN *= 1.0 - cov * 0.5; }
           puddle = smoothstep(0.56, 0.66, mac * 0.45 + mac2 * 0.55) * uWet;
           diffuseColor.rgb *= 1.0 - puddle * 0.3 - uWet * 0.06;`)
-        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        .replace('#include <roughnessmap_fragment>', `float roughnessFactor = rdR;
           roughnessFactor *= mix(1.0, 0.42, uWet); roughnessFactor = mix(roughnessFactor, 0.04, puddle);`)
+        .replace('#include <normal_fragment_maps>', 'rdN *= 1.0 - puddle; normal = normalize(normal + (viewMatrix * vec4(rdN.x, 0.0, rdN.y, 0.0)).xyz);')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.32 + puddle * 0.5));   // солнце на асфальте у горизонта давало слепящее пятно
           { float E = streetLight(vLampSU.x, vLampSU.y, vLampSU.z); vec3 lc = vec3(1.0, 0.78, 0.5) * E;
@@ -1071,6 +1074,7 @@ export class Road {
       const box = new THREE.Box3(); for (const [g] of list) { g.computeBoundingBox(); box.union(g.boundingBox); }
       R[node.name] = { parts: list, box };
     }
+    if (R.lamp1) { const L = lampLod('d_lamp1', R.lamp1.parts, 0); for (const [g] of L) this.shared.add(g); R.lamp1.road = L; }   // вдоль трассы их сотни — копия полегче
     // стекло плафонов фонаря: светится ночью (M.lampOn)
     if (R.lamp) { const b = R.lamp.box, gl = []; for (const zz of [-1, 1]) gl.push(new THREE.SphereGeometry(1, 14, 8).scale(0.15, 0.06, 0.36).translate(0, b.max.y - 0.3, zz * (b.max.z - 0.55)));
       const g = mergeGeometries(gl); this.shared.add(g); R.lamp.parts.push([g, this.M.lampOn]); }
@@ -1086,7 +1090,7 @@ export class Road {
   cityProps(s0, s1, F, add, put) {
     const K = this.propKit(); if (!K) return;
     const B = BIOMES.city, PI = Math.PI;
-    const one = (name, x, y, z, ry, sx = 1, sy = sx, sz = sx, rz = 0) => { for (const [g, m] of K[name].parts) put(g, m, x, y, z, ry, sx, sy, sz, null, rz); };
+    const one = (name, x, y, z, ry, sx = 1, sy = sx, sz = sx, rz = 0) => { for (const [g, m] of K[name].road || K[name].parts) put(g, m, x, y, z, ry, sx, sy, sz, null, rz); };
     const at = (f, u) => [f.x + f.rx * u, f.z + f.rz * u];
     const clear = (s, a = 0) => [F(s - a), F(s), F(s + a)].every(q => !q.tun && !q.br && !(q.riv > 0) && Math.abs(q.off || 0) < 0.05);
     // вантовый мост: половина с пилоном — в том куске, где стоит пилон

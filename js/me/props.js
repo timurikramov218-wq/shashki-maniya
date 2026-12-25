@@ -1,10 +1,12 @@
 // Конструктор карты — предметы: дорожные знаки, таблички со своим текстом, дорожное и городское оборудование, машины,
 // готовые модели зданий и природы. Всё рисуется экземплярами (одна модель — сколько угодно копий), мелочь вдали не
 // рисуется. Модели предметов (models/w_*.glb, trackkit) качаются, когда понадобились; общие наборы игры — при запуске.
+import { roadPad } from '../roadtex.js';
 import * as THREE from 'three';
 import { real, NOISE } from './real.js';
 import { fogHook } from '../sky.js';
 import { leaves, PETAL } from './leaf.js';
+import { isLamp, lampLod } from './lamplod.js';
 import { lighter, welded, blocky, tris, seen, turned, shadowFirst, shadowOnly, setShadow, part, hull, SHM } from './lod.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MODELS, MODEL_ERR, loadModels, prefetchModel, buildNPC } from '../cars.js';
@@ -157,6 +159,7 @@ function model(road, src, rot, pt) {
 // ---------- предметы, собранные кодом ----------
 const MT = {};
 const mat = (k, o) => MT[k] || (MT[k] = new THREE.MeshStandardMaterial(o));
+const asphM = () => MT.asph || (MT.asph = roadPad(new THREE.MeshStandardMaterial(), 1.15));
 // у предметов одного цвета нет картинки, и вблизи они выглядели пластмассовыми: добавлены потёртости, разводы и пыль у земли
 const VC = () => { const old = MT.vc, m = mat('vc', { vertexColors: true, roughness: 0.7, metalness: 0.05 }); if (!old) { m.onBeforeCompile = sh => { fogHook(sh);
   sh.vertexShader = 'varying vec3 vPl, vPn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPl = position; vPn = normal;');
@@ -234,7 +237,7 @@ const MAKE = {
   boll() { const K = new Kit(); K.cyl(0.09, 0.09, 0.95, 0, 0, 0, 0x2d3136); K.cyl(0.095, 0.095, 0.12, 0, 0.72, 0, 0xf2f2ee); K.cyl(0.11, 0.05, 0.06, 0, 0.95, 0, 0x2d3136); return [K.out()]; },
   park(o) { const n = o.w, W = n * 2.7, D = 12, K = new Kit(), y = 0.12; K.box(W + 0.5, 1.6, D + 0.5, 0, y - 0.82, 0, 0xbab5a9); const as = new THREE.BoxGeometry(W, 0.1, D).translate(0, y - 0.045, 0), uv = as.attributes.uv, p = as.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / 8, p.getZ(i) / 8);
     const m = new Kit(); for (let i = 0; i <= n; i++) m.box(0.12, 0.02, 5.2, -W / 2 + i * 2.7 + (i === 0 ? 0.1 : i === n ? -0.1 : 0), y + 0.012, -D / 2 + 2.75, 0xf2f2ec); m.box(W, 0.02, 0.12, 0, y + 0.012, -D / 2 + 0.12, 0xf2f2ec);
-    return [K.out(), [as, mat('asph', { map: null, color: 0x3c3e42, roughness: 0.92, normalMap: TEX.noiseN })], m.out()]; },
+    return [K.out(), [as, asphM()], m.out()]; },
   heli() { const K = new Kit(), y = 0.14; K.cyl(10.2, 10.2, 1.8, 0, y - 1.82, 0, 0x8b8d8f, 48); K.cyl(9.9, 9.9, 0.04, 0, y - 0.03, 0, 0x45494e, 48); const ring = new THREE.RingGeometry(8.4, 9, 56).rotateX(-Math.PI / 2).translate(0, y + 0.03, 0); K.add(ring, 0xf4f4ee); K.box(0.9, 0.02, 7, -2, y + 0.02, 0, 0xf4f4ee); K.box(0.9, 0.02, 7, 2, y + 0.02, 0, 0xf4f4ee); K.box(4, 0.02, 0.9, 0, y + 0.02, 0, 0xf4f4ee); return [K.out()]; },
   bin() { const K = new Kit(); K.cyl(0.24, 0.27, 0.75, 0, 0.08, 0, 0x2f4a3b); for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; K.box(0.05, 0.68, 0.03, Math.sin(a) * 0.275, 0.46, Math.cos(a) * 0.275, 0x24392d, a); } K.cyl(0.3, 0.3, 0.05, 0, 0.83, 0, 0x1c2b23); K.cyl(0.3, 0.12, 0.14, 0, 0.98, 0, 0x1c2b23); for (const s of [-1, 1]) K.cyl(0.02, 0.02, 0.16, s * 0.24, 0.86, 0, 0x1c2b23); return [K.out()]; },
   planter() { const K = new Kit(), s = 0xb9b3a6; K.box(2.4, 0.5, 0.9, 0, 0.25, 0, s); K.box(2.5, 0.08, 0.1, 0, 0.5, 0.45, 0xc6c0b3); K.box(2.5, 0.08, 0.1, 0, 0.5, -0.45, 0xc6c0b3); for (const q of [-1, 1]) K.box(0.1, 0.08, 1, q * 1.2, 0.5, 0, 0xc6c0b3); K.box(2.3, 0.06, 0.8, 0, 0.49, 0, 0x33271c);
@@ -316,8 +319,8 @@ export class PropLayer {
     for (const k of this.K.values()) {
       const n = k.items.length, all = k.im ? [...k.im, ...k.lo, ...k.ti, ...k.shM] : []; if (!n) { for (const im of all) im.count = 0, im.visible = false, im.userData.on = false; continue; }
       if (n > k.cap) { for (const im of all) { this.group.remove(im); im.dispose(); } k.im = []; k.lo = []; k.ti = []; k.shM = []; k.cap = Math.max(4, 2 ** Math.ceil(Math.log2(n)));
-        if (!k.lite) { const T = k.parts.reduce((s, [g]) => s + tris(g), 0); k.lite = T < 3000 && k.key.startsWith('m_') ? k.parts.map(([g, m]) => [lighter(g, 0.6, 0.01), m]) : T > 700 && !PROP[k.key.split('#')[0]].full ? k.parts.map(([g, m]) => { let q = lighter(g, T > 12000 ? 0.12 : 0.25, T > 12000 ? 0.04 : 0.025); if (q === g && !m.map && !m.vertexColors && tris(g) > 600) q = welded(g, 0.1, 0.03); return [q, m]; }) : k.parts; k.same = k.lite.every((p, i) => p[0] === k.parts[i][0]);
-          const big = k.lite.reduce((s, [g]) => s + tris(g), 0) > 2500; k.tiny = !k.same && k.size < 9 && (big || PROP[k.key.split('#')[0]].c === 'cars' || k.key.startsWith('m_')) ? oneSkin(big ? k.parts.map(([g, m]) => [blocky(g, /wheel/i.test(m.name) ? 0.2 : 0.15), m]) : k.parts.map(([g, m]) => [lighter(g, 0.3, 0.022), m])) : null; }   // машины на стоянках: третья копия для дальнего плана
+        if (!k.lite) { const T = k.parts.reduce((s, [g]) => s + tris(g), 0); k.lite = isLamp(k.key) ? lampLod(k.key, k.parts, 1) : T < 3000 && k.key.startsWith('m_') ? k.parts.map(([g, m]) => [lighter(g, 0.6, 0.01), m]) : T > 700 && !PROP[k.key.split('#')[0]].full ? k.parts.map(([g, m]) => { let q = lighter(g, T > 12000 ? 0.12 : 0.25, T > 12000 ? 0.04 : 0.025); if (q === g && !m.map && !m.vertexColors && tris(g) > 600) q = welded(g, 0.1, 0.03); return [q, m]; }) : k.parts; k.same = k.lite.every((p, i) => p[0] === k.parts[i][0]);
+          const big = k.lite.reduce((s, [g]) => s + tris(g), 0) > 2500; k.tiny = isLamp(k.key) ? lampLod(k.key, k.parts, 2) : !k.same && k.size < 9 && (big || PROP[k.key.split('#')[0]].c === 'cars' || k.key.startsWith('m_')) ? oneSkin(big ? k.parts.map(([g, m]) => [blocky(g, /wheel/i.test(m.name) ? 0.2 : 0.15), m]) : k.parts.map(([g, m]) => [lighter(g, 0.3, 0.022), m])) : null; }   // машины на стоянках: третья копия для дальнего плана
         for (const [g, m] of k.parts) this.mesh(k.im, g, m, k.cap, k.same); if (k.same) k.im.forEach(shadowFirst); else { const cut = m => m.alphaTest > 0 || m.userData.depth, sm = (g, m) => { const im = shadowOnly(g, m, k.cap); if (m.userData.depth) im.customDepthMaterial = m.userData.depth; this.group.add(im); k.shM.push(im); }; for (const [g, m] of k.lite) { this.mesh(k.lo, g, m, k.cap, false); if (!m.transparent && cut(m)) sm(g, m); } const H = k.lite.filter(([, m]) => !m.transparent && !cut(m)); if (H.length) sm(k.sil ||= hull(H.map(([g]) => [g, ID]), 0.5, 0.004), H.some(([, m]) => m.side === THREE.DoubleSide) ? SH2 : SHM); } if (k.tiny) for (const [g, m] of k.tiny) this.mesh(k.ti, g, m, k.cap, false); }
       const P0 = PROP[k.key.split('#')[0]], pt = P0.pal || (P0.pt ? PAINT : null), R = k.size / 2, D1 = Math.min(95, 22 + k.size * (k.key.startsWith('m_') && tris(k.parts[0][0]) < 2200 ? 3.4 : 1.2)), D2 = k.tiny ? 72 : 1e9, DS = 80 + R, L = []; for (const o of k.items) { const s = PROP[o.k].sc ? o.sc || 1 : 1, d = Math.hypot(o.x - ex, o.y - ey, o.z - ez); if (d < k.far * s) L.push([d, o]); } L.sort((a, b) => a[0] - b[0]);
       let c = 0, l = 0, y = 0, sh = 0; for (const [d, o] of L) { const near = d < DS; this.m4(o); if (near && !k.same) { for (const im of k.shM) im.setMatrixAt(sh, M4); sh++; } if (!(near && k.same) && d > 25 + R && !seen(w, o.x, o.z, R + 3)) continue; if (k.same || d < D1) { for (const im of k.im) im.setMatrixAt(c, M4); if (pt) for (const im of k.im) if (!P0.pal || im.material.name === 'paint') im.setColorAt(c, pt[(o.v || 0) % 8]); c++; if (near && k.same) sh = c; } else if (d < D2) { for (const im of k.lo) im.setMatrixAt(l, M4); if (pt) for (const im of k.lo) if (!P0.pal || im.material.name === 'paint') im.setColorAt(l, pt[(o.v || 0) % 8]); l++; } else { for (const im of k.ti) im.setMatrixAt(y, M4); if (pt) for (const im of k.ti) im.setColorAt(y, pt[(o.v || 0) % 8]); y++; } }
