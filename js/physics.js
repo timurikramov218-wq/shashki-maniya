@@ -59,7 +59,7 @@ export const TUNE_K = {
 // применить характеристики: момент «полкой», передачи под реальную макс. скорость, аэродинамика под мощность
 export function applyCar(id, stock = false) {
   const C = CAR_SPECS[id] || CAR_SPECS.porsche, S = SPEC, T = (!stock && TUNE[id]) || {}, K = TUNE_K;
-  const hk = K.eng[T.eng || 0], m = C.m - K.wt[T.wt || 0];
+  const hk = K.eng[T.eng || 0], m = C.m - K.wt[T.wt || 0] - (T.cb || 0);   // cb — карбоновые детали
   const vmax0 = C.vmax / 3.6, Pw0 = C.hp * 745.7 * S.eff;
   // сопротивление воздуха: машина без ограничителя упирается в свою макс. скорость (по стоковой мощности — аэродинамика от тюнинга мотора не меняется)
   S.CdA = Math.max(C.m > 2300 ? 0.62 : 0.42, (Pw0 - S.Crr * C.m * G * vmax0 * 1.02) / Math.pow(vmax0 * 1.02, 3));

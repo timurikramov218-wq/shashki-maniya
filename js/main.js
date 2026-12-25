@@ -23,6 +23,8 @@ import { Skids, Smoke } from './fx.js';
 import { SkySystem, CLM } from './sky.js';
 import { DEM } from './dem.js';
 import { PHOTO } from './textures.js';
+import { applyCarbon, freeCarbon, hasPart, carbonKg, PARTS as CB_PARTS } from './carbon.js';
+import { plateText, drawOwn } from './plate.js';
 import { makeTuner, prepTune, untune, loadBay, ENGINES, applyLook, miniShot, miniFree, CALS } from './tuning.js';
 import { makeMechanic } from './mechanic.js';
 import { MapEditor } from './me/editor.js';
@@ -524,18 +526,20 @@ function seal(g, x, y, r, st, S, fam) {
 }
 function plateTex(n) {
   const cv = document.createElement('canvas'); cv.width = 1040; cv.height = 220; const g = cv.getContext('2d');
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  const draw = ok => { drawPlate(g, n, 2, ok ? 'PlateDIN, "Barlow Condensed", Arial, sans-serif' : '"Barlow Condensed", Arial, sans-serif'); tex.needsUpdate = true; };
-  draw(false); plateFont().then(draw);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; let own = null, ready = false;
+  const draw = () => { const f = ready ? 'PlateDIN, "Barlow Condensed", Arial, sans-serif' : '"Barlow Condensed", Arial, sans-serif'; own ? drawOwn(g, own, 2, f, drawPlate) : drawPlate(g, n, 2, f); tex.needsUpdate = true; };
+  tex.userData.set = p => { const q = p?.t ? { t: plateText(p.t), s: p.s === 'uz' ? 'uz' : 'eu' } : null; if (JSON.stringify(q) === JSON.stringify(own)) return; own = q?.t ? q : null; draw(); };
+  draw(); plateFont().then(ok => { ready = ok; draw(); });
   return tex;
 }
+const setPlate = (c, p) => c?.userData.plateTex?.userData.set(p);   // свой номер: { t: текст, s: 'uz' | 'eu' }, пусто — заводской
 function addPlates(c, id) {
   const P = PLATE[id], body = c.userData.body; if (!P || !body) return;
   c.updateMatrixWorld(true);
   // табличка, которая уже есть в модели («LicensePlate», «ManufacturerPlate»), убирается, а номер встаёт ровно на её место
   const all = [], own = []; body.traverse(o => { if (o.isMesh && o.visible) (/(license|manufacturer|number)_?plate/i.test(o.name) ? own : all).push(o); });
   const ray = new THREE.Raycaster(), inv = new THREE.Matrix4().copy(c.matrixWorld).invert(), v = new THREE.Vector3(), mw = new THREE.Matrix4();
-  const tex = plateTex(P.n);
+  const tex = c.userData.plateTex = plateTex(P.n);
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05, roughness: 0.5, metalness: 0, envMapIntensity: 0.4, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 });
   const geo = new THREE.PlaneGeometry(0.52, 0.11);
   for (let [side, y] of [[1, P.f], [-1, P.r]]) {
@@ -917,7 +921,7 @@ const TUNE_UI = [
 const fmtS = x => x == null ? '—' : x.toFixed(2).replace('.', ',') + ' с';
 // Режим тюнинга: машина в центре, крутим её пальцем на 360°. Внизу вкладки, над ними — варианты; слева схема машины:
 // нажал на капот или дверь — открылись. То же самое можно сделать, нажав прямо на машину.
-const TABS = [['paint', 'Цвет'], ['cal', 'Суппорты', 'wheel'], ['eng', 'Двигатель', 'engine'], ['gear', 'Коробка'], ['tire', 'Шины', 'wheel'], ['wt', 'Облегчение']];
+const TABS = [['paint', 'Цвет'], ['cal', 'Суппорты', 'wheel'], ['cb', 'Карбон'], ['num', 'Номер', 'plate'], ['eng', 'Двигатель', 'engine'], ['gear', 'Коробка'], ['tire', 'Шины', 'wheel'], ['wt', 'Облегчение']];
 let tuning = false, txSel = 'paint', autoHood = false;
 const tuner = makeTuner({ canvas: $('game'), camera, getCar: () => car, onPick: tunePick });
 const look = () => (save.look ||= {})[save.car] ||= {};
@@ -934,8 +938,24 @@ function tuneTray() {
   const sw = (opts, key, col) => opts.forEach((o, i) => add(`<i></i><span>${o.n}</span>`, (L[key] || 0) === i, () => { L[key] = i; persist(); applyLook(car, L); tuneTray(); tuneMini(); }, 'tx-s', col(o, i)));
   if (txSel === 'paint') { const cur = save.paint?.[id] || '#f2f2ee'; for (const p of PAINTS) add('<i></i>', p === cur, () => { setPaint(p); tuneTray(); tuneMini(); }, 'tx-s', p === 'orig' ? CHECK : p).setAttribute('aria-label', p === 'orig' ? 'Заводской цвет' : 'Цвет ' + p); }
   else if (txSel === 'cal') sw(CALS, 'cal', o => o.c || CHECK);
+  else if (txSel === 'cb') { const have = CB_PARTS.filter(([k]) => hasPart(id, k)), C = L.cb ||= {}, all = have.every(([k]) => C[k]); add('Весь комплект', all, () => { for (const [k] of have) C[k] = all ? 0 : 1; setCarbon('all'); }, 'tx-o'); for (const [k, n, kg] of have) add(n + `<small>${C[k] ? 'стоит' : kg ? '−' + kg + ' кг' : 'поставить'}</small>`, !!C[k], () => { C[k] = C[k] ? 0 : 1; setCarbon('c_' + k); }, 'tx-o'); }
+  else if (txSel === 'num') numTray(box, L, add);
   else TUNE_UI.find(r => r[0] === txSel)[3].forEach((o, i) => { const [n, d] = o.split(' · '); add(n + (d ? `<small>${d}</small>` : ''), (T[txSel] || 0) === i, () => setTune(txSel, i), 'tx-o'); });
   box.scrollLeft = keep;
+}
+// карбон: детали ставятся и снимаются по одной, капот, крыша и зеркала облегчают машину
+function setCarbon(view) {
+  const id = save.car, C = look().cb, kg = carbonKg(C), T = TUNE[id] ||= {}; if (kg) T.cb = kg; else delete T.cb; if (!Object.values(T).some(Boolean)) delete TUNE[id];
+  persist(); applyCar(id); applyCarbon(car, id, C); tuneTray(); tuneStats(); tuneMini(); mpHello(); tuner.focus(view);
+}
+// свой номер: до 9 букв и цифр, узбекский или европейский вид
+function numTray(box, L, add) {
+  const cur = L.plate || {}, w = document.createElement('label'), inp = document.createElement('input'); w.className = 'tx-num'; inp.value = cur.t || ''; inp.maxLength = 12; inp.placeholder = '01 A 777 AA'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('autocapitalize', 'characters'); inp.setAttribute('aria-label', 'Свой номер'); inp.enterKeyHint = 'done';
+  const put = (t, s) => { t = plateText(t); if (t) L.plate = { t, s }; else delete L.plate; persist(); setPlate(car, L.plate); mpHello(); };
+  inp.oninput = () => { const t = plateText(inp.value), auto = /^\d\d ?[A-Z]/.test(t) || /^\d\d ?\d{3} ?[A-Z]/.test(t) ? 'uz' : 'eu'; put(inp.value, L.plate?.fix ? L.plate.s : auto); marks(); };
+  for (const e of ['keydown', 'keyup']) inp.addEventListener(e, q => { q.stopPropagation(); if (e === 'keydown' && q.key === 'Enter') inp.blur(); }); inp.onblur = () => { inp.value = L.plate?.t || ''; };
+  w.append(inp); box.append(w); const B = [['uz', 'Узбекистан'], ['eu', 'Европа']].map(([s, n]) => [s, add(n, false, () => { if (!L.plate) { inp.focus(); return; } L.plate = { t: L.plate.t, s, fix: 1 }; persist(); setPlate(car, L.plate); mpHello(); marks(); }, 'tx-o')]), Z = add('Заводской', false, () => { put(''); inp.value = ''; marks(); }, 'tx-o');
+  const marks = () => { for (const [s, b] of B) { b.classList.toggle('on', L.plate?.s === s); b.setAttribute('aria-pressed', L.plate?.s === s); } Z.classList.toggle('on', !L.plate); Z.setAttribute('aria-pressed', !L.plate); }; marks();
 }
 // мини-макет: сама машина сверху (снимок настоящей модели), нос вверх, +x машины — слева. Поверх — невидимые зоны нажатия и точки
 const MINI = { w: 168, h: 232 }; let miniT = 0;
@@ -960,7 +980,7 @@ function tuneTab(k) {
   const was = txSel; txSel = k; const f = TABS.find(t => t[0] === k)?.[2], P = car.userData.tune?.parts.engine;
   if (k === 'eng') { if (P && !P.tgt) { tuner.toggle('engine', 1); autoHood = true; } tuner.focus(P ? 'engine' : null); }
   else { if (autoHood && was === 'eng') { tuner.toggle('engine', 0); autoHood = false; }
-    if (f === 'wheel') { tuner.st.wheel = car.userData.wheels.find(w => w.front && w.m.position.x > 0) || car.userData.wheels[0]; tuner.focus('wheel'); } else if (was !== k) tuner.focus(null); }
+    if (f === 'wheel') { tuner.st.wheel = car.userData.wheels.find(w => w.front && w.m.position.x > 0) || car.userData.wheels[0]; tuner.focus('wheel'); } else if (f === 'plate') tuner.focus('plate'); else if (was !== k) tuner.focus(null); }
   tuneUI();
 }
 function tuneUI() {
@@ -972,7 +992,7 @@ function tuneUI() {
 }
 function setTune(k, v) {
   const id = save.car, T = TUNE[id] = Object.assign({}, TUNE[id], { [k]: v });
-  if (!T.eng && !T.tire && !T.wt && !T.gear) delete TUNE[id];
+  if (!T.eng && !T.tire && !T.wt && !T.gear && !T.cb) delete TUNE[id];
   persist(); applyCar(id); tuneTray(); tuneStats();
   if (k === 'eng') mechWork();   // механик подходит к мотору и крутит болты
 }
@@ -1681,9 +1701,9 @@ function labelSprite(col) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true, sizeAttenuation: false }));
   s.scale.set(0.085, 0.024, 1); s.renderOrder = 10; return s;
 }
-function remoteCar(R, id, paint) {
+function remoteCar(R, id, paint, cb, pl) {
   if (!CARS[id]) id = DEF_CAR;
-  const same = R.car === id && R.mesh; R.car = id; R.paint = paint || '#f2f2ee';
+  const same = R.car === id && R.mesh; R.car = id; R.paint = paint || '#f2f2ee'; R.cb = Object.fromEntries(CB_PARTS.map(([k], i) => [k, String(cb || '')[i] === '1'])); R.pl = pl && typeof pl === 'object' ? { t: String(pl.t || '').slice(0, 12), s: pl.s } : null;
   if (same) { remotePaint(R); return; }
   const n = ++R.build;
   const make = () => {
@@ -1702,10 +1722,10 @@ function remoteCar(R, id, paint) {
   else loadModels([[id, CARS[id].url]]).then(make).catch(() => {});
 }
 function remotePaint(R) {
-  const u = R.mesh?.userData; if (!u) return; const p = R.paint;
+  const u = R.mesh?.userData; if (!u) return; const p = R.paint; setPlate(R.mesh, R.pl); applyCarbon(R.mesh, R.car, R.cb);
   (u.paints || []).forEach((m, i) => m.color.copy(p === 'orig' ? u.orig[i] : new THREE.Color(p)));
 }
-function mpHello() { if (mp.live) mp.send({ t: 'hi', car: save.car, paint: save.paint?.[save.car] || '#f2f2ee' }); }
+function mpHello() { if (mp.live) mp.send({ t: 'hi', car: save.car, paint: save.paint?.[save.car] || '#f2f2ee', ...(TUNE_ON && save.look?.[save.car] ? { cb: CB_PARTS.map(([k]) => (save.look[save.car].cb?.[k] ? 1 : 0)).join(''), pl: save.look[save.car].plate } : {}) }); }
 function remoteGone(uid) {
   for (const [k, R] of remotes) {
     if (uid && k !== uid) continue;
@@ -1754,7 +1774,7 @@ function netTick(rdt) {
 let goT = 0; function goLater(m, from) { clearTimeout(goT); goT = setTimeout(() => { if (mp.live) netMsg(m, from); }, 400); }
 function netMsg(m, from) {
   switch (m.t) {
-    case 'hi': remoteCar(remoteOf(from), m.car, m.paint); mpUI(); break;
+    case 'hi': remoteCar(remoteOf(from), m.car, m.paint, m.cb, m.pl); mpUI(); break;
     case 'p': {
       const R = remoteOf(from), was = R.active; R.seen = performance.now();
       R.ts = m.s + m.v * 0.05; R.tu = m.u; R.th = m.h; R.v = m.v; R.active = !!m.a; R.crashed = !!m.c; R.score = m.sc; R.brk = !!m.b; R.tst = m.st || 0; R.trl = m.rl || 0; R.tpt = m.pt || 0; R.hl = m.hl || 0; R.lk = !!m.lk; R.ct = m.ct || 0; R.ck = m.ck ? m.ck.slice() : null; R.fly = m.f || null; R.rid = m.ri || null; R.rp = m.rp || 0; R.rf = m.rf || 0; if (R.w !== (m.w || 0)) { R.w = m.w || 0; R.s = R.ts; R.u = m.u; R.h = m.h; }
@@ -2719,7 +2739,7 @@ function releaseCars(keep) {
 function freeCar(id) {
   const src = MODELS.get(id); if (!src || !CARS[id]) return;
   const c = carCache[id]; if (c === car) return;
-  if (c?.parent) c.parent.remove(c); c?.userData.wheelRig?.free(); c?.userData.gz?.free(); delete carCache[id];
+  if (c?.parent) c.parent.remove(c); c?.userData.wheelRig?.free(); c?.userData.gz?.free(); freeCarbon(c); delete carCache[id];
   const texs = new Set(), mats = new Set();
   const grab = o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) { mats.add(m); for (const k in m) if (m[k]?.isTexture) texs.add(m[k]); } };
   src.traverse(o => { if (o.isMesh) { o.geometry.dispose(); grab(o); } });
@@ -2811,7 +2831,7 @@ function selectCar(id) {
   $('car-name').textContent = CARS[id].name; { const C = CAR_SPECS[id]; $('car-sub').textContent = CARS[id].sub.replace(/ · 0–100 за [\d,]+ с/, '') + (C ? ` · макс. ${C.vmax} км/ч · 0–100 за ${String(C.t100).replace('.', ',')} с` : ''); tuneTag(); }
   if (bounce.on) toggleBounce(); bounce.amp = 0; for (const b of ['btn-bounce', 'btn-bounce2']) $(b).hidden = !CARS[id].bounce;
   setPaint(save.paint?.[id] || '#f2f2ee', false);   // по умолчанию все машины белые
-  if (TUNE_ON) applyLook(c, save.look?.[id]);
+  if (TUNE_ON) { const L = save.look?.[id]; applyLook(c, L); applyCarbon(c, id, L?.cb); setPlate(c, L?.plate); }
   fitMirrors(car, id); putDriver(); mpHello(); releaseCars(id);
 }
 // водитель в машине игрока: кто сидит — кнопка «Водитель» в гараже
@@ -2898,5 +2918,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { duo = new URLSearchParams(location.search).get('m') === 'city' ? 'city' : 'run'; $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { tune: { look: applyLook, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { tune: { look: applyLook, carbon: applyCarbon, plate: setPlate, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, remoteOf, remoteCar, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })().catch(e => { console.error(e); window.__bootSay?.('Ошибка запуска: ' + (e && e.message || e)); });

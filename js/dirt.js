@@ -17,6 +17,19 @@ const NOISE = `
     float drops = smoothstep(0.74, 0.8, dn(p * vec3(26.0, 30.0, 19.0))) * smoothstep(1.5, 0.35, p.y) * smoothstep(0.25, 0.6, k) * uDk.y; m = max(m, drops * 0.9);
     m *= out_ * (1.0 - smoothstep(uDk.z - 0.22, uDk.z + 0.1, p.y + (b - 0.5) * 0.3)); mud = uDk.y * smoothstep(0.35, 0.8, m + low * 0.3); return clamp(m, 0.0, 0.94); }`;
 const SKIP = /cab|seat|leather|carpet|interior|screen|dash|steer|glow|shadow|decal|plate/i;
+// грязь на одном материале (кузов, карбоновые детали)
+export function dirtMat(m, D, wheel) {
+  if (m.userData.dirt) return; const glass = m.transparent && m.opacity < 0.95 || m.transmission > 0; m.userData = { ...m.userData, dirt: 1 }; D.n++;
+  const base = m.onBeforeCompile, key = m.customProgramCacheKey() + '|dirt' + wheel + (glass ? 'g' : ''); m.customProgramCacheKey = () => key;
+  m.onBeforeCompile = function (sh, r) { base.call(m, sh, r); sh.uniforms.uDk = D.k; sh.uniforms.uDw = D.w; sh.uniforms.uDm = D.m;
+    sh.vertexShader = 'uniform mat4 uDm; varying vec3 vDp, vDn;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n{ mat4 q = uDm * modelMatrix; vDp = (q * vec4(transformed, 1.0)).xyz; vDn = mat3(q) * normal; }');
+    let f = 'uniform vec4 uDk; uniform float uDw[2]; varying vec3 vDp, vDn;' + NOISE + '\n' + sh.fragmentShader;
+    f = f.replace('#include <color_fragment>', `#include <color_fragment>\nfloat dMud, dM = dirtAt(vDp, normalize(vDn), ${wheel}.0, dMud); { vec3 dc = mix(vec3(0.225, 0.165, 0.1), vec3(0.1, 0.058, 0.028), dMud) * (0.75 + 0.5 * dn(vDp * 21.0)); ${glass ? 'dM *= 0.42; diffuseColor.a = mix(diffuseColor.a, 1.0, dM * 0.8);' : ''} diffuseColor.rgb = mix(diffuseColor.rgb, dc, dM); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.94, dM);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - dM;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= 1.0 - 0.4 * dM;').replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - dM;\n#endif');
+    sh.fragmentShader = f; };
+  m.needsUpdate = true;
+}
 export function dirtRig(car, id) {
   const u = car.userData; if (u.dirt) return u.dirt; const len = u.len || 4.7, D = u.dirt = { k: { value: new THREE.Vector4(0, 0, 9, len / 2) }, w: { value: [len * 0.29, -len * 0.3] }, m: { value: new THREE.Matrix4() }, n: 0 }, seen = new Set(), W = new Set();
   // где оси: по самим колёсам, если их видно
@@ -24,16 +37,7 @@ export function dirtRig(car, id) {
   car.traverse(o => {
     if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || o.userData.fx) return; const wheel = W.has(o) || /wheel|tyre|tire|rim/i.test(o.name) ? 1 : 0;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      if (!m || seen.has(m) || !m.isMeshStandardMaterial || SKIP.test(m.name) || m.blending !== THREE.NormalBlending || m.visible === false) continue; seen.add(m); if (m.userData.dirt) continue; const glass = m.transparent && m.opacity < 0.95 || m.transmission > 0; m.userData = { ...m.userData, dirt: 1 }; D.n++;
-      const base = m.onBeforeCompile, key = m.customProgramCacheKey() + '|dirt' + wheel + (glass ? 'g' : ''); m.customProgramCacheKey = () => key;
-      m.onBeforeCompile = function (sh, r) { base.call(m, sh, r); sh.uniforms.uDk = D.k; sh.uniforms.uDw = D.w; sh.uniforms.uDm = D.m;
-        sh.vertexShader = 'uniform mat4 uDm; varying vec3 vDp, vDn;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n{ mat4 q = uDm * modelMatrix; vDp = (q * vec4(transformed, 1.0)).xyz; vDn = mat3(q) * normal; }');
-        let f = 'uniform vec4 uDk; uniform float uDw[2]; varying vec3 vDp, vDn;' + NOISE + '\n' + sh.fragmentShader;
-        f = f.replace('#include <color_fragment>', `#include <color_fragment>\nfloat dMud, dM = dirtAt(vDp, normalize(vDn), ${wheel}.0, dMud); { vec3 dc = mix(vec3(0.225, 0.165, 0.1), vec3(0.1, 0.058, 0.028), dMud) * (0.75 + 0.5 * dn(vDp * 21.0)); ${glass ? 'dM *= 0.42; diffuseColor.a = mix(diffuseColor.a, 1.0, dM * 0.8);' : ''} diffuseColor.rgb = mix(diffuseColor.rgb, dc, dM); }`)
-          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.94, dM);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - dM;')
-          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= 1.0 - 0.4 * dM;').replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - dM;\n#endif');
-        sh.fragmentShader = f; };
-      m.needsUpdate = true;
+      if (!m || seen.has(m) || !m.isMeshStandardMaterial || SKIP.test(m.name) || m.blending !== THREE.NormalBlending || m.visible === false) continue; seen.add(m); dirtMat(m, D, wheel);
     }
   }); return D;
 }

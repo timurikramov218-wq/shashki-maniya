@@ -3,6 +3,7 @@ import { HOODS } from './hoods.js';
 import { DOORS } from './doors.js';
 import { cutter, doorShells } from './doorcut.js';
 import { MODELS, loadModels } from './cars.js';
+import { seatCarbon } from './carbon.js';
 
 // Тюнинг: капот снимается ровно по заводским швам модели (hoods.js), под ним — настоящий мотор машины.
 // Мотор лежит отдельным файлом models/eng_ID.glb и грузится только здесь; перед заездом машина снова цельная.
@@ -23,7 +24,7 @@ function split(car, id) {
   body.updateMatrixWorld(true);
   const pivot = new THREE.Group(); if (H) pivot.position.set(0, H.p[0], H.p[1]);
   const key = m => [m[0] + ':' + m[1], m], want = new Map((H?.m || []).map(key)), wd = new Map((D?.m || []).map(key)), cnt = {}, undo = [], under = [], list = []; let found = 0;
-  body.traverse(o => { if (o.isMesh && !o.isSprite) list.push(o); });
+  body.traverse(o => { if (o.isMesh && !o.isSprite && !o.userData.cb) list.push(o); });
   const inv = new THREE.Matrix4().copy(body.matrixWorld).invert();
   // двери: [левая, правая] передние, потом задние; петля — у переднего края (у Rolls-Royce и Purosangue часть дверей распахивается назад)
   const doors = [];
@@ -49,7 +50,7 @@ function split(car, id) {
     if (!hit) continue;
     const at = C ? C.attributes() : g.attributes;
     const mk = j => { const n = new THREE.BufferGeometry(); for (const k in at) n.setAttribute(k, at[k]); n.setIndex(A[j]); if (multi) for (const q of G[j]) n.addGroup(...q); n.boundingSphere = g.boundingSphere || (g.computeBoundingSphere(), g.boundingSphere); n.boundingBox = g.boundingBox; return n; };
-    const rest = mk(0); undo.push(() => { o.geometry = g; rest.dispose(); }); o.geometry = rest;
+    const rest = mk(0); o.userData.g0 = g; undo.push(() => { o.geometry = g; delete o.userData.g0; rest.dispose(); }); o.geometry = rest;
     for (let j = 1; j < NB; j++) if (A[j].length) {
       const m = new THREE.Mesh(mk(j), o.material), to = j === 1 ? pivot : j === 2 ? body : doors[j - 3].pivot; m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.renderOrder = o.renderOrder; m.frustumCulled = o.frustumCulled;
       (j === 2 ? M : new THREE.Matrix4().makeTranslation(-to.position.x, -to.position.y, -to.position.z).multiply(M)).decompose(m.position, m.quaternion, m.scale); to.add(m); if (j === 2) under.push(m); m.userData.own = true;
@@ -153,6 +154,11 @@ export const CALS = [
   { n: 'Заводские' }, { n: 'Красные', c: '#d0101b' }, { n: 'Жёлтые', c: '#f2c200' }, { n: 'Синие', c: '#1f5fe0' },
   { n: 'Чёрные', c: '#1a1b1e' }, { n: 'Зелёные', c: '#1f9a4a' }, { n: 'Оранжевые', c: '#ff6a12' },
 ];
+// откуда смотреть на карбоновые детали и номер: поворот, наклон, расстояние, точка
+const VIEW = {
+  c_hood: [-0.5, 0.5, 5.2, u => [0, 0.8, u.len * 0.25]], c_roof: [-0.7, 0.62, 5.6, u => [0, 1.1, -0.2]], c_mir: [-0.62, 0.22, 3.6, u => [-0.6, 0.95, 0.5]], c_sp: [Math.PI - 0.6, 0.34, 4.6, u => [0, 0.95, -u.len * 0.36]], c_sk: [Math.PI / 2 + 0.35, 0.12, 5, u => [0.5, 0.45, 0]], c_dif: [Math.PI - 0.38, 0.06, 4, u => [0, 0.5, -u.len * 0.42]],
+  plate: [Math.PI, 0.1, 3.6, u => [0, 0.62, -u.len * 0.45]],
+};
 // ---------- режим тюнинга: камера, касания, анимация ----------
 export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
   const st = { on: false, yaw: 0.6, pitch: 0.25, dist: 7, tgt: new THREE.Vector3(0, 0.7, 0), want: null, focus: null, drag: null };
@@ -202,6 +208,7 @@ export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
     else if (P) {
       const w = P.back ? Math.PI : 0, fh = !P.back && P.hinge[2] > P.z; st.want = { yaw: ry + (fh ? 1.95 : w - 0.42), pitch: fh ? 0.8 : 0.62, dist: 4.1, at: [0, P.y - 0.2, P.z] };
     } else if (kind === 'wheel' && st.wheel) { const w = st.wheel.m.position; st.want = { yaw: ry + Math.sign(w.x) * (Math.PI / 2 - Math.sign(w.z) * 0.35), pitch: 0.1, dist: 3, at: [w.x, 0.36, w.z] }; }
+    else if (VIEW[kind]) { const [y, p, d, at] = VIEW[kind]; st.want = { yaw: ry + y, pitch: p, dist: d, at: at(u) }; }
     else st.want = { yaw: st.yaw, pitch: 0.26, dist: 7.2, at: [0, 0.65, 0] };
   }
   function update(dt) {
@@ -240,12 +247,13 @@ export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
 }
 
 // капот отделяется при входе в тюнинг и возвращается на место перед заездом (untune)
-export function prepTune(car, id) {
+export function prepTune(car, id) { const T = prep(car, id); seatCarbon(car); return T; }
+function prep(car, id) {
   const u = car.userData; if (u.tune) return u.tune; if (!u.model) return (u.tune = null);
   try { u.tune = split(car, id); } catch (e) { console.warn('tune split', e); u.tune = null; }
   return u.tune;
 }
-export function untune(car) { const T = car?.userData.tune; if (!T) return; for (const f of T.undo.reverse()) f(); car.userData.tune = null; }
+export function untune(car) { const T = car?.userData.tune; if (!T) return; car.userData.tune = null; seatCarbon(car); for (const f of T.undo.reverse()) f(); }
 
 // ---------- мини-макет: эта же машина, снятая сверху ----------
 // Настоящий кузов в своём цвете; двери и капот — как открыты сейчас. Снимок делается один раз на каждое изменение.
