@@ -356,7 +356,7 @@ export class EdRoads {
       if (n.kind === 'junc' || n.kind === 'end') this.junctionGeo(G, n, corr.set('n' + n.id, []).get('n' + n.id));
     }
     // фонари — модели из набора зданий
-    this.lampPts = lamps; this.sigDirty = this.markDirty = true;
+    this.lampPts = this.ed.hasTc ? lamps.filter(([x, z]) => Math.abs(x + 652.6) > 5.5 || Math.abs(z - 133) > 9) : lamps; this.sigDirty = this.markDirty = true;
     const parts = [];
     this.lampDirty = true;   // сами фонари — модель игрока (двойной фонарь), рисует PropLayer
     for (const m of this.meshes) { this.group.remove(m); m.geometry.dispose(); }

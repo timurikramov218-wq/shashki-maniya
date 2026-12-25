@@ -639,6 +639,7 @@ a.me-chip { display: inline-flex; align-items: center; text-decoration: none; }
 .fuelg .bg { stroke: rgba(10,12,16,0.5); stroke-width: 21; } .fuelg .tr { stroke: rgba(255,255,255,0.2); stroke-width: 13; } .fuelg .lv { stroke: #fff; stroke-width: 13; stroke-linecap: butt; transition: stroke-dasharray 0.25s linear; }
 .fuelg .tk { stroke: rgba(255,255,255,0.65); stroke-width: 2.5; } .fuelg .ic { stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .fuelg.on .lv { stroke: #7dffa0; } .fuelg.low { color: #ff7a5c; } .fuelg.low .lv { stroke: #ff7a5c; }
+.cwash .wtar { display: flex; gap: 8px; margin: 8px 0 6px; justify-content: center; } .cwash button { pointer-events: auto; min-width: 104px; min-height: 52px; padding: 6px 10px; border: 2px solid #fff; border-radius: 10px; background: rgba(255,255,255,0.07); color: #fff; font: 600 14px/1.3 inherit; font-family: inherit; touch-action: manipulation; } .cwash button em { display: block; font: 800 15px/1.2 var(--display); font-style: normal; } .cwash .wbar { display: block; height: 5px; margin-top: 7px; border-radius: 3px; background: rgba(255,255,255,0.18); overflow: hidden; } .cwash .wbar i { display: block; height: 100%; }
 .cdrag.go b { color: #7dffa0; } .cdrag.bad b { color: #ff7a5c; } .cdrag.rec b { color: #ffd257; }
 .cflash { position: absolute; inset: 0; background: #fff; pointer-events: none; animation: cflash 0.4s ease-out forwards; }
 @keyframes cflash { from { opacity: 0.75; } to { opacity: 0; } }

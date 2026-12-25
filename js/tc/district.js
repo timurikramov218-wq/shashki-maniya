@@ -17,7 +17,7 @@ import { Crowd } from './people.js';
 import { seen, turned, caster, uncast, part as upd } from '../me/lod.js';
 import { dist, mouths, joinKey } from './join.js';
 
-const Q = 0.5, X0 = -565, Z0 = -615, NX = 2260, NZ = 2470, TILE = 150;
+const Q = 0.5, X0 = -780, Z0 = -615, NX = 2690, NZ = 2470, TILE = 150;
 const CL = { grass: 1, flower: 2, pave: 3, asph: 4, cyc: 5, play: 6, court: 7, bld: 8, lake: 9, pool: 10, deck: 11 }, LIFT = [0, 0.17, 0.2, 0.12, 0.07, 0.12, 0.12, 0.12, 0.12, -6, -0.1, 0.36], KIND = { grass: 0, flower: 1, asph: 3, cyc: 4, play: 5, court: 6 };
 export const LV = Object.fromEntries(Object.keys(CL).map(k => [k, H0 + LIFT[CL[k]]]));   // высоты покрытий
 export const dec = (r, k = 100) => { const o = []; let x = 0, z = 0; for (let i = 0; i < r.length; i += 2) { x += r[i]; z += r[i + 1]; o.push([x / k, z / k]); } return o; };
@@ -42,7 +42,7 @@ export class District {
     this.B = new Map(); this.P = new Map(); const ring = r => clean(dec(r).reverse(), 1, 0.06);
     for (const [src, dst] of [[d.b, this.B], [d.part, this.P]]) for (const id in src) { const [R, t] = src[id], b = { id: +id, R: ring(R[0]), H: R.slice(1).map(ring), t, raw: R }; if (area(b.R) < 0) b.R.reverse(); b.c = cen(b.R); dst.set(+id, b); if (dst === this.B || t.solo) { if (t.b !== 'roof') { F(R, CL.bld); F(R, 1, this.S); } } }
     this.lake = dec(d.lake[0]).reverse(); F(d.lake, CL.lake); for (const p of d.pool) F(p, CL.pool);
-    { const n = this.mw = 1160, m = 1240, A = this.M = new Uint8Array(n * m), S = d.ring; for (let j = 0; j < m; j++) { const z = Z0 - 5 + j + 0.5, X = []; for (let i = 0, q = S[S.length - 1]; i < S.length; q = S[i++]) { const p = S[i]; if (p[1] > z !== q[1] > z) X.push(p[0] + (q[0] - p[0]) * (z - p[1]) / (q[1] - p[1])); } X.sort((a, b) => a - b); for (let i = 0; i + 1 < X.length; i += 2) A.fill(1, j * n + Math.max(0, Math.ceil(X[i] - X0 + 14.5)), j * n + Math.min(n, Math.floor(X[i + 1] - X0 + 14.5) + 1)); } }
+    { const n = this.mw = 1375, m = 1240, A = this.M = new Uint8Array(n * m); for (const S of this.rings = d.ring2 ? [d.ring, d.ring2] : [d.ring]) for (let j = 0; j < m; j++) { const z = Z0 - 5 + j + 0.5, X = []; for (let i = 0, q = S[S.length - 1]; i < S.length; q = S[i++]) { const p = S[i]; if (p[1] > z !== q[1] > z) X.push(p[0] + (q[0] - p[0]) * (z - p[1]) / (q[1] - p[1])); } X.sort((a, b) => a - b); for (let i = 0; i + 1 < X.length; i += 2) A.fill(1, j * n + Math.max(0, Math.ceil(X[i] - X0 + 14.5)), j * n + Math.min(n, Math.floor(X[i + 1] - X0 + 14.5) + 1)); } }
     this.dk = new Map(); this.decks = d.bridge.map(b => this.deck(b)); this.extra = [];
     ed.ter.over = this;
   }
@@ -69,12 +69,12 @@ export class District {
   sunk(x, z) { return this.cls(x, z) > 0; }
   // твёрдое: стены домов — общая сетка, столбики и деревянная мелочь — круги
   solid(R, v = 1) { this.fill(R, v, this.S); }
-  solids(put, circ) { put({ x: 0, z: 0, F: { G: this.S, q: Q, nx: NX, nz: NZ, x0: X0, z0: Z0, r: 780, h: 200 }, s: 1, c: 1, n: 0, y0: H0 - 2, y1: H0 + 60 }, 780); for (const [x, z, r, y, h] of this.circ) circ(x, z, r, y, h); for (const [x, z, r, w, d, h] of this.boxes || []) put({ x, z, hw: w / 2, hd: d / 2, c: Math.cos(r), n: Math.sin(r), y0: H0 - 1, y1: H0 + h }, Math.hypot(w, d) / 2); }
+  solids(put, circ) { put({ x: 0, z: 0, F: { G: this.S, q: Q, nx: NX, nz: NZ, x0: X0, z0: Z0, r: 900, h: 200 }, s: 1, c: 1, n: 0, y0: H0 - 2, y1: H0 + 60 }, 900); for (const [x, z, r, y, h] of this.circ) circ(x, z, r, y, h); for (const [x, z, r, w, d, h] of this.boxes || []) put({ x, z, hw: w / 2, hd: d / 2, c: Math.cos(r), n: Math.sin(r), y0: H0 - 1, y1: H0 + h }, Math.hypot(w, d) / 2); }
   start = [-70, 214, 1, 0.08];
   light(x, z, r = 9, c = '255,214,150', k = 0.5) { this.lights.push([x, z, r, c, k]); }
 
   // ---------- земля ----------
-  tileOf(R, k = 1) { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const p of R) { a = Math.min(a, p[0]); b = Math.max(b, p[0]); c = Math.min(c, p[1]); d = Math.max(d, p[1]); } return clamp(Math.floor(((a + b) / 2 + 600) / (TILE * k)), 0, 7) * 8 + clamp(Math.floor(((c + d) / 2 + 600) / (TILE * k)), 0, 7); }
+  tileOf(R, k = 1) { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const p of R) { a = Math.min(a, p[0]); b = Math.max(b, p[0]); c = Math.min(c, p[1]); d = Math.max(d, p[1]); } return clamp(Math.floor(((a + b) / 2 + 900) / (TILE * k)), 0, 9) * 8 + clamp(Math.floor(((c + d) / 2 + 600) / (TILE * k)), 0, 7); }
   groundMeshes() {
     const T = new Map(), N = new Map(), buf = (M, k) => { let b = M.get(k); if (!b) M.set(k, b = new Geo(1024)); return b; }, G = this.d.ground, V = p => new THREE.Vector2(p[0], p[1]);
     for (const k in G) for (const q of G[k]) { const pv = k === 'pave', R = (pv ? q.slice(1) : q).map(r => dec(r)), b = buf(T, this.tileOf(R[0], 2)), y = LV[k]; b.k = [pv ? 2 : KIND[k], pv ? q[0] : Math.abs(Math.round(R[0][0][0])) % 7, 0, 0]; let F; try { F = THREE.ShapeUtils.triangulateShape(R[0].map(V), R.slice(1).map(h => h.map(V))); } catch (e) { continue; } const A = R.flat(), i0 = b.n; for (const p of A) b.v(p[0], y, p[1], 0, 1, 0, 0, 0); for (const [i, j, m] of F) { const a = A[i], c = A[j], e = A[m], s = (c[0] - a[0]) * (e[1] - a[1]) - (c[1] - a[1]) * (e[0] - a[0]); s < 0 ? b.t(i0 + i, i0 + j, i0 + m) : b.t(i0 + i, i0 + m, i0 + j); } }
@@ -99,7 +99,7 @@ export class District {
   }
   // свет фонарей и витрин на земле и цоколях ночью: одна картинка на весь район
   lightMap() {
-    const w = 1024, h = 1116, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), W = NX * Q, D = NZ * Q; g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'lighter';
+    const w = 1220, h = 1116, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), W = NX * Q, D = NZ * Q; g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'lighter';
     for (const [x, z, r, col, k] of this.lights) { const u = (x - X0) / W * w, v = (z - Z0) / D * h, R = r / W * w, q = g.createRadialGradient(u, v, 0, u, v, R); for (const [s, a] of [[0, 1], [0.25, 0.72], [0.5, 0.33], [0.75, 0.1], [1, 0]]) q.addColorStop(s, `rgba(${col},${(a * k).toFixed(3)})`); g.fillStyle = q; g.fillRect(u - R, v - R, R * 2, R * 2); }
     // где пятна света сходятся, светлая стена не должна выгорать добела: яркие места прижимаю, слабый свет не меняется
     { const im = g.getImageData(0, 0, w, h), a = im.data, T = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) { const v = i / 255, l = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4, q = l / (1 + 0.95 * l * l + 0.25 * l); T[i] = 255 * (q <= 0.0031308 ? q * 12.92 : 1.055 * q ** (1 / 2.4) - 0.055); } for (let i = 0; i < a.length; i += 4) { a[i] = T[a[i]]; a[i + 1] = T[a[i + 1]]; a[i + 2] = T[a[i + 2]]; } g.putImageData(im, 0, 0); }
@@ -150,13 +150,13 @@ export class District {
     o.rib = d.rib.filter(q => !dec(q[1]).some(p => f(p[0], p[1], 0.4))); o.trees = []; for (let i = 0; i < d.trees.length; i += 5) if (!f(d.trees[i + 1] / 10, d.trees[i + 2] / 10, 1)) o.trees.push(...d.trees.slice(i, i + 5));
   }
   // до края района: внутри — со знаком минус
-  rim(x, z) { return this.gap({ x, z }) > 30 ? 30 : dist(this.d.ring, x, z); }
+  rim(x, z) { return this.gap({ x, z }) > 30 ? 30 : Math.min(...this.rings.map(R => dist(R, x, z))); }
   async build() {
     this.clip(); this.split(); this.fm = facMat(); this.cm = facMat(true); this.gl = glsMat(); const t0 = performance.now(); let last = t0; const step = async (s) => { if (performance.now() - last > 60) { this.flush(); if (s) this.ed.busy(s); await new Promise(r => setTimeout(r, 0)); last = performance.now(); } };
     this.groundMeshes(); await step('Строю Ташкент-Сити: улицы и парк…'); this.water(); await buildAll(this, step); this.flush(); this.pack(); this.ed.busy('Сажаю деревья…'); await this.green(); this.ledM = this.mesh(this.led, this.fm, false); if (this.ledM) this.ledM.name = 'led'; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); for (const G of this.signs.C.values()) this.nearMesh(G, this.fm, 170, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); this.crowd = new Crowd(this, District.X); this.rest(); if (!this.group.parent) this.ed.scene.add(this.group); this.ms = Math.round(performance.now() - t0);
   }
   // сколько от точки до края района (внутри — 0)
-  gap(p) { const b = this.bb ||= this.d.ring.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [1e9, 1e9, -1e9, -1e9]); return Math.hypot(Math.max(b[0] - p.x, 0, p.x - b[2]), Math.max(b[1] - p.z, 0, p.z - b[3])); }
+  gap(p) { const B = this.bb ||= this.rings.map(R => R.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [1e9, 1e9, -1e9, -1e9])); let g = 1e9; for (const b of B) g = Math.min(g, Math.hypot(Math.max(b[0] - p.x, 0, p.x - b[2]), Math.max(b[1] - p.z, 0, p.z - b[3]))); return g; }
   // всё, что видно только вблизи, — одной группой: издалека она выключена целиком. Сетки района стоят на месте — их положение не пересчитывается каждый кадр
   rest() {
     const G = this.nearG = new THREE.Group(); this.nearF = this.near.filter(e => e[2] >= SLEEP); for (const [m, , r] of this.near) if (r < SLEEP) G.add(m); for (const s of this.sets) { G.add(s.I); if (s.C) G.add(s.C); } if (this.beds) G.add(this.beds.group); this.group.add(G); this.group.updateMatrixWorld(true);

@@ -26,6 +26,7 @@ import { loadGrass } from '../grass.js';
 import { Vault, bundled, isAuthor } from './vault.js';
 import { District } from '../tc/district.js';
 import { tcUp, hasMini, held, joins, joinKey, mouths, crosses } from '../tc/join.js';
+import { merge, mirUp } from '../tc/mirup.js';
 import { Share, core, TOKEN_URL, REPO_NAME } from './share.js';
 import { BST, stepH } from './bridge.js';
 import { GX, GZ, EX, EZ, NV, N2, NV1, HM1, clamp, lerp, inMap } from './common.js';
@@ -426,7 +427,7 @@ export class MapEditor {
   }
   // после каждой своей дороги: через сам район вести нельзя (возвращаю как было), а въезд освобождаю от скамеек и машин
   roadDone() {
-    const D = this.tc; if (!D) return true; if (crosses(this.roads, D)) { const s = this.undoS.pop(); if (s) this.restore(s); this.chain = null; this.changed(); this.toast('Внутри Ташкент-Сити улицы уже готовы. Доведи дорогу до крайней улицы — она сама соединится'); return false; }
+    const D = this.tc; if (!D) return true; if (crosses(this.roads, D)) { const s = this.undoS.pop(); if (s) this.restore(s); this.chain = null; this.changed(); this.toast('Внутри Ташкент-Сити и Mirabad Avenue улицы уже готовы. Доведи дорогу до крайней улицы — она сама соединится'); return false; }
     const k = joinKey(this.roads); if (k !== (this.jk ?? D.jk)) { if (k.length > (this.jk ?? D.jk).length) this.toast('Дорога соединена с Ташкент-Сити'); this.jk = k; this.mouthChk = true; } return true;
   }
   // скамейки, урны и припаркованные машины с места въезда — убрать
@@ -803,22 +804,23 @@ export class MapEditor {
     return { v: 2, app: APP2, name: this.name, saved: new Date().toISOString(), map: { size: (NV - 1) * 4, grid: 4, n: NV, x0: GX, z0: GZ, water: 0, heightUnit: 0.1, h: 'deflate-raw int16, row deltas', p: 'deflate-raw uint8 x4: rock, grassrock, dry, sand' },
       legend: { objs: '[id, kind, x, z, rotY, seed, w, d, floors, scale, variant, text?]; fields (kinds a_*): w, d — full size in units of 4 m', nodes: '[id, x, z, trafficLight]', edges: '[id, nodeA, nodeB, type, lamps, tunnel?, bridgeStyle? (1 beam, 2 arch, 3 suspension, 4 cable-stayed, 5 truss, 6 stone viaduct), bridgeHeight?]', kinds: Object.fromEntries([...Object.entries(BLD).map(([k, b]) => [k, b.name]), ...Object.entries(NAT).map(([k, b]) => [k, b.name]), ...Object.entries(PROP).map(([k, b]) => [k, b.n]), ...Object.entries(RT).map(([k, b]) => [k, b.name])]) },
       stats: this.stats(), cam: [Math.round(this.cam.x), Math.round(this.cam.z), Math.round(this.cam.dist), +this.cam.yaw.toFixed(2), +this.cam.pitch.toFixed(2), this.cam.top ? 1 : 0, +this.cam.p3.toFixed(2)],
-      lights: 1, oaks: 2, farm: 1, resort: 2, street: 1, park: 1, signs: 3, gas: 2, ...(this.hasTc ? { tc: 1 } : {}), ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
+      lights: 1, oaks: 2, farm: 1, resort: 2, street: 1, park: 1, signs: 3, gas: 2, ...(this.hasTc ? { tc: 1, mir: 1 } : {}), ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
   }
   async apply(d) {
     if (!isMap(d)) throw new Error('не тот файл');
     this.loading = true; try {
       const [q, g] = await this.norm(d); this.tc?.dispose(); this.tc = null; this.hasTc = this.slot === 'city' && !!q.tc; if (this.hasTc) this.tc = new District(this, (await this.tash()).tc);
-      await this.apply0(q, g); if (q !== d) this.tcN = 1; if (this.hasTc) await this.tc.build(); return q;
+      await this.apply0(q, g); if (q !== d) this.tcN = d.tc ? 2 : 1; if (this.hasTc) await this.tc.build(); return q;
     } finally { this.loading = false; this.graphDirty = true; }
   }
   // данные района Ташкент-Сити: одни и те же для отдельной карты и для города
-  tash() { return this.tj ||= (async () => { for (let k = 0; ; k++) try { return JSON.parse(await bundled('tashkent')); } catch (e) { if (k > 1) { this.tj = null; e.net = true; throw e; } await new Promise(r => setTimeout(r, 800)); } })(); }
+  tash() { return this.tj ||= (async () => { for (let k = 0; ; k++) try { const [a, b] = await Promise.all([bundled('tashkent'), bundled('mirabad')]); return merge(JSON.parse(a), JSON.parse(b)); } catch (e) { if (k > 1) { this.tj = null; e.net = true; throw e; } await new Promise(r => setTimeout(r, 800)); } })(); }
   // город из прежнего файла: на месте мини-города встаёт Ташкент-Сити, город переезжает на большую карту. Совсем старый файл сначала доводится до последней версии
   async norm(d) {
+    if (this.slot === 'city' && d.tc && !d.mir) return mirUp(d, await land(d), await this.tash());   // рядом с Ташкент-Сити строится Mirabad Avenue
     if (this.slot !== 'city' || d.app !== APP1 || !hasMini(d)) return [d, null]; const t = await this.tash();
     if (!(d.lights && d.oaks > 1 && d.farm && d.resort > 1 && d.street && d.park && d.signs > 2 && d.gas > 1)) { this.tc?.dispose(); this.tc = null; this.hasTc = false; await this.apply0(d); this.litN = this.oakN = this.farmN = this.resN = this.strN = this.medN = this.parkN = this.sgnN = this.chvN = this.azsN = 0; d = await this.serialize(); }
-    return tcUp(d, await land(d), t);
+    return mirUp(...tcUp(d, await land(d), t), t);
   }
   async apply0(d, g) {
     const T = this.ter, { H, P } = g || await land(d); T.unpackH(H); T.P.set(P);
@@ -907,7 +909,7 @@ export class MapEditor {
       <div class="me-row"><a class="me-chip" href="${TOKEN_URL}" target="_blank" rel="noopener">Создать ключ</a></div><input class="me-in me-tok" type="password" autocomplete="off" placeholder="github_pat_…"><button class="me-big" data-a="m:shon">Подключить</button><small class="me-sh"></small><div class="me-sep"></div>`;
   }
   shareSt(m) { const e = this.$('.me-sh'), S = this.share; if (e) e.textContent = m || (!S.token ? '' : S.err ? 'Пока не отправилось: ' + S.err + '. Попробую ещё раз через минуту' : S.busy || S.next ? 'Отправляю…' : S.at ? 'Все видят твой город. Отправлен в ' + new Date(S.at).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' }) : 'Подключено: правки отправляются сами'); if (S.err && !this.shWarn) { this.shWarn = true; this.toast('Правки пока не видны другим: ' + S.err); } if (!S.err) this.shWarn = false; }
-  lit() { if (this.tcN) { this.tcN = 0; this.toast('Вместо мини-города теперь стоит Ташкент-Сити. Веди к нему свои дороги — они соединятся сами'); this.saveLocal(true); } if (this.azsN) { this.toast('Заправки расставлены по-новому: четыре, далеко друг от друга'); this.azsN = 0; this.saveLocal(); } if (this.chvN) { this.chvN = 0; this.saveLocal(); } if (this.parkN || this.medN || this.sgnN) { this.toast((this.parkN ? 'Парк построен между новыми проспектами. ' : '') + (this.medN ? 'Деревьев между дорог посажено: ' + this.medN + '. ' : '') + (this.sgnN ? 'Знаков и щитов на дорогах: ' + this.sgnN : '')); this.parkN = this.medN = this.sgnN = 0; this.saveLocal(); }
+  lit() { if (this.tcN) { this.toast(this.tcN > 1 ? 'Рядом с Ташкент-Сити построен квартал Mirabad Avenue с мойкой Black Star' : 'Вместо мини-города теперь стоит Ташкент-Сити. Веди к нему свои дороги — они соединятся сами'); this.tcN = 0; this.saveLocal(true); } if (this.azsN) { this.toast('Заправки расставлены по-новому: четыре, далеко друг от друга'); this.azsN = 0; this.saveLocal(); } if (this.chvN) { this.chvN = 0; this.saveLocal(); } if (this.parkN || this.medN || this.sgnN) { this.toast((this.parkN ? 'Парк построен между новыми проспектами. ' : '') + (this.medN ? 'Деревьев между дорог посажено: ' + this.medN + '. ' : '') + (this.sgnN ? 'Знаков и щитов на дорогах: ' + this.sgnN : '')); this.parkN = this.medN = this.sgnN = 0; this.saveLocal(); }
     if (this.resN || this.strN) { this.toast((this.resN ? 'Курорт на восточном берегу убран. ' : '') + (this.strN ? 'На улицах новые скамейки, гидранты и другие мелочи' : '')); this.resN = this.strN = this.farmN = 0; this.saveLocal(); return; }
     if (this.farmN) { this.toast('Ферма на острове достроена: дорожки, двор, ровные поля'); this.farmN = 0; this.saveLocal(); }
     if (this.oakN) { this.toast('Липы и пальмы между дорог посажены: ' + this.oakN); this.oakN = 0; this.saveLocal(); }

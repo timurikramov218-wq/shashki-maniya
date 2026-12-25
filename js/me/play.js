@@ -5,6 +5,7 @@ import { Body, massOf } from './phys.js';
 import { TREE, TIMES, RADAR, led } from './sea.js';
 import { RT } from './roads.js';
 import { Fuel } from './fuel.js';
+import { Wash } from './wash.js';
 const D402 = 402.3, D201 = 201.2, AX = new THREE.Vector3(), ID = new THREE.Matrix4(), WHITE = new THREE.Color(1, 1, 1);
 const sec = t => t.toFixed(3), all = v => { for (const k in TREE) TREE[k] = 0; Object.assign(TREE, v); };
 
@@ -15,9 +16,9 @@ export class Play {
     // старт: ёлки у драг-дороги; ёлка смотрит на гонщика
     for (const c of e.roads.CH) { if (c.t !== 'drag') continue; const P = c.p, len = P[P.length - 1].s, tr = L.filter(o => o.k === 'd_tree').map(o => { let b = null, bd = 14; for (const p of P) { const d = Math.hypot(p.x - o.x, p.z - o.z); if (d < bd) { bd = d; b = p; } } return b && { p: b, o }; }).filter(Boolean)[0];
       const f = tr ? (Math.sin(tr.o.r) * tr.p.dx + Math.cos(tr.o.r) * tr.p.dz < 0 ? 1 : -1) : 1, s = tr ? tr.p.s - 12 * f : 30, at = P.reduce((a, b) => Math.abs(b.s - s) < Math.abs(a.s - s) ? b : a), k = s - at.s; if (f > 0 ? len - s < 210 : s < 210) continue; this.lines.push({ x: at.x + at.dx * k, z: at.z + at.dz * k, dx: at.dx * f, dz: at.dz * f, w: RT.drag.hwO, long: (f > 0 ? len - s : s) > D402 + 25 }); }
-    this.reset(); (this.fuel ||= new Fuel(this)).enter();
+    this.reset(); (this.fuel ||= new Fuel(this)).enter(); (this.wash ||= new Wash(this)).enter();
   }
-  leave() { this.reset(); this.fuel?.leave(); while (this.fly.length) this.gone(0); this.c.phys.clear(); for (const j of this.jets) this.c.scene.remove(j.m); this.jets = []; }
+  leave() { this.reset(); this.fuel?.leave(); this.wash?.leave(); while (this.fly.length) this.gone(0); this.c.phys.clear(); for (const j of this.jets) this.c.scene.remove(j.m); this.jets = []; }
   reset() { this.st = 'off'; all({}); this.show(null); }
   // строка заезда поверх игры
   show(h, cls = '') { let b = this.el; if (!b) { b = this.el = document.createElement('div'); b.className = 'cdrag'; document.getElementById('hud').append(b); } if (h === null) { b.hidden = true; this.html = null; return; } b.hidden = false; if (h !== this.html) { b.innerHTML = this.html = h; b.className = 'cdrag ' + cls; } }
@@ -62,7 +63,7 @@ export class Play {
   // после шага физики — поставить сбитые предметы туда, где они сейчас
   move() { for (const f of this.fly) if (!f.b.sleep || !f.set) { this.set(f); f.set = f.b.sleep; } }
   update(dt, x, z, P) {
-    if (dt <= 0) return; P._fx = Math.sin(P.psi); P._fz = Math.cos(P.psi); if (this.lines?.length) this.drag(dt, x, z, P); this.fuel?.update(dt, x, z, P); const v = Math.abs(P.vx) * 3.6;
+    if (dt <= 0) return; P._fx = Math.sin(P.psi); P._fz = Math.cos(P.psi); if (this.lines?.length) this.drag(dt, x, z, P); this.fuel?.update(dt, x, z, P); this.wash?.update(dt, x, z, P); const v = Math.abs(P.vx) * 3.6;
     // табло «ваша скорость»: ближайшее впереди
     if (this.rad?.length && (this.rT = (this.rT || 0) - dt) < 0) { this.rT = 0.15; let on = false; for (const o of this.rad) { const dx = o.x - x, dz = o.z - z, d = Math.hypot(dx, dz); if (d < 110 && dx * P._fx + dz * P._fz > 0) on = true; } const n = on ? Math.round(v) : -1; if (n !== this.rN) { this.rN = n; led(RADAR, [[n < 0 ? '--' : '' + n, n > 62 ? '#ff4030' : '#5dff7a']]); } }
     // камера снимает превышение
