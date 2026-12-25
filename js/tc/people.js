@@ -246,7 +246,7 @@ export class Crowd {
   // машина игрока стоит на пути: обойти с той стороны, где есть место
   skirt(p, C, t, lo, hi) {
     if (Math.abs(C.v) > 3 || Math.abs(C.x - p.x) + Math.abs(C.z - p.z) > 9) return null; const e = p.e; this.at(e, p.s, 0, Q); const tx = Q.nz * p.dir, tz = -Q.nx * p.dir; let a = 1e9, b = -1e9, u0 = 1e9, u1 = -1e9; for (const f of [1, -1]) for (const g of [1, -1]) { const x = C.x + C.fx * f * C.len / 2 - C.fz * g * C.wid / 2 - Q.x, z = C.z + C.fz * f * C.len / 2 + C.fx * g * C.wid / 2 - Q.z, s = x * tx + z * tz, u = x * Q.nx + z * Q.nz; a = Math.min(a, s); b = Math.max(b, s); u0 = Math.min(u0, u); u1 = Math.max(u1, u); } if (b < -0.35 || a > 4.2) return null; u0 -= 0.42; u1 += 0.42; if ((t < u0 || t > u1) && (p.u < u0 || p.u > u1) && (t < u0) === (p.u < u0)) return null;
-    let q = null; const c = [u0, u1].sort((m, n) => Math.abs(m - p.u) - Math.abs(n - p.u)); for (const m of c) if (m >= lo - 0.05 && m <= hi + 0.05) { q = m; break; } if (q === null) for (const m of c) { const x = Q.x + Q.nx * m, z = Q.z + Q.nz * m; if (this.D.cls(x, z) !== 8 && !this.hard(this.around(this.C, x, z, 0.4), x, z, 0.25)) { q = m; break; } } if (q === null) return [p.u, true]; return [q, a < 0.75 && p.u > u0 + 0.12 && p.u < u1 - 0.12];
+    let q = null; const c = [u0, u1].sort((m, n) => Math.abs(m - p.u) - Math.abs(n - p.u)); for (const m of c) if (m >= lo - 0.05 && m <= hi + 0.05) { q = m; break; } if (q === null) for (const m of c) { const x = Q.x + Q.nx * m, z = Q.z + Q.nz * m; if (this.D.cls(x, z) !== 8 && !this.car(this.C, x, z) && !this.hard(this.around(this.C, x, z, 0.4), x, z, 0.25)) { q = m; break; } } if (q === null) return [p.u, true]; return [q, a < 0.75 && p.u > u0 + 0.12 && p.u < u1 - 0.12];
   }
   // спутник: рядом с ведущим, на узком месте — следом
   follow(p, dt) {
@@ -258,10 +258,22 @@ export class Crowd {
 
   // ---------- машина игрока ----------
   danger(p, C) { const a = Math.abs(C.v); if (a < 2.2) return 0; const g = C.v < 0 ? -1 : 1, rx = p.x - C.x, rz = p.z - C.z, l = (rx * C.fx + rz * C.fz) * g; if (l < -3 || l > a * 1.55 + 3.6) return 0; const s = -rx * C.fz + rz * C.fx, w = C.wid / 2 + 0.72 + Math.min(0.7, a * 0.02); return Math.abs(s) < w ? (s || 1e-3) : 0; }
+  // проезжая часть улицы (тротуар, трава и дворы — нет)
+  car(C, x, z, m = 0.25) { return this.D.cls(x, z) === 0 && C.onLane(x, z, H0, m); }
+  // куда отбежать: от дороги, мимо препятствий и так, чтобы уйти с пути машины. С дороги (переход) — к ближайшему тротуару
+  away(p, C, city) {
+    const X = p.x, Z = p.z, v = Math.abs(C.v), g = C.v < 0 ? -1 : 1, hx = C.fx * g, hz = C.fz * g, l = (X - C.x) * hx + (Z - C.z) * hz, s = -(X - C.x) * hz + (Z - C.z) * hx, w = C.wid / 2 + 0.72 + Math.min(0.7, v * 0.02) + 0.15, on = this.car(city, X, Z, 0), L = this.around(city, X, Z, 6), T = Math.max(0, l - C.len / 2) / Math.max(v, 1);
+    let rx = 0, rz = 0; if (!on) for (let i = 0; i < 16; i++) { const a = i * P2 / 16, x = Math.sin(a), z = Math.cos(a); for (let d = 0.5; d <= 9; d += 0.5) if (this.car(city, X + x * d, Z + z * d)) { const k = 1 / (d + 0.5); rx += x * k; rz += z * k; break; } } const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;   // где дорога
+    let best = -1e9, bx = 0, bz = 0; for (let i = -9; i <= 9; i++) {
+      const a = i * Math.PI / 12, c = Math.cos(a), n = Math.sin(a), x = hx * c - hz * n, z = hz * c + hx * n; let d = 0, r = 0; for (let q = 0.4; q <= (on ? 12 : 5.6); q += 0.4) { const px = X + x * q, pz = Z + z * q, k = this.D.cls(px, pz); if (k > 6 && k < 11 || q < 6 && this.hard(L, px, pz, 0.24)) break; if (this.car(city, px, pz)) { if (!on || r < q - 0.5) break; r = q; } d = q; }
+      const sn = n < 0 ? -1 : 1, need = Math.max(0, w - s * sn), can = d * Math.abs(n), t = need / (4.1 * Math.max(0.05, Math.abs(n))) + 0.12, cross = s * sn < 0; let e = can >= need ? 10 - 1.5 * Math.min(4, t) : 5 * can / need; if (cross && t > T) e -= 9; e += Math.min(d, 4) * 0.4 - (x * rx + z * rz) * 6; if (on) e -= r * 0.7; if (p.fs) e += (x * p.fx + z * p.fz) * 1.2; if (d < 0.4) e -= 12;
+      if (e > best) { best = e; bx = x; bz = z; } } p.fx = bx; p.fz = bz; p.fs = 1; p.fr = 0.22;
+  }
   flee(p, dt, C, city) {
-    const s = C ? this.danger(p, C) : 0; p.ft += dt; if (s && !p.fs) { const sd = Math.sign(s), w = q => { for (const r of [0.9, 1.8]) { const x = p.x - C.fz * q * r, z = p.z + C.fx * q * r; if (this.D.cls(x, z) === 8 || this.hard(this.around(city, x, z, 0.4), x, z, 0.24)) return true; } return false; }; p.fs = Math.abs(s) < 0.5 && w(sd) && !w(-sd) ? -sd : sd; p.ft = 0; }
-    if (s) p.ft = Math.min(p.ft, 0.15); const run = p.ft < 0.55, v = run ? 4.3 : 0; p.vc += (v - p.vc) * Math.min(1, dt * (run ? 11 : 7));
-    if (C && run) { const g = C.v < 0 ? -0.3 : 0.3; let x = -C.fz * p.fs + C.fx * g, z = C.fx * p.fs + C.fz * g; const l = Math.hypot(x, z) || 1; p.fx = x / l; p.fz = z / l; } if (p.fx === undefined) { p.fx = 0; p.fz = 0; } p.x += p.fx * p.vc * dt; p.z += p.fz * p.vc * dt; city.near(p.x, p.z, 0.26, H0 + 0.2, (nx, nz, d) => { p.x += nx * d; p.z += nz * d; });
+    const s = C ? this.danger(p, C) : 0; p.ft += dt; p.fr -= dt; if (s && (!p.fs || p.fr <= 0)) { if (!p.fs) p.ft = 0; this.away(p, C, city); }
+    if (s) p.ft = Math.min(p.ft, 0.15); let run = p.ft < 0.55; if (p.fx === undefined) { p.fx = 0; p.fz = 0; }
+    if (run && !this.car(city, p.x, p.z, 0) && this.car(city, p.x + p.fx * 0.4, p.z + p.fz * 0.4)) { if (s) this.away(p, C, city); if (this.car(city, p.x + p.fx * 0.4, p.z + p.fz * 0.4)) { run = false; p.vc = 0; } }   // у бордюра — стоп
+    const v = run ? 4.3 : 0; p.vc += (v - p.vc) * Math.min(1, dt * (run ? 11 : 7)); p.x += p.fx * p.vc * dt; p.z += p.fz * p.vc * dt; city.near(p.x, p.z, 0.26, H0 + 0.2, (nx, nz, d) => { p.x += nx * d; p.z += nz * d; });
     if (run) this.turn(p, Math.atan2(p.fx, p.fz), dt, 13); else if (C) this.turn(p, Math.atan2(C.x - p.x, C.z - p.z), dt, 4); this.play(p, run ? p.K.run : p.vc > 0.5 ? p.K.walk0 : p.id === p.K.text || p.id === p.K.call ? p.K.look : p.id, run ? 0.12 : 0.3);
     if (p.ft > 1.7 + p.q * 2.2) { p.fs = 0; p.mode = p.home ? 5 : 0; if (p.e) { const e = p.e; let b = 0, bd = 1e9; for (let i = 0; i <= e.n; i++) { const d = (e.x[i] - p.x) ** 2 + (e.z[i] - p.z) ** 2; if (d < bd) { bd = d; b = i; } } const tx = e.nz[b], tz = -e.nx[b], g = (p.x - e.x[b]) * tx + (p.z - e.z[b]) * tz; p.s = b * e.st + g; p.u = (p.x - e.x[b]) * e.nx[b] + (p.z - e.z[b]) * e.nz[b]; p.uv = 0; p.nx = null; } p.vc = 0; }
   }

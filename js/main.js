@@ -1726,6 +1726,7 @@ function netTick(rdt) {
   }
   if (!WM && mp.role === 'host' && friends().length && (trT -= rdt) <= 0) { trT = 0.1; mp.send({ t: 'tr', r: traffic.snap() }); }
 }
+let goT = 0; function goLater(m, from) { clearTimeout(goT); goT = setTimeout(() => { if (mp.live) netMsg(m, from); }, 400); }
 function netMsg(m, from) {
   switch (m.t) {
     case 'hi': remoteCar(remoteOf(from), m.car, m.paint); mpUI(); break;
@@ -1740,11 +1741,11 @@ function netMsg(m, from) {
     case 'go':
       if (m.b === 'city') {
         if (WM?.isCity && playing) return; if (playing || wreck > 0 || !$('over').hidden || med?.on) { note('Друзья поехали в открытый мир — выйди в меню и догоняй'); return; }
-        if (!garage || !worldReady || cityBusy || document.getElementById('boot')) return; if (tuning) closeTune(); if (picking) closePicker(); $('mpm').hidden = $('dragm').hidden = true; duo = 'city'; note('Друзья едут в открытый мир — поехали!'); startCity('city'); return; }
+        if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { goLater(m, from); return; } if (tuning) closeTune(); if (picking) closePicker(); $('mpm').hidden = $('dragm').hidden = true; duo = 'city'; note('Друзья едут в открытый мир — поехали!'); startCity('city'); return; }
       if (!BIOMES[m.b] || WM) return;
       if (playing) { if (mp.role === 'guest' && performance.now() - runAt < 2500) { save.start = m.b; startRun(true); } return; }
       if (!$('over').hidden || wreck > 0) { note('Друзья поехали — жми «Ещё заезд», окажешься рядом'); return; }
-      if (!garage || !worldReady) return;
+      if (!garage || !worldReady || document.getElementById('boot')) { goLater(m, from); return; }
       save.start = m.b; persist(); $('mpm').hidden = true; note('Друзья стартовали — поехали!'); startRun(true); break;
     case 'race': if (!garage || !worldReady || document.getElementById('boot') || !m.def) return; raceGo(m, false); break;
     case 'tr': if (mp.role === 'guest' && from === mp.host_ && onRoad() && !WM) traffic.apply(m.r, 0.06, P.s); break;
@@ -1797,6 +1798,7 @@ function mpUI(msg) {
   const cars = [...remotes.values()].filter(R => R.car && CARS[R.car]).map(R => CARS[R.car].name);
   $('mp-st').textContent = mp.live ? 'В комнате ' + n + ' из ' + MAX_PLAYERS + (cars.length ? ' · ' + cars.join(', ') : '') + (n < MAX_PLAYERS ? ' — можно позвать ещё' : '')
     : mp.role === 'host' ? (mp.code ? 'Скажи друзьям этот код и жди…' : 'Создаём комнату…') : 'Подключаемся…';
+  if (mp.live && ![...mp.peers.keys()].some(k => !mp.isAway(k))) $('mp-st').textContent = 'Друг в комнате, но свернул игру — ждём, когда вернётся';
   $('mp-share').hidden = !(mp.code && n < MAX_PLAYERS);
   if (msg !== undefined) $('mp-msg').textContent = msg;
   $('mp-t').textContent = mp.live ? 'Онлайн · ' + n : mp.role === 'host' && mp.code ? 'Код ' + mp.code : 'Онлайн';
@@ -1809,16 +1811,19 @@ function mpUI(msg) {
 mp.on.status = t => mpUI(t === 'wait' ? '' : t);
 mp.on.open = () => { mpUI(''); mpHello(); note('Друг подключился · в комнате ' + mp.count + ' из ' + MAX_PLAYERS); };
 mp.on.msg = netMsg;
+mp.on.away = (uid, off) => { const R = remotes.get(uid); if (R && off) { R.v = 0; R.ts = R.s; R.tu = R.u; } note(off ? 'Друг свернул игру — ждём его' : 'Друг вернулся'); mpUI(); };
 mp.on.drop = uid => { const R = remotes.get(uid); if (R && (R.car || R.active)) note('Друг отключился'); remoteGone(uid); mpUI(); };
 $('btn-mp').onclick = () => { $('mpm').hidden = false; mpUI(); };
 $('mp-close').onclick = () => { $('mpm').hidden = true; }; $('mp-play').onclick = () => { if (duo === null) duo = friendInCity() ? 'city' : 'run'; duoGo(); };
-$('mp-host').onclick = () => { mp.host(); mpUI(''); };
-$('mp-go').onclick = () => { mp.join($('mp-code').value); mpUI(); };
+// на странице внутри Claude сеть закрыта — играть вместе можно только на сайте
+const netOk = () => { if (!window.__EXT) return true; mpUI('Здесь игра по сети не работает. Открой игру на сайте: timurikramov218-wq.github.io/shashki-maniya'); return false; };
+$('mp-host').onclick = () => { if (!netOk()) return; mp.host(); mpUI(''); };
+$('mp-go').onclick = () => { if (!netOk()) return; mp.join($('mp-code').value); mpUI(); };
 $('mp-code').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('mp-go').click(); });
 $('mp-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); });
 $('mp-leave').onclick = () => { mp.close(); remoteGone(); mpUI(''); };
 $('mp-share').onclick = async () => {
-  const url = location.origin + location.pathname + '?room=' + mp.code, text = 'Погнали шашковать вместе (до ' + MAX_PLAYERS + ' человек)! Код комнаты: ' + mp.code;
+  const url = location.origin + location.pathname + '?room=' + mp.code + (duo === 'city' ? '&m=city' : ''), text = (duo === 'city' ? 'Погнали кататься по городу вместе (до ' : 'Погнали шашковать вместе (до ') + MAX_PLAYERS + ' человек)! Код комнаты: ' + mp.code;
   try { if (navigator.share) { await navigator.share({ title: 'Шашки Мания', text, url }); return; } } catch { return; }
   try { await navigator.clipboard.writeText(url); $('mp-msg').textContent = 'Ссылка скопирована'; } catch { $('mp-msg').textContent = url; }
 };
@@ -2854,6 +2859,6 @@ function saveForNext() {
   worldP.then(async () => { for (let i = 0; i < 8; i++) { const L = WORLD.filter(([id]) => !MODELS.has(id)); if (!L.length) return; await new Promise(r => setTimeout(r, 12000)); await loadModels(L.filter(([id]) => !MODELS.has(id))); } });
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
-  { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
+  { const room = new URLSearchParams(location.search).get('room'); if (room) { duo = new URLSearchParams(location.search).get('m') === 'city' ? 'city' : 'run'; $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
   window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { driverInfo, tickDriver, eyeShift, tickCab, tickGle, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })().catch(e => { console.error(e); window.__bootSay?.('Ошибка запуска: ' + (e && e.message || e)); });

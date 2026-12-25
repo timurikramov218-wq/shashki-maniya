@@ -10,17 +10,21 @@ const fb = () => fbP || (fbP = (async () => {
   if (!window.firebase) { await script(B + 'app-compat.js'); await Promise.all([script(B + 'auth-compat.js'), script(B + 'database-compat.js')]); }
   const app = firebase.apps.find(a => a.name === 'sm') || firebase.initializeApp(FB_CFG, 'sm');
   const auth = app.auth(), u = auth.currentUser || (await auth.signInAnonymously()).user;
-  return { db: app.database(), uid: u.uid };
+  const db = app.database(); db.ref('.info/serverTimeOffset').on('value', s => { mp.skew = s.val() || 0; });
+  return { db, uid: u.uid };
 })().catch(e => { fbP = null; throw e; }));
 const newCode = () => Array.from({ length: 4 }, () => ABC[Math.floor(Math.random() * ABC.length)]).join('');
+// игрок свернул игру (ушёл в мессенджер отправить код) — место за ним держится: связь закрылась → на сервере остаётся пометка off
+const AWAY = 15 * 60e3, SILENT = 90e3;
 const NETERR = 'Нет связи с сервером. Проверь интернет.';
 
 export const MAX_PLAYERS = 4;
 export const mp = {
   role: null, code: '', base: null, me: null, uid: null, host_: null,
   peers: new Map(),   // uid → { first, last, inN }
-  on: { status() {}, open() {}, msg() {}, drop() {} },
+  on: { status() {}, open() {}, msg() {}, drop() {}, away() {} },
   out: { p: null, tr: null, ev: [], n: 0, dirty: {} }, iv: 0,
+  T: 0, skew: 0,
   get live() { return this.peers.size > 0; },
   get count() { return this.peers.size + (this.me ? 1 : 0); },
   async host() {
@@ -30,7 +34,7 @@ export const mp = {
     for (let i = 0; i < 5; i++) {
       const code = newCode(), sn = await F.db.ref('rooms/sm' + code + '/players').once('value').catch(() => null);
       if (!sn) { this.fail(NETERR); return; }
-      if (!sn.exists()) { this.code = code; break; }
+      if (!Object.values(sn.val() || {}).some(v => v && this.fresh(v))) { this.code = code; break; }
     }
     if (!this.code) { this.fail('Не удалось создать комнату'); return; }
     await this.enter(F);
@@ -43,19 +47,28 @@ export const mp = {
     let F; try { F = await fb(); } catch { this.fail(NETERR); return; }
     const sn = await F.db.ref('rooms/sm' + code + '/players').once('value').catch(() => null);
     if (!sn) { this.fail(NETERR); return; }
-    const ps = Object.entries(sn.val() || {}).filter(([k, v]) => k !== F.uid && v && Date.now() - (v.ts || 0) < 60000);
+    const ps = Object.entries(sn.val() || {}).filter(([k, v]) => k !== F.uid && v && this.fresh(v));
     if (!ps.some(([, v]) => v.r === 'host')) { this.fail('Комната ' + code + ' не найдена'); return; }
     if (ps.length >= MAX_PLAYERS) { this.fail('Комната заполнена — уже ' + MAX_PLAYERS + ' игрока'); return; }
     await this.enter(F);
   },
+  // часы у игроков бывают сбиты — время сверяется с сервером
+  fresh(v) { return Date.now() + this.skew - (v.off || v.ts || 0) < (v.off ? AWAY : 3 * 60e3); },
+  away() { return this.me.onDisconnect().set({ r: this.role, off: firebase.database.ServerValue.TIMESTAMP }); },
   async enter(F) {
     this.uid = F.uid; this.base = F.db.ref('rooms/sm' + this.code);
     this.me = this.base.child('players/' + F.uid);
     this.out = { p: null, tr: null, ev: [], n: 0, dirty: {} };
-    try { this.me.onDisconnect().remove(); await this.me.set({ r: this.role, ts: firebase.database.ServerValue.TIMESTAMP }); }
-    catch { this.fail(NETERR); return; }
+    const me = this.me; this.T = 0;
+    try { this.away(); await me.set({ r: this.role, ts: firebase.database.ServerValue.TIMESTAMP }); }
+    catch { if (this.me === me) this.fail(NETERR); return; }
+    if (this.me !== me) return;
+    // связь вернулась (игру снова открыли) — занять своё место обратно вместе со всеми событиями
+    let was = true; this.con = F.db.ref('.info/connected'); this.con.on('value', s => {
+      const on = !!s.val(); if (on && !was && this.me === me) { this.away(); const O = this.out, v = { r: this.role, ts: firebase.database.ServerValue.TIMESTAMP }; if (O.ev.length) v.ev = O.ev; if (O.p) v.p = O.p; me.set(v).catch(() => {}); } was = on; });
     const pl = this.base.child('players');
-    pl.on('child_added', s => { if (s.key !== this.uid && !this.peers.has(s.key) && this.peers.size < MAX_PLAYERS - 1) this.link(s.key, s.val()); });
+    pl.on('child_added', s => { if (this.fresh(s.val() || {}) && s.key !== this.uid && !this.peers.has(s.key) && this.peers.size < MAX_PLAYERS - 1) this.link(s.key, s.val()); });
+    pl.on('child_changed', s => { if (s.key !== this.uid && !this.peers.has(s.key) && this.peers.size < MAX_PLAYERS - 1 && s.val() && !s.val().off) this.link(s.key, s.val()); });
     pl.on('child_removed', s => { if (this.peers.has(s.key)) this.dropped(s.key); });
     clearInterval(this.iv); this.iv = setInterval(() => this.flush(), 66);
   },
@@ -67,7 +80,7 @@ export const mp = {
   },
   recv(key, v) {
     const P = this.peers.get(key); if (!v || !P) return;
-    P.last = performance.now();
+    P.last = performance.now(); const off = !!v.off; if (off !== !!P.off) { P.off = off; this.on.away(key, off); } if (off) return;
     if (v.r === 'host') this.host_ = key;
     const ev = (v.ev || []).filter(Boolean);
     if (P.first) {   // старые события (до нашего входа) не повторяем — только последнее «привет»
@@ -91,10 +104,13 @@ export const mp = {
     const u = {};
     if (d.p) u.p = O.p; if (d.tr) { u.tr = O.tr.length ? O.tr : null; u.trk = O.trk; } if (d.ev) u.ev = O.ev;
     if (!Object.keys(u).length) { if (performance.now() - (this.lastW || 0) < 5000) return; }
-    u.ts = firebase.database.ServerValue.TIMESTAMP; this.lastW = performance.now();
+    u.r = this.role; u.ts = firebase.database.ServerValue.TIMESTAMP; this.lastW = performance.now();
     O.dirty = {}; try { this.me.update(u).catch(() => {}); } catch {}
   },
-  tick() { const t = performance.now(); for (const [k, P] of this.peers) if (t - P.last > 20000) this.dropped(k); },
+  // молчит слишком долго — отключился. Если стояла сама игра (строился город, планшет спал), это время друзьям не в счёт
+  tick() { const t = performance.now(), gap = this.T ? t - this.T : 0; this.T = t; for (const [k, P] of this.peers) { if (gap > 1000) P.last += gap; if (t - P.last > (P.off ? AWAY : SILENT)) this.dropped(k); } },
+  // друг свернул игру или пропала сеть
+  isAway(k) { return !!this.peers.get(k)?.off; },
   dropped(key) {
     if (!this.peers.has(key)) return;
     this.base?.child('players/' + key).off(); this.peers.delete(key);
@@ -106,9 +122,11 @@ export const mp = {
   close() {
     clearInterval(this.iv); this.iv = 0;
     const had = [...this.peers.keys()];
+    this.con?.off(); this.con = null;
     if (this.base) { this.base.child('players').off(); for (const k of had) this.base.child('players/' + k).off(); }
     if (this.me) { try { this.me.onDisconnect().cancel(); this.me.remove(); } catch {} }
     this.base = this.me = null; this.peers.clear(); this.host_ = null; this.role = null; this.code = '';
     for (const k of had) this.on.drop(k);
   },
 };
+addEventListener('pagehide', e => { if (!e.persisted && mp.me) { try { mp.me.onDisconnect().cancel(); mp.me.remove(); } catch {} } });
