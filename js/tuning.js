@@ -5,7 +5,7 @@ import { MODELS, loadModels } from './cars.js';
 // Тюнинг: капот снимается ровно по заводским швам модели (hoods.js), под ним — настоящий мотор машины.
 // Мотор лежит отдельным файлом models/eng_ID.glb и грузится только здесь; перед заездом машина снова цельная.
 
-export const ENGINES = new Set(['bentayga', 'bmw', 'cayenne', 'ghost', 'm4csl', 'm5', 'm5cs', 'maybach', 'puro', 'sf90', 'sterrato', 'wraith']);
+export const ENGINES = new Set('b850 batur bentayga bmw cayenne defender e63 escalade f812 g63 ghost gle m4csl m5 m5cs m6 maybach porsche puro rrs sf90 sterrato urus vantage wraith'.split(' '));
 const OWN = new Set(['x7', 'dbx', 'brabus', 'rover']);   // мотор уже есть в самой модели
 export const hasEngine = id => ENGINES.has(id) || OWN.has(id);
 const ENG = id => 'eng_' + id;
@@ -34,7 +34,7 @@ function split(car, id) {
     }
     if (!hit) continue;
     const mk = j => { const n = new THREE.BufferGeometry(); for (const k in g.attributes) n.setAttribute(k, g.attributes[k]); n.setIndex(A[j]); if (multi) for (const q of G[j]) n.addGroup(...q); n.boundingSphere = g.boundingSphere || (g.computeBoundingSphere(), g.boundingSphere); n.boundingBox = g.boundingBox; return n; };
-    undo.push(() => { o.geometry = g; }); o.geometry = mk(0);
+    const cut = mk(0); undo.push(() => { o.geometry = g; cut.dispose(); }); o.geometry = cut;
     const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
     for (const j of [1, 2]) if (A[j].length) {
       const m = new THREE.Mesh(mk(j), o.material); m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.renderOrder = o.renderOrder; m.frustumCulled = o.frustumCulled;
@@ -48,7 +48,7 @@ function split(car, id) {
   for (const m of u.paints || []) if (m.side !== THREE.DoubleSide) { const s = m.side; m.side = THREE.DoubleSide; m.needsUpdate = true; undo.push(() => { m.side = s; m.needsUpdate = true; }); }
   const back = !!H.r, sgn = (back ? 1 : -1) * (H.f ? -1 : 1);
   const P = { name: 'engine', pivot, axis: 'x', ang: sgn * (H.f ? 0.95 : 1.02), hinge: [0, ...H.p], back, z: (H.b[2] + H.b[5]) / 2, y: H.b[4], t: 0, tgt: 0 };
-  undo.push(() => { body.remove(pivot); for (const m of under) body.remove(m); pivot.traverse(o => o.userData.own && o.geometry.dispose()); });
+  undo.push(() => { body.remove(pivot); for (const m of under) { body.remove(m); m.geometry.dispose(); } pivot.traverse(o => o.userData.own && o.geometry.dispose()); });
   return { id, parts: { engine: P }, under, bay: null, undo };
 }
 
@@ -61,12 +61,19 @@ export async function loadBay(car, id) {
   src.traverse(o => {
     if (!o.isMesh) return;
     const nm = o.material.name || '', up = nm.endsWith('#lid'), m = new THREE.Mesh(o.geometry, nm.startsWith('PAINT') && paint ? paint : o.material);
+    if (m.material === paint && !o.geometry.attributes.uv1) o.geometry.setAttribute('uv1', o.geometry.attributes.uv || new THREE.BufferAttribute(new Float32Array(o.geometry.attributes.position.count * 2), 2));   // у краски бывают текстуры на второй развёртке — без неё шейдер кузова не собирается
     if (!o.material.userData.lit) { o.material.userData.lit = 1; o.material.envMapIntensity = 2.1; }   // под капотом темно — отражений побольше
     o.matrixWorld.decompose(m.position, m.quaternion, m.scale); m.receiveShadow = true; m.castShadow = !up; (up ? lid : bay).add(m);
   });
   lid.position.set(0, -P.hinge[1], -P.hinge[2]); P.pivot.add(lid); bay.visible = lid.visible = false; body.add(bay);
-  T.bay = bay; T.lid = lid; T.undo.push(() => { body.remove(bay); });
+  T.bay = bay; T.lid = lid; T.undo.push(() => { body.remove(bay); freeEngine(id); });
   return true;
+}
+
+// тюнинг закрыт, едем: мотор больше не нужен — освобождаем память
+function freeEngine(id) {
+  const src = MODELS.get(ENG(id)); if (!src) return; MODELS.delete(ENG(id));
+  src.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const k in o.material) if (o.material[k]?.isTexture) o.material[k].dispose(); o.material.dispose(); });
 }
 
 // ---------- диски, суппорты, покрытие ----------
@@ -176,7 +183,7 @@ export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
     const car = getCar(), u = car.userData, T = u.tune, ry = car.rotation.y;
     const P = T?.parts[kind];
     if (P) {
-      const w = P.back ? Math.PI : 0; st.want = { yaw: ry + w + 0.42, pitch: 0.62, dist: 3.9, at: [0, P.y - 0.2, P.z] };
+      const w = P.back ? Math.PI : 0, fh = !P.back && P.hinge[2] > P.z; st.want = { yaw: ry + (fh ? 1.95 : w + 0.42), pitch: fh ? 0.8 : 0.62, dist: 3.9, at: [0, P.y - 0.2, P.z] };
     } else if (kind === 'wheel' && st.wheel) { const w = st.wheel.m.position; st.want = { yaw: ry + Math.sign(w.x) * (Math.PI / 2 - Math.sign(w.z) * 0.35), pitch: 0.1, dist: 3, at: [w.x, 0.36, w.z] }; }
     else st.want = { yaw: st.yaw, pitch: 0.26, dist: 7.2, at: [0, 0.65, 0] };
   }
