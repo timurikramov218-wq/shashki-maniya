@@ -30,7 +30,7 @@ import { City } from './me/city.js';
 import { shadowPass, hull, caster, SHM } from './me/lod.js';
 import { fitMirrors, drawMirrors, seatFov, LOOK } from './mirrors.js';
 import { Dirt, dirtRig } from './dirt.js';
-import { AMB, tickCab, tickM5 } from './rrscab.js';
+import { tickCab, tickM5 } from './rrscab.js';
 import { rigGauges, tickGauges } from './gauges.js';
 import { tickGle } from './glecab.js';
 import { moonlight } from './w/clock.js';
@@ -2451,7 +2451,7 @@ function placePlayer(dt) {
   const lit = Math.max(curL.night, lighting.tun || 0), braking = (P.brk > 0.1 && P.vx > 0.5) || input.hand;
   car.userData.brake.emissiveIntensity = braking ? 10 : 1.6 + lit * 2;
   for (const g of brakeGlow) g.material.opacity = braking ? 0.9 : 0.12 + lit * 0.35;
-  updateHeadlights(dt, lit); const sw = swing(P.steer, dt, inGarage); if (car?.userData.cabWheel || car?.userData.m5scr) { const G = inGarage; (car.userData.m5scr ? tickM5 : car.userData.cabKind === 'gle' ? tickGle : tickCab)(car, dt, { night: G ? 0 : Math.min(1, lit * 1.2), k: G ? 0.85 : Math.min(1, Math.max(lit * 1.2, HL.on * 0.4)), look: !G && !!CAMS[save.cam]?.seat && !cine, near: G, color: save.car === 'gle' ? ambDef() : save.amb || ambDef(), steer: sw, v: P.v * 3.6, rpm: playing ? P.rpm : 800, gear: !playing || P.park ? 'P' : P.vx < -0.3 ? 'R' : 'D' + P.gear, fuel: WM?.play?.fuel ? Math.min(1, WM.play.fuel.level / 60) : 0.8 }); }
+  updateHeadlights(dt, lit); const sw = swing(P.steer, dt, inGarage); if (car?.userData.cabWheel || car?.userData.m5scr) { const G = inGarage; (car.userData.m5scr ? tickM5 : car.userData.cabKind === 'gle' ? tickGle : tickCab)(car, dt, { night: G ? 0 : Math.min(1, lit * 1.2), k: G ? 0.85 : Math.min(1, Math.max(lit * 1.2, HL.on * 0.4)), look: !G && !!CAMS[save.cam]?.seat && !cine, near: G, color: save.car === 'gle' ? 'Красный' : 'Лёд', steer: sw, v: P.v * 3.6, rpm: playing ? P.rpm : 800, gear: !playing || P.park ? 'P' : P.vx < -0.3 ? 'R' : 'D' + P.gear, fuel: WM?.play?.fuel ? Math.min(1, WM.play.fuel.level / 60) : 0.8 }); }
   // живая приборка: у GLE и Range Rover Sport своя, у остальных — js/gauges.js
   if (car && !car.userData.cabWheel) { if (!car.userData.gz) rigGauges(car, save.car); tickGauges(car, dt, { v: P.v * 3.6, rpm: playing ? P.rpm : 800, thr: playing ? P.thr : 0, gear: !playing || P.park ? 'P' : P.vx < -0.3 ? 'R' : 'D' + P.gear, fuel: WM?.play?.fuel ? Math.min(1, WM.play.fuel.level / 60) : 0.8, gx: (P.ay || 0) / 9.8, gy: (P.ax || 0) / 9.8, night: inGarage ? 0 : lit, look: !inGarage && !!CAMS[save.cam]?.seat && !cine }); }
   car?.userData.wheelRig?.turn(sw); if (car && !inGarage && (car.userData.cabWheel || car.userData.wheelRig)) turnHands(sw);
@@ -2800,12 +2800,9 @@ function selectCar(id) {
   if (bounce.on) toggleBounce(); bounce.amp = 0; for (const b of ['btn-bounce', 'btn-bounce2']) $(b).hidden = !CARS[id].bounce;
   setPaint(save.paint?.[id] || '#f2f2ee', false);   // по умолчанию все машины белые
   if (TUNE_ON) applyLook(c, save.look?.[id]);
-  fitMirrors(car, id); putDriver(); ambBtn(); mpHello(); releaseCars(id);
+  fitMirrors(car, id); putDriver(); mpHello(); releaseCars(id);
 }
 // водитель в машине игрока: кто сидит — кнопка «Водитель» в гараже
-const ambDef = () => save.car === 'gle' ? 'Красный' : 'Лёд';   // пока цвет не выбран — как на заводских фото; у GLE кнопки нет, цвет всегда заводской
-function ambBtn() { const b = $('btn-amb'); b.hidden = save.car !== 'rrs'; $('amb-t').textContent = AMB[save.amb] || save.amb === 'Выкл' ? save.amb : ambDef(); }
-$('btn-amb').onclick = () => { const k = [...Object.keys(AMB), 'Выкл']; save.amb = k[(k.indexOf($('amb-t').textContent) + 1) % k.length]; persist(); ambBtn(); };
 function putDriver() { seatDriver(car, save.car, SEAT[save.car]); }
 if (save.gfxV !== 2) { if (save.gfx === 'high') save.gfx = 'ultra'; save.gfxV = 2; persist(); }   // все на «Максимум» (чёткость сама подстроится под устройство)
 if (save.paintV !== 2) { save.paint = {}; save.paintV = 2; persist(); }   // один раз сбрасываем старые цвета — стартуем с белых
