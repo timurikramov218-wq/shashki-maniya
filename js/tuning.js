@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { HOODS } from './hoods.js';
+import { DOORS } from './doors.js';
+import { cutter, doorShells } from './doorcut.js';
 import { MODELS, loadModels } from './cars.js';
 
 // Тюнинг: капот снимается ровно по заводским швам модели (hoods.js), под ним — настоящий мотор машины.
@@ -15,46 +17,65 @@ const bits = (s, n) => {   // длины «нет / да» по очереди
 };
 
 // ---------- капот отдельно от кузова ----------
+const DN = ['doorFL', 'doorFR', 'doorRL', 'doorRR'];
 function split(car, id) {
-  const H = HOODS[id], u = car.userData, body = u.body; if (!H) return null;
+  const H = HOODS[id], D = DOORS[id], u = car.userData, body = u.body; if (!H && !D) return null;
   body.updateMatrixWorld(true);
-  const pivot = new THREE.Group(); pivot.position.set(0, H.p[0], H.p[1]);
-  const want = new Map(H.m.map(m => [m[0] + ':' + m[1], m])), cnt = {}, undo = [], under = [], list = []; let found = 0;
+  const pivot = new THREE.Group(); if (H) pivot.position.set(0, H.p[0], H.p[1]);
+  const key = m => [m[0] + ':' + m[1], m], want = new Map((H?.m || []).map(key)), wd = new Map((D?.m || []).map(key)), cnt = {}, undo = [], under = [], list = []; let found = 0;
   body.traverse(o => { if (o.isMesh && !o.isSprite) list.push(o); });
-  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), toP = new THREE.Matrix4().makeTranslation(0, -H.p[0], -H.p[1]);
+  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert();
+  // двери: [левая, правая] передние, потом задние; петля — у переднего края (у Rolls-Royce и Purosangue часть дверей распахивается назад)
+  const doors = [];
+  if (D) D.d.forEach((q, i) => { for (const sx of [1, -1]) {
+    const P = []; for (let k = 0; k < q.length; k += 3) P.push([q[k], q[k + 1], q[k + 2]]);
+    const [a, b] = D.y[i], low = P.filter(p => p[1] < a + b * p[0] - 0.05), back = !!D.b[i], e = low.reduce((x, p) => (back ? p[0] < x[0] : p[0] > x[0]) ? p : x), g = new THREE.Group();
+    g.position.set(sx * (e[2] - 0.035), 0, e[0] + (back ? 0.03 : -0.03)); doors.push({ name: DN[i * 2 + (sx < 0 ? 1 : 0)], i, sx, P, belt: [a, b], back, pivot: g, frame: D.d.length > 1 });
+  } });
+  const cut = D && cutter(doors), NB = 3 + doors.length;   // корзины: кузов, капот, «спрятать под мотор», двери
   for (const o of list) {
     const g = o.geometry, ix = g.index?.array, all = ix ? ix.length : g.attributes.position.count, grs = g.groups.length ? g.groups : [{ start: 0, count: all, materialIndex: 0 }], multi = Array.isArray(o.material);
-    const A = [[], [], []], G = [[], [], []]; let hit = false;   // кузов, капот, спрятать под мотор
+    const A = Array.from({ length: NB }, () => []), G = A.map(() => []), M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld); let hit = false, C = null;
     for (const q of grs) {
-      const e = Math.min(all, q.start + q.count), n = (e - q.start) / 3, k = cnt[n] = (cnt[n] ?? -1) + 1, w = want.get(n + ':' + k), h = w && bits(w[2], n), x = w && bits(w[3], n);
-      if (w) { hit = true; found++; }
+      const e = Math.min(all, q.start + q.count), n = (e - q.start) / 3, k = cnt[n] = (cnt[n] ?? -1) + 1, w = want.get(n + ':' + k), h = w && bits(w[2], n), x = w && bits(w[3], n), dw = wd.get(n + ':' + k), d = dw && bits(dw[2], n), df = dw && bits(dw[3], n);
+      if (w) found++; if (w || dw) hit = true; if (dw && !C) C = cut(g, M);
       const s0 = A.map(a => a.length);
-      for (let t = 0; t < n; t++) { const a = A[h?.[t] ? 1 : x?.[t] ? 2 : 0], i = q.start + t * 3; ix ? a.push(ix[i], ix[i + 1], ix[i + 2]) : a.push(i, i + 1, i + 2); }
+      for (let t = 0; t < n; t++) {
+        const i = q.start + t * 3, a = ix ? ix[i] : i, b = ix ? ix[i + 1] : i + 1, c = ix ? ix[i + 2] : i + 2;
+        if (d?.[t] && !h?.[t]) C.tri(a, b, c, df[t], A); else A[h?.[t] ? 1 : x?.[t] ? 2 : 0].push(a, b, c);
+      }
       A.forEach((a, j) => { if (a.length > s0[j]) G[j].push([s0[j], a.length - s0[j], q.materialIndex]); });
     }
     if (!hit) continue;
-    const mk = j => { const n = new THREE.BufferGeometry(); for (const k in g.attributes) n.setAttribute(k, g.attributes[k]); n.setIndex(A[j]); if (multi) for (const q of G[j]) n.addGroup(...q); n.boundingSphere = g.boundingSphere || (g.computeBoundingSphere(), g.boundingSphere); n.boundingBox = g.boundingBox; return n; };
-    const cut = mk(0); undo.push(() => { o.geometry = g; cut.dispose(); }); o.geometry = cut;
-    const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
-    for (const j of [1, 2]) if (A[j].length) {
-      const m = new THREE.Mesh(mk(j), o.material); m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.renderOrder = o.renderOrder; m.frustumCulled = o.frustumCulled;
-      (j === 1 ? new THREE.Matrix4().multiplyMatrices(toP, M) : M).decompose(m.position, m.quaternion, m.scale); (j === 1 ? pivot : body).add(m); if (j === 2) under.push(m); m.userData.own = true;
+    const at = C ? C.attributes() : g.attributes;
+    const mk = j => { const n = new THREE.BufferGeometry(); for (const k in at) n.setAttribute(k, at[k]); n.setIndex(A[j]); if (multi) for (const q of G[j]) n.addGroup(...q); n.boundingSphere = g.boundingSphere || (g.computeBoundingSphere(), g.boundingSphere); n.boundingBox = g.boundingBox; return n; };
+    const rest = mk(0); undo.push(() => { o.geometry = g; rest.dispose(); }); o.geometry = rest;
+    for (let j = 1; j < NB; j++) if (A[j].length) {
+      const m = new THREE.Mesh(mk(j), o.material), to = j === 1 ? pivot : j === 2 ? body : doors[j - 3].pivot; m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.renderOrder = o.renderOrder; m.frustumCulled = o.frustumCulled;
+      (j === 2 ? M : new THREE.Matrix4().makeTranslation(-to.position.x, -to.position.y, -to.position.z).multiply(M)).decompose(m.position, m.quaternion, m.scale); to.add(m); if (j === 2) under.push(m); m.userData.own = true;
     }
   }
-  if (!pivot.children.length) return null;
-  if (found < H.m.length) console.warn('капот', id, found, 'из', H.m.length);
-  body.add(pivot);
-  // капот виден изнутри — лак двусторонний
+  if (H && found < H.m.length) console.warn('капот', id, found, 'из', H.m.length);
+  // капот и двери видны изнутри — лак двусторонний
   for (const m of u.paints || []) if (m.side !== THREE.DoubleSide) { const s = m.side; m.side = THREE.DoubleSide; m.needsUpdate = true; undo.push(() => { m.side = s; m.needsUpdate = true; }); }
-  const back = !!H.r, sgn = (back ? 1 : -1) * (H.f ? -1 : 1);
-  const P = { name: 'engine', pivot, axis: 'x', ang: sgn * (H.f ? 0.95 : 1.02), hinge: [0, ...H.p], back, z: (H.b[2] + H.b[5]) / 2, y: H.b[4], t: 0, tgt: 0 };
-  undo.push(() => { body.remove(pivot); for (const m of under) { body.remove(m); m.geometry.dispose(); } pivot.traverse(o => o.userData.own && o.geometry.dispose()); });
-  return { id, parts: { engine: P }, under, bay: null, undo };
+  const parts = {};
+  if (pivot.children.length) {
+    body.add(pivot); const back = !!H.r, sgn = (back ? 1 : -1) * (H.f ? -1 : 1);
+    parts.engine = { name: 'engine', pivot, axis: 'x', ang: sgn * (H.f ? 0.95 : 1.02), hinge: [0, ...H.p], back, z: (H.b[2] + H.b[5]) / 2, y: H.b[4], t: 0, tgt: 0 };
+  }
+  const jambs = [];
+  for (const d of doors) if (d.pivot.children.length) {
+    const s = doorShells(d, u.paints?.[0]); d.pivot.add(s.door); body.add(s.jamb); jambs.push(s.jamb); undo.push(s.dispose); body.add(d.pivot);
+    const z = d.P.map(p => p[0]); parts[d.name] = { name: d.name, door: true, pivot: d.pivot, axis: 'y', ang: (d.back ? 1 : -1) * d.sx * 1.12, sx: d.sx, back: d.back, z: (Math.min(...z) + Math.max(...z)) / 2, jamb: s.jamb, inner: s.door, t: 0, tgt: 0 };
+  }
+  if (!Object.keys(parts).length) { for (const f of undo.reverse()) f(); return null; }
+  undo.push(() => { for (const k in parts) { const q = parts[k].pivot; body.remove(q); q.traverse(o => o.userData.own && o.geometry.dispose()); } for (const m of [...under, ...jambs]) { body.remove(m); if (m.geometry) m.geometry.dispose(); } });
+  return { id, parts, under, bay: null, undo };
 }
 
 // ---------- настоящий мотор ----------
 export async function loadBay(car, id) {
-  const T = car.userData.tune; if (!T || T.bay || !ENGINES.has(id)) return !!T?.bay;
+  const T = car.userData.tune; if (!T?.parts.engine || T.bay || !ENGINES.has(id)) return !!T?.bay;
   await loadModels([[ENG(id), 'models/' + ENG(id) + '.glb']]);
   if (car.userData.tune !== T || T.bay || !MODELS.has(ENG(id))) return !!T.bay;
   const paint = car.userData.paints?.[0], src = MODELS.get(ENG(id)), bay = new THREE.Group(), lid = new THREE.Group(), body = car.userData.body, P = T.parts.engine; src.updateMatrixWorld(true);
@@ -183,8 +204,10 @@ export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
   function focus(kind) {
     const car = getCar(), u = car.userData, T = u.tune, ry = car.rotation.y;
     const P = T?.parts[kind];
-    if (P) {
-      const w = P.back ? Math.PI : 0, fh = !P.back && P.hinge[2] > P.z; st.want = { yaw: ry + (fh ? 1.95 : w + 0.42), pitch: fh ? 0.8 : 0.62, dist: 3.9, at: [0, P.y - 0.2, P.z] };
+    if (P?.door) st.want = { yaw: ry + P.sx * (P.back ? 1.15 : 1.98), pitch: 0.2, dist: 4.6, at: [P.sx * 0.35, 0.72, P.z + (P.back ? 0.1 : -0.1)] };
+    else if (kind === 'all') st.want = { yaw: ry + 0.95, pitch: 0.42, dist: 7.6, at: [0, 0.75, 0] };
+    else if (P) {
+      const w = P.back ? Math.PI : 0, fh = !P.back && P.hinge[2] > P.z; st.want = { yaw: ry + (fh ? 1.95 : w + 0.42), pitch: fh ? 0.8 : 0.62, dist: 4.1, at: [0, P.y - 0.2, P.z] };
     } else if (kind === 'wheel' && st.wheel) { const w = st.wheel.m.position; st.want = { yaw: ry + Math.sign(w.x) * (Math.PI / 2 - Math.sign(w.z) * 0.35), pitch: 0.1, dist: 3, at: [w.x, 0.36, w.z] }; }
     else st.want = { yaw: st.yaw, pitch: 0.26, dist: 7.2, at: [0, 0.65, 0] };
   }
@@ -192,13 +215,15 @@ export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
     const car = getCar(); if (!car) return;
     const T = car.userData.tune;
     if (T) {
-      let open = false;
+      let open = false, any = false;
       for (const k in T.parts) {
-        const P = T.parts[k]; P.t += (P.tgt - P.t) * (1 - Math.exp(-dt * 5)); if (Math.abs(P.t - P.tgt) < 1e-3) P.t = P.tgt;
-        const e = P.t * P.t * (3 - 2 * P.t); P.pivot.rotation.set(0, 0, 0); P.pivot.rotation[P.axis] = P.ang * e; if (P.t > 0.001) open = true;
+        const P = T.parts[k]; const s1 = dt / (P.door ? 0.85 : 1.1); P.t += Math.max(-s1, Math.min(s1, P.tgt - P.t));   // ровно и мягко: разгон и торможение даёт сглаживание ниже
+       
+        const e = P.t * P.t * (3 - 2 * P.t); P.pivot.rotation.set(0, 0, 0); P.pivot.rotation[P.axis] = P.ang * e; if (P.t > 0.001) { any = true; if (k === 'engine') open = true; }
+        if (P.door) P.jamb.visible = P.inner.visible = P.t > 0.001;
       }
       if (T.bay) { T.bay.visible = T.lid.visible = open; for (const m of T.under) m.visible = !open; }
-      st.anyOpen = open;
+      st.anyOpen = any;
     }
     // открыта панель справа — сдвигаем кадр, чтобы машина была левее и не пряталась под панелью
     const [sx, sy] = st.on && st.shift ? st.shift : [0, 0], f = Math.min(1, dt * 4);
@@ -207,7 +232,7 @@ export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
     else if (camera.view?.enabled) { st.kx = st.ky = 0; noView(); }
     if (!st.on) return;
     if (st.want) {
-      const W = st.want, k = 1 - Math.exp(-dt * 3);
+      const W = st.want; W.age = (W.age || 0) + dt; const k = 1 - Math.exp(-dt * 3.2 * Math.min(1, W.age / 0.7));   // трогается плавно, без рывка
       let dy = W.yaw - st.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); st.yaw += dy * k;
       st.pitch += (W.pitch - st.pitch) * k; st.dist += (W.dist - st.dist) * k;
       car.updateMatrixWorld(); st.tgt.lerp(car.localToWorld(new THREE.Vector3().fromArray(W.at)), k);
