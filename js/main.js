@@ -23,7 +23,7 @@ import { Skids, Smoke } from './fx.js';
 import { SkySystem, CLM } from './sky.js';
 import { DEM } from './dem.js';
 import { PHOTO } from './textures.js';
-import { makeTuner, prepTune, applyLook, stageBay, RIMS, CALS, FINISH } from './tuning.js';
+import { makeTuner, prepTune, untune, loadBay, ENGINES, hasEngine, applyLook, RIMS, CALS, FINISH } from './tuning.js';
 import { MapEditor } from './me/editor.js';
 import { isAuthor } from './me/vault.js';
 import { City } from './me/city.js';
@@ -41,7 +41,7 @@ const SAVE = 'shashki-mania-v1';
 const save = Object.assign({ best: 0, bestKm: 0, gfx: 'ultra', cam: 0, lights: 0, start: 'city', theme: 'blue' }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 if (save.car === 'rr') save.car = 'rover'; for (const k of ['paint', 'look', 'tune']) if (save[k]?.rr) { save[k].rover ||= save[k].rr; delete save[k].rr; }   // прежний Range Rover заменён новым
 if (save.car === 'smaybach') save.car = 'b850'; for (const k of ['paint', 'look', 'tune']) if (save[k]?.smaybach) delete save[k].smaybach;   // Maybach S 680 заменён на Brabus 850
-const TUNE_ON = false;   // тюнинг пока скрыт (код остаётся в tuning.js)
+const TUNE_ON = true;
 if (TUNE_ON) { Object.assign(TUNE, save.tune || {}); save.tune = TUNE; }
 delete save.drv;
 const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch {} };
@@ -912,8 +912,8 @@ const TUNE_UI = [
 ];
 const fmtS = x => x == null ? '—' : x.toFixed(2).replace('.', ',') + ' с';
 // Режим тюнинга: меню прячется, остаётся машина; крутим её пальцем на 360°, нажимаем на детали.
-// Капот → мотор и коробка, колёса → диски, суппорты, шины, кузов → цвет, покрытие, облегчение; двери и багажник открываются.
-const PARTN = { engine: 'Мотор', trunk: 'Багажник', body: 'Кузов', wheel: 'Колёса' };
+// Капот → настоящий мотор и коробка, колёса → диски, суппорты, шины, кузов → цвет, покрытие, облегчение.
+const PARTN = { engine: 'Мотор', body: 'Кузов', wheel: 'Колёса' };
 let tuning = false, txSel = null;
 const tuner = makeTuner({ canvas: $('game'), camera, getCar: () => car, onPick: tunePick });
 const look = () => (save.look ||= {})[save.car] ||= {};
@@ -936,9 +936,9 @@ function tuneUI() {
   $('tx-panel').hidden = !txSel; $('tunex').classList.toggle('sel', !!txSel);
   tuner.st.shift = !txSel ? null : innerWidth > 700 ? [0.2, 0] : [0, 0.22];   // панель справа — машину влево, панель снизу — машину вверх
   tuner.st.dmul = txSel && innerWidth <= 700 ? 1.35 : 1;
-  for (const b of document.querySelectorAll('#tx-parts button')) b.classList.toggle('on', b.dataset.p === txSel || (txSel?.startsWith('door') && b.dataset.p === 'doors'));
+  for (const b of document.querySelectorAll('#tx-parts button')) b.classList.toggle('on', b.dataset.p === txSel);
   if (!txSel) return;
-  $('tx-title').textContent = PARTN[txSel] || 'Двери';
+  $('tx-title').textContent = PARTN[txSel];
   if (txSel === 'engine') { row('eng'); row('gear'); }
   else if (txSel === 'wheel') {
     box.append(chipRow('Диски', 'цвет и отделка', RIMS, L.rim || 0, v => lk('rim', v), o => o.c || 'conic-gradient(#ccc 0 25%, #333 0 50%, #ccc 0 75%, #333 0)'));
@@ -950,49 +950,37 @@ function tuneUI() {
     box.lastChild.querySelectorAll('button').forEach((b, i) => { b.lastChild.textContent = ''; b.title = i ? '' : 'Заводской'; b.classList.add('dot'); });
     box.append(chipRow('Покрытие', 'лак', FINISH, L.fin || 0, v => lk('fin', v)));
     row('wt');
-  } else {
-    const T2 = car.userData.tune, ds = Object.keys(T2?.parts || {}).filter(k => k.startsWith('door'));
-    const nm = { doorFL: 'Передняя левая', doorFR: 'Передняя правая', doorRL: 'Задняя левая', doorRR: 'Задняя правая' };
-    const r = document.createElement('div'); r.className = 'tn-row'; r.innerHTML = '<small>Двери<i>открыть / закрыть</i></small><div class="tn-lv"></div>';
-    for (const k of ds) { const b = document.createElement('button'); b.className = 'chip' + (T2.parts[k].tgt ? ' on' : ''); b.textContent = nm[k]; b.onclick = () => { tuner.toggle(k); tuneUI(); }; r.lastChild.append(b); }
-    box.append(r);
   }
 }
 function setTune(k, v) {
   const id = save.car, T = TUNE[id] = Object.assign({}, TUNE[id], { [k]: v });
   if (!T.eng && !T.tire && !T.wt && !T.gear) delete TUNE[id];
-  persist(); applyCar(id); stageBay(car, TUNE[id]?.eng || 0); tuneUI(); tuneStats();
+  persist(); applyCar(id); tuneUI(); tuneStats();
 }
 function tuneTag() { const el = $('car-sub'); el.textContent = el.textContent.replace(/ · тюнинг$/, '') + (TUNE[save.car] ? ' · тюнинг' : ''); }
 function tunePick(what) {
-  const T = car.userData.tune;
-  if (what === 'engine' || what === 'trunk') {
-    const open = tuner.toggle(what);
-    txSel = what === 'engine' && open ? 'engine' : what === 'engine' ? null : txSel;
-    tuner.focus(open ? what : null);
-  } else if (what?.startsWith('door')) { const open = tuner.toggle(what); if (open) tuner.focus(what); txSel = 'doors'; }
+  if (what === 'engine' && !hasEngine(save.car)) { $('tx-hint').textContent = 'Мотор этой машины ещё делается — капот откроется в следующем обновлении'; return; }
+  if (what === 'engine') { const open = tuner.toggle(what); txSel = open ? 'engine' : null; tuner.focus(open ? what : null); }
   else if (what === 'wheel') { txSel = 'wheel'; tuner.focus('wheel'); }
-  else if (what === 'body') { txSel = 'body'; }
+  else if (what === 'body') txSel = 'body';
   else { txSel = null; tuner.focus(null); }
-  if (T && txSel !== 'engine' && T.parts.engine?.tgt && what !== 'engine') { /* капот остаётся открытым, пока его не закроют */ }
   tuneUI();
 }
 function openTune() {
   if (!garage || document.getElementById('boot') || tuning) return;
-  prepTune(car, save.car); stageBay(car, TUNE[save.car]?.eng || 0);
+  const c = car, id = save.car, T = prepTune(c, id), H = $('tx-hint'), h0 = H.dataset.t ||= H.textContent;
   tuning = true; txSel = null; $('menu').hidden = true; $('tunex').hidden = false; tuner.enter(); tuneUI(); tuneStats();
-  $('tx-parts').querySelector('[data-p="engine"]').hidden = !car.userData.tune?.parts.engine;
-  $('tx-parts').querySelector('[data-p="trunk"]').hidden = !car.userData.tune?.parts.trunk;
-  $('tx-parts').querySelector('[data-p="doors"]').hidden = !Object.keys(car.userData.tune?.parts || {}).some(k => k.startsWith('door'));
+  const b = $('tx-parts').querySelector('[data-p="engine"]'); b.hidden = !T; H.textContent = h0;
+  // мотор — отдельный файл: грузим только сейчас
+  if (T && ENGINES.has(id) && !T.bay) { H.textContent = 'Загружаю мотор…'; loadBay(c, id).then(ok => { if (car === c) H.textContent = ok ? h0 : 'Мотор не скачался: связь прервалась. Выйди и зайди в тюнинг ещё раз'; }); }
 }
-function tuneSnap() { if (tuning) closeTune(); tuner.exit(true); }   // перед заездом — всё закрыто сразу, без анимации
+function tuneSnap() { if (tuning) closeTune(); tuner.exit(true); untune(car); }   // перед заездом капот на месте, машина снова цельная
 function closeTune() { if (!tuning) return; tuning = false; tuner.exit(); $('tunex').hidden = true; $('menu').hidden = false; tuneTag(); showroom.idle = 0; showroom.yaw = garage.yaw; }
 $('btn-tune').onclick = openTune; $('tx-back').onclick = closeTune; $('tx-x').onclick = () => tunePick(null);
 for (const b of document.querySelectorAll('#tx-parts button')) b.onclick = () => {
-  const p = b.dataset.p, T = car.userData.tune;
+  const p = b.dataset.p;
   if (p === 'wheel') { tuner.st.wheel = car.userData.wheels.find(w => w.front && w.m.position.x > 0) || car.userData.wheels[0]; tunePick('wheel'); }
-  else if (p === 'doors') { const ds = Object.keys(T?.parts || {}).filter(k => k.startsWith('doorF')); const open = !ds.some(k => T.parts[k].tgt); for (const k of ds) tuner.toggle(k, open ? 1 : 0); if (open) tuner.focus(ds[0]); txSel = 'doors'; tuneUI(); }
-  else if (p === 'engine' || p === 'trunk') { const P = T?.parts[p]; if (p === 'engine' && P?.tgt && txSel !== 'engine') { txSel = 'engine'; tuner.focus('engine'); tuneUI(); } else tunePick(p); }
+  else if (p === 'engine') { const P = car.userData.tune?.parts.engine; if (P?.tgt && txSel !== 'engine') { txSel = 'engine'; tuner.focus('engine'); tuneUI(); } else tunePick(p); }
   else tunePick(p);
 };
 
@@ -2792,7 +2780,7 @@ function selectCar(id) {
   applyCar(id);
   const c = carCache[id] || (carCache[id] = prepCar(id));
   const parent = car?.parent || garage.scene;
-  if (car && car !== c) parent.remove(car);
+  if (car && car !== c) { untune(car); parent.remove(car); }
   car = c; parent.add(car);
   Object.assign(HL, { spots: c.userData.hl.spots, beams: c.userData.hl.beams }); brakeGlow.splice(0, brakeGlow.length, ...c.userData.hl.bg); headL = HL.spots;
   save.car = id; persist();
@@ -2886,5 +2874,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { duo = new URLSearchParams(location.search).get('m') === 'city' ? 'city' : 'run'; $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { tune: { tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })().catch(e => { console.error(e); window.__bootSay?.('Ошибка запуска: ' + (e && e.message || e)); });
