@@ -212,8 +212,8 @@ export class EdTerrain {
   cull(on) {
     const O = on ? this.over : null, { Bd, Bb, D, hv } = this, C = this.geo.attributes.color.array, X = this.geo.attributes.aExt.array;
     this.culled = !!O; if (!O) { for (const t of this.tl) if (t.g.index !== t.idx && t.g.index !== t.q) { t.g.setIndex(t.sea ? t.q : t.idx); t.m.visible = true; this.bounds(t); } return; }
-    const V = new Uint8Array(N2), L = O.solo ? null : this.tl.filter(t => { for (let j = t.j0; j <= t.j1; j += 2) for (let i = t.i0; i <= t.i1; i += 2) if (O.has(GX + i * RES, GZ + j * RES)) return true; return false; });
-    for (const [i0, j0, i1, j1] of L ? L.map(t => [t.i0, t.j0, t.i1, t.j1]) : [[0, 0, NV - 1, NV - 1]]) for (let j = j0; j <= j1; j++) for (let i = i0, k = j * NV + i; i <= i1; i++, k++) { const x = GX + i * RES, z = GZ + j * RES; V[k] = (O.solo || O.has(x, z)) && (O.cls(x, z) || Bd[k] < -0.8 && !(Bb[k] & 1)) ? 1 : 0; }
+    const V = new Uint8Array(N2), L = this.tl.filter(t => { for (let j = t.j0; j <= t.j1; j += 2) for (let i = t.i0; i <= t.i1; i += 2) if (O.has(GX + i * RES, GZ + j * RES)) return true; return false; });
+    for (const [i0, j0, i1, j1] of L.map(t => [t.i0, t.j0, t.i1, t.j1])) for (let j = j0; j <= j1; j++) for (let i = i0, k = j * NV + i; i <= i1; i++, k++) { const x = GX + i * RES, z = GZ + j * RES; V[k] = O.has(x, z) && (O.cls(x, z) || Bd[k] < -0.8 && !(Bb[k] & 1)) ? 1 : 0; }
     const mid = (i, j) => { for (let b = 0.25; b < 1; b += 0.25) for (let a = 0.25; a < 1; a += 0.25) { const x = GX + (i + a) * RES, z = GZ + (j + b) * RES; if (!O.cls(x, z)) { const k = Math.round(j + b) * NV + Math.round(i + a); if (Bd[k] > -RES * 0.8 || Bb[k] & 1) return false; } } return true; };
     if (L) { for (const t of L) { const o = []; for (let j = t.j0; j < t.j1; j++) for (let i = t.i0; i < t.i1; i++) { const k = j * NV + i; if (this.holes.has(k) || V[k] && V[k + 1] && V[k + NV] && V[k + NV + 1] && mid(i, j)) continue; o.push(k, k + NV, k + 1, k + 1, k + NV, k + NV + 1); } t.m.visible = o.length > 0; t.g.setIndex(new THREE.BufferAttribute(new Uint32Array(o.length ? o : 3), 1)); } return; }
     const flat = (i, j, n) => { const a = j * NV + i, h = D[a], c = [C[a * 3], C[a * 3 + 1], C[a * 3 + 2], X[a * 3], X[a * 3 + 1], X[a * 3 + 2]]; for (let y = j; y <= j + n; y++) for (let x = i; x <= i + n; x++) { const k = y * NV + x; if (V[k] || hv[k] || Math.abs(D[k] - h) > 0.35) return false; for (let q = 0; q < 3; q++) if (Math.abs(C[k * 3 + q] - c[q]) > 10 || Math.abs(X[k * 3 + q] - c[q + 3]) > 10) return false; }
@@ -241,7 +241,7 @@ export class EdTerrain {
     const i0 = Math.max(0, Math.floor((x - R - GX) / RES)), i1 = Math.min(NV - 1, Math.ceil((x + R - GX) / RES)), j0 = Math.max(0, Math.floor((z - R - GZ) / RES)), j1 = Math.min(NV - 1, Math.ceil((z + R - GZ) / RES));
     if (i0 > i1 || j0 > j1) return null;
     const H = this.H, P = this.P, paint = { rock: 0, dry: 2, sand: 3 }[op];
-    let avg = null; const O = this.over && !this.over.solo ? this.over : null;   // под Ташкент-Сити земля ровная: у его края кисть не работает
+    let avg = null; const O = this.over;   // под Ташкент-Сити земля ровная: у его края кисть не работает
     if (op === 'smooth') { avg = new Float32Array((i1 - i0 + 1) * (j1 - j0 + 1)); for (let j = j0, q = 0; j <= j1; j++) for (let i = i0; i <= i1; i++, q++) { let s = 0, n = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= NV || jj >= NV) continue; s += H[jj * NV + ii]; n++; } avg[q] = s / n; } }
     for (let j = j0, q = 0; j <= j1; j++) for (let i = i0; i <= i1; i++, q++) {
       const px = GX + i * RES, pz = GZ + j * RES, d = Math.hypot(px - x, pz - z); if (d >= R || O && O.rim(px, pz) < 14) continue;

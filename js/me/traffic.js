@@ -218,13 +218,15 @@ export class CityTraffic {
     // полоса кончается — «молния»: встаём за той машиной соседней полосы, что ближе к сужению
     if (!L.isT && L.n > 1 && L.len - c.s < 60) for (const j of L.drop ? [L.i - 1] : L.c.L[L.dir][L.i + 1]?.drop ? [L.i + 1] : []) for (const o of L.c.L[L.dir][j].cars) if (o.route[0].i === j && o.route[0].c === L.c && (o.s > c.s || o.s === c.s && o.id > c.id) && (L.drop || o.s > c.s + 2)) { const g = o.s - o.len / 2 - c.s - h; if (g > -c.len * 0.8) fol(Math.max(0.6, g), o.v, 1.5, 0.8); }
     // игрок на пути
-    let pl = false; if (P && (P.x - c.x) ** 2 + (P.z - c.z) ** 2 < (look + 14) ** 2 && Math.abs(P.y - c.y) < 3.5) {
-      const w = (c.wid + P.wid) / 2 + 0.25, far = Math.max(9, c.v * 2.3 + 7); let D2 = h * 0.4, k = 0, s = c.s + D2; const lt = Math.abs(c.latT - c.lat) > 0.3 ? c.latT : c.lat;
-      for (; D2 < far + h; D2 += 1.5, s += 1.5) { while (k < R.length - 1 && s > R[k].len) { s -= R[k].len; k++; } R[k].pos(s, lt, O); let hit = false; for (const q of [-0.32, 0, 0.32]) { const ex = P.x + P.fx * P.len * q - O.x, ez = P.z + P.fz * P.len * q - O.z; if (Math.abs(ex * O.dx + ez * O.dz) < 1.6 && Math.abs(-ex * O.dz + ez * O.dx) < w) hit = true; }
-        if (hit) { pl = true; const g = D2 - h - 0.8; fol(Math.max(0.2, g), Math.max(0, P.v * (P.fx * O.dx + P.fz * O.dz)), 2.2); break; } }
+    // игроков может быть несколько (друзья в той же комнате): смотрим на ближайшего к этой машине
+    let Z = P; if (P?.more) for (const q of P.more) if ((q.x - c.x) ** 2 + (q.z - c.z) ** 2 < (Z.x - c.x) ** 2 + (Z.z - c.z) ** 2) Z = q;
+    let pl = false; if (Z && (Z.x - c.x) ** 2 + (Z.z - c.z) ** 2 < (look + 14) ** 2 && Math.abs(Z.y - c.y) < 3.5) {
+      const w = (c.wid + Z.wid) / 2 + 0.25, far = Math.max(9, c.v * 2.3 + 7); let D2 = h * 0.4, k = 0, s = c.s + D2; const lt = Math.abs(c.latT - c.lat) > 0.3 ? c.latT : c.lat;
+      for (; D2 < far + h; D2 += 1.5, s += 1.5) { while (k < R.length - 1 && s > R[k].len) { s -= R[k].len; k++; } R[k].pos(s, lt, O); let hit = false; for (const q of [-0.32, 0, 0.32]) { const ex = Z.x + Z.fx * Z.len * q - O.x, ez = Z.z + Z.fz * Z.len * q - O.z; if (Math.abs(ex * O.dx + ez * O.dz) < 1.6 && Math.abs(-ex * O.dz + ez * O.dx) < w) hit = true; }
+        if (hit) { pl = true; const g = D2 - h - 0.8; fol(Math.max(0.2, g), Math.max(0, Z.v * (Z.fx * O.dx + Z.fz * O.dz)), 2.2); break; } }
       // игрок стоит на дороге: подождать и объехать, если встречная полоса свободна
-      c.pb = pl && c.v < 0.7 && Math.abs(P.v) < 1.5 ? c.pb + dt : pl ? c.pb : 0;
-      if (c.pb > 3.5 && !L.isT && !c.latT) { L.pos(c.s, 0, O); const pu = -(P.x - O.x) * O.dz + (P.z - O.z) * O.dx, room = this.free(L, c.s + 14, 26, 0), t = pu - w - 0.35, t2 = pu + w + 0.35, opp = L.c.L[-L.dir][0], q = L.len - c.s, clear = !opp.cars.some(o => o.s > q - 60 && o.s < q + 8); if (t2 + L.off < RT[L.t].hwC - 0.9) c.latT = t2; else if (t > -4.2 && clear && room) c.latT = t; c.pb = 2; }
+      c.pb = pl && c.v < 0.7 && Math.abs(Z.v) < 1.5 ? c.pb + dt : pl ? c.pb : 0;
+      if (c.pb > 3.5 && !L.isT && !c.latT) { L.pos(c.s, 0, O); const pu = -(Z.x - O.x) * O.dz + (Z.z - O.z) * O.dx, room = this.free(L, c.s + 14, 26, 0), t = pu - w - 0.35, t2 = pu + w + 0.35, opp = L.c.L[-L.dir][0], q = L.len - c.s, clear = !opp.cars.some(o => o.s > q - 60 && o.s < q + 8); if (t2 + L.off < RT[L.t].hwC - 0.9) c.latT = t2; else if (t > -4.2 && clear && room) c.latT = t; c.pb = 2; }
       if (c.latT) { const a = (P.x - c.x) * Math.sin(c.yaw) + (P.z - c.z) * Math.cos(c.yaw); if (a < -(h + P.len / 2 + 1) || Math.abs(P.v) > 3) c.latT = 0; }
     } else { c.pb = 0; c.latT = 0; }
     if (c.stop > 0) { c.stop -= dt; v0 = 0; acc = Math.min(acc, -6); }

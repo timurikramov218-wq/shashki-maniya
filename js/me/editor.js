@@ -109,10 +109,9 @@ export class MapEditor {
     this.ready = this.use(o.slot || 'city');
   }
   // какая карта открыта: у автора всегда город; у гостя город — только для поездок, а строит он на своей карте
-  // tc — готовый район Ташкент-Сити: своя карта в игре, её никто не меняет и она никуда не сохраняется
-  get locked() { return this.slot === 'tc' || !this.author && this.slot === 'city'; }
+  get locked() { return !this.author && this.slot === 'city'; }
   use(slot) { return this.ready = (this.ready || Promise.resolve()).then(async () => {
-    this.author = await isAuthor(); if (this.author && slot !== 'tc') slot = 'city'; if (this.slot === slot && !this.stale) return; this.stale = false; if (this.slot && !this.locked && !this.saved) await this.saveLocal();
+    this.author = await isAuthor(); if (this.author) slot = 'city'; if (this.slot === slot && !this.stale) return; this.stale = false; if (this.slot && !this.locked && !this.saved) await this.saveLocal();
     this.busy(slot === 'own' ? 'Открываю твою карту…' : 'Открываю город…'); if (this.tc) { this.tc.dispose(); this.tc = null; } try { this.slot = slot; this.vault = new Vault(DBS[slot] || DBS.own); await this.walls; await this.loadLocal(); } finally { this.busy(null); }
   }); }
   // ---------- вход и выход ----------
@@ -427,13 +426,13 @@ export class MapEditor {
   }
   // после каждой своей дороги: через сам район вести нельзя (возвращаю как было), а въезд освобождаю от скамеек и машин
   roadDone() {
-    const D = this.tc; if (!D || D.solo) return true; if (crosses(this.roads, D)) { const s = this.undoS.pop(); if (s) this.restore(s); this.chain = null; this.changed(); this.toast('Внутри Ташкент-Сити улицы уже готовы. Доведи дорогу до крайней улицы — она сама соединится'); return false; }
+    const D = this.tc; if (!D) return true; if (crosses(this.roads, D)) { const s = this.undoS.pop(); if (s) this.restore(s); this.chain = null; this.changed(); this.toast('Внутри Ташкент-Сити улицы уже готовы. Доведи дорогу до крайней улицы — она сама соединится'); return false; }
     const k = joinKey(this.roads); if (k !== (this.jk ?? D.jk)) { if (k.length > (this.jk ?? D.jk).length) this.toast('Дорога соединена с Ташкент-Сити'); this.jk = k; this.mouthChk = true; } return true;
   }
   // скамейки, урны и припаркованные машины с места въезда — убрать
   mouthClear() { this.mouthChk = false; const D = this.tc, f = D && mouths(this.roads); if (!f) return; let n = 0; for (const o of [...this.objs.list.values()]) if (PROP[o.k] && D.has(o.x, o.z)) { const [a, b] = dims(o); if (f(o.x, o.z, Math.max(0.3, Math.min(2.6, Math.max(a, b))))) { this.objs.remove(o.i); n++; } } if (n) this.changed(); }
   // въезды поменялись — тротуары, клумбы и люди района строятся заново, уже с ними
-  get tcOld() { return !!this.tc && !this.tc.solo && this.tc.jk !== joinKey(this.roads); }
+  get tcOld() { return !!this.tc && this.tc.jk !== joinKey(this.roads); }
   tcAgain() { return this.tcP ||= this.tcMake().finally(() => { this.tcP = null; }); }
   async tcMake() {
     if (!this.tcOld) return; this.busy('Соединяю дороги с Ташкент-Сити…'); this.loading = true; await new Promise(r => setTimeout(r, 30));
@@ -809,7 +808,7 @@ export class MapEditor {
   async apply(d) {
     if (!isMap(d)) throw new Error('не тот файл');
     this.loading = true; try {
-      const [q, g] = await this.norm(d); if (this.slot !== 'tc') { this.tc?.dispose(); this.tc = null; this.hasTc = this.slot === 'city' && !!q.tc; if (this.hasTc) this.tc = new District(this, (await this.tash()).tc); }
+      const [q, g] = await this.norm(d); this.tc?.dispose(); this.tc = null; this.hasTc = this.slot === 'city' && !!q.tc; if (this.hasTc) this.tc = new District(this, (await this.tash()).tc);
       await this.apply0(q, g); if (q !== d) this.tcN = 1; if (this.hasTc) await this.tc.build(); return q;
     } finally { this.loading = false; this.graphDirty = true; }
   }
@@ -869,7 +868,6 @@ export class MapEditor {
   }
   // при запуске: самая свежая из копий на устройстве; если их нет — копия из облака страницы; если и её нет — город из игры
   async loadLocal() {
-    if (this.slot === 'tc') { try { const d = JSON.parse(await bundled('tashkent')); this.tj = Promise.resolve(d); this.tc = new District(this, d.tc); await this.apply(d); await this.tc.build(); } catch (e) { console.warn('tc', e); this.tc?.dispose(); this.tc = null; this.toast('Ташкент-Сити не загрузился — проверь интернет'); this.slot = null; } this.saved = true; this.dirtyT = 0; return; }
     if (this.locked) { try { let s = null; try { s = await this.share.pull(); } catch (e) { console.warn('share', e.message); } s ||= this.share.text; try { if (!s) throw 0; this.shown = await this.apply(JSON.parse(s)); } catch (e) { this.shown = await this.apply(JSON.parse(await bundled())); } } catch (e) { console.warn('load', e); this.toast('Город не загрузился — проверь интернет'); this.slot = null; } this.tcN = this.parkN = this.medN = this.sgnN = this.resN = this.strN = this.farmN = this.oakN = this.litN = 0; this.saved = true; this.dirtyT = 0; return; }
     let s = null; try { s = localStorage.getItem(KEYS[this.slot]); } catch (e) {}
     const L = []; if (s) try { L.push(JSON.parse(s)); } catch (e) {}
