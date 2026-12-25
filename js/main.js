@@ -889,7 +889,7 @@ function openDuo(k) { duo = k; $('mpm').hidden = false; mpUI(''); }
 const friendInCity = () => friends().find(R => !R.crashed && R.w === 'c');
 // «Поехали» в комнате: шашки — выбор локации, открытый мир — сразу в город; кто-то уже едет — к нему
 function duoGo() {
-  const C = friendInCity(), F = friendOnRoad(); if (F ? C && duo === 'city' : C || duo === 'city') { $('mpm').hidden = true; if (!C) mp.send({ t: 'go', b: 'city' }); startCity('city'); } else openPicker();
+  const C = friendInCity(), F = friendOnRoad(); if (F ? C && duo === 'city' : C || duo === 'city') { $('mpm').hidden = true; if (!C) mp.send({ t: 'go', b: 'open' }); startCity('city'); } else openPicker();
 }
 $('btn-run').onclick = openModes; $('md-back').onclick = () => { hideModes(); $('menu').hidden = false; showroom.idle = 0; };
 $('md-run').onclick = () => { solo(); openPicker(); }; $('md-run2').onclick = () => openDuo('run'); $('btn-city').onclick = () => { solo(); startCity('city'); }; $('md-city2').onclick = () => openDuo('city');
@@ -1722,7 +1722,7 @@ function netTick(rdt) {
   if ((netT -= rdt) <= 0) {
     netT = 1 / 15; const r = x => Math.round(x * 100) / 100;
     const rc = lap?.mode === 'race' && WM === track;
-    mp.send({ t: 'p', w: wkey(), ri: rc ? lap.rid : 0, rp: rc ? r(raceProg() * 10) / 10 : 0, rf: rc && lap.fin != null ? +lap.fin.toFixed(3) : 0, s: r(P.s), u: r(P.u), h: r(P.psi + P.crashSpin), v: r(P.v), a: onRoad() ? 1 : 0, c: P.crashed ? 1 : 0, sc: Math.round(run?.score || 0), b: P.brk > 0.1 ? 1 : 0, f: P.fly ? [r(P.fly.pitch), r(P.fly.roll), r(P.fly.h)] : 0 });
+    mp.send({ t: 'p', w: wkey(), ri: rc ? lap.rid : 0, rp: rc ? r(raceProg() * 10) / 10 : 0, rf: rc && lap.fin != null ? +lap.fin.toFixed(3) : 0, s: r(P.s), u: r(P.u), h: r(P.psi + P.crashSpin), v: r(P.vx < -0.1 ? -P.v : P.v), st: r(P.steer), rl: Math.round((car?.userData.body?.rotation.z || 0) * 1e3) / 1e3, pt: Math.round((car?.userData.body?.rotation.x || 0) * 1e3) / 1e3, hl: r(HL.on), lk: P.lock > 0.5 ? 1 : 0, a: onRoad() ? 1 : 0, c: P.crashed ? 1 : 0, sc: Math.round(run?.score || 0), b: P.brk > 0.1 ? 1 : 0, f: P.fly ? [r(P.fly.pitch), r(P.fly.roll), r(P.fly.h)] : 0 });
   }
   if (!WM && mp.role === 'host' && friends().length && (trT -= rdt) <= 0) { trT = 0.1; mp.send({ t: 'tr', r: traffic.snap() }); }
 }
@@ -1732,14 +1732,14 @@ function netMsg(m, from) {
     case 'hi': remoteCar(remoteOf(from), m.car, m.paint); mpUI(); break;
     case 'p': {
       const R = remoteOf(from), was = R.active; R.seen = performance.now();
-      R.ts = m.s + m.v * 0.05; R.tu = m.u; R.th = m.h; R.v = m.v; R.active = !!m.a; R.crashed = !!m.c; R.score = m.sc; R.brk = !!m.b; R.fly = m.f || null; R.rid = m.ri || null; R.rp = m.rp || 0; R.rf = m.rf || 0; if (R.w !== (m.w || 0)) { R.w = m.w || 0; R.s = R.ts; R.u = m.u; R.h = m.h; }
+      R.ts = m.s + m.v * 0.05; R.tu = m.u; R.th = m.h; R.v = m.v; R.active = !!m.a; R.crashed = !!m.c; R.score = m.sc; R.brk = !!m.b; R.tst = m.st || 0; R.trl = m.rl || 0; R.tpt = m.pt || 0; R.hl = m.hl || 0; R.lk = !!m.lk; R.fly = m.f || null; R.rid = m.ri || null; R.rp = m.rp || 0; R.rf = m.rf || 0; if (R.w !== (m.w || 0)) { R.w = m.w || 0; R.s = R.ts; R.u = m.u; R.h = m.h; }
       if (!was && R.active) { R.s = R.ts; R.u = m.u; R.h = m.h; }
       if (road && !R.w) road.extend(R.s + 1800);
       if (was !== R.active && !$('mpm').hidden) mpUI();
       break;
     }
     case 'go':
-      if (m.b === 'city') {
+      if (m.b === 'open') {   // открытый мир; 'city' — это локация шашек
         if (WM?.isCity && playing) return; if (playing || wreck > 0 || !$('over').hidden || med?.on) { note('Друзья поехали в открытый мир — выйди в меню и догоняй'); return; }
         if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { goLater(m, from); return; } if (tuning) closeTune(); if (picking) closePicker(); $('mpm').hidden = $('dragm').hidden = true; duo = 'city'; note('Друзья едут в открытый мир — поехали!'); startCity('city'); return; }
       if (!BIOMES[m.b] || WM) return;
@@ -1771,7 +1771,12 @@ function remoteStep(R, dt) {
   m.rotation.set(-Math.atan(f.grade) + (F ? F[0] : 0), f.h + R.h, F ? F[1] : 0);
   if (F) flyPose(m, { h: F[2] }, m.userData.hgt || 1.3);
   const u = m.userData, lit = Math.max(curL.night, lighting.tun || 0);
-  for (const w of u.wheels) { w.spin.rotation.x += Math.min(0.32, R.v * dt / u.R); }
+  // передние колёса поворачивают, кузов кренится и клюёт — как у друга на экране
+  const kw = Math.min(1, dt * 12), kb = Math.min(1, dt * 8), dA = R.v * dt / u.R; R.st = (R.st || 0) + ((R.tst || 0) - (R.st || 0)) * kw;
+  for (const w of u.wheels) { if (w.front || !R.lk) w.spin.rotation.x += Math.sign(dA) * Math.min(0.32, Math.abs(dA)); if (w.front) w.m.rotation.y = R.st; }
+  if (u.body && !F) { u.body.rotation.z += ((R.trl || 0) - u.body.rotation.z) * kb; u.body.rotation.x += ((R.tpt || 0) - u.body.rotation.x) * kb; }
+  if (u.blurMat) u.blurMat.opacity = R.lk ? 0 : Math.min(0.92, Math.max(0, (Math.abs(R.v) - 7) / 14));
+  if (u.head) u.head.emissiveIntensity = 1 + (R.hl || 0) * 4; if (u.lens) u.lens.value = (R.hl || 0) * (0.5 + Math.max(lit, 0.08) * 1.3);
   if (u.brake) u.brake.emissiveIntensity = R.brk ? 10 : 1.6 + lit * 2;
   if (u.label) u.label.visible = !R.crashed && Math.abs(R.s - P.s) > 6;
   if (onRoad() || picking) envFor(m, carEnvTex);
