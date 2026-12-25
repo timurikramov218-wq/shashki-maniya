@@ -119,6 +119,7 @@ function needle(g, x, a) {
   g.save(); g.translate(x, DY); g.rotate(a); q = g.createLinearGradient(30, 0, DR, 0); q.addColorStop(0, 'rgba(255,20,40,.5)'); q.addColorStop(1, 'rgba(255,20,40,.18)'); g.fillStyle = q; g.fillRect(28, -9, DR - 36, 18); q = g.createLinearGradient(0, -5, 0, 5); q.addColorStop(0, '#ff5a5a'); q.addColorStop(0.45, '#ff2434'); q.addColorStop(1, '#a30d18'); g.fillStyle = q; g.beginPath(); g.moveTo(26, -6); g.lineTo(DR - 8, -2.6); g.lineTo(DR - 8, 2.6); g.lineTo(26, 6); g.fill(); g.fillRect(-45, -3, 14, 6); g.restore();
   q = g.createRadialGradient(x - 8, DY - 12, 2, x, DY, 32); q.addColorStop(0, '#5a6068'); q.addColorStop(0.35, '#1b1f25'); q.addColorStop(1, '#050608'); g.fillStyle = q; g.beginPath(); g.arc(x, DY, 31, 0, 7); g.fill(); g.strokeStyle = '#f0202e'; g.lineWidth = 5; arc(g, x, DY, 31);
 }
+export { cluster as amgCluster, dig as amgDigits };
 function cluster(g, W, H, { v = 0, rpm = 800, gear = 'P', fuel = 0.8 }) {
   if (!face) { face = document.createElement('canvas'); face.width = W; face.height = H; facePlate(face.getContext('2d'), W, H); } g.drawImage(face, 0, 0); g.lineCap = 'butt';
   const f = Math.max(0, Math.min(1, fuel)), warm = Math.min(1, v / 120); g.lineWidth = 7; g.strokeStyle = f < 0.15 ? '#ff4038' : '#2f9df5'; if (f > 0.01) arc(g, LX, DY, DR - 9, (0.63 - 0.26 * f) * PI, 0.63 * PI); num(g, `${Math.round(f * 640)} км`, LX + 6, DY + 197, 23, WH, 'left');
