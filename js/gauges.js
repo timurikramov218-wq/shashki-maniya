@@ -95,7 +95,7 @@ K.mb = { W: 1240, H: 474,
     for (const [x, t] of [[218, 0], [1022, 1]]) {
       disc(g, x, 237, 214, '#02050a'); g.fillStyle = lin(g, 0, 240, 0, 440, 'rgba(18,70,120,.75)', 'rgba(4,16,34,.2)'); g.beginPath(); g.arc(x, 237, 212, 0, PI); g.fill(); for (let i = 0; i < 150; i++) line(g, [at(x, 237, 86, i * 2.4 * RAD), at(x, 237, 196, i * 2.4 * RAD)], 1, `rgba(60,150,230,${0.1 + 0.22 * Math.max(0, Math.sin(i * 2.4 * RAD))})`); disc(g, x, 237, 104, 'rgba(2,5,10,.72)');
       ring(g, x, 237, 213, 3.5, lin(g, 0, 24, 0, 450, '#fff4ec', '#d9b9ae', '#8a93a8')); 
-      dial(g, { x, y: 237, r: 207, a0: 143 * RAD, sw: 254 * RAD, n: 8, sub: 1, tl: 0.05, tw: 5, col: '#f2f5f8' }); for (let i = 0; i <= 8; i++) mb(g, t ? i : mbS(i), ...at(x, 237, t ? 164 : 160, (143 + 254 * i / 8) * RAD), t ? 28 : 23, '#f2f5f8', 0.105);
+      dial(g, { x, y: 237, r: 207, a0: 143 * RAD, sw: 254 * RAD, n: 8, sub: 1, tl: 0.05, tw: 5, col: '#f2f5f8' }); for (let i = 0; i <= 8; i++) mb(g, t ? i : mbS(i), ...at(x, 237, t ? 164 : 160, (143 + 254 * i / 8) * RAD), t ? 24 : 20, '#f2f5f8', 0.088);
       if (t) for (let i = 0; i < 6; i++) arc(g, x, 237, 204, (365.5 + i * 5.3) * RAD, (370 + i * 5.3) * RAD, 9, '#9c1f2c');
       // эмблема: два переплетённых «M» в арке
       g.save(); g.translate(x, 142); g.strokeStyle = '#d9b98a'; g.lineWidth = 3; g.beginPath(); g.moveTo(-20, 14); g.lineTo(-20, -4); g.lineTo(0, -20); g.lineTo(20, -4); g.lineTo(20, 14); g.closePath(); g.moveTo(-13, 14); g.lineTo(-9, -5); g.lineTo(-2, 10); g.lineTo(5, -5); g.lineTo(8, 14); g.moveTo(-6, 14); g.lineTo(-2, -7); g.lineTo(4, 8); g.lineTo(10, -7); g.lineTo(14, 14); g.stroke(); g.restore();
@@ -108,7 +108,7 @@ K.mb = { W: 1240, H: 474,
     arc(g, 218, 237, 197, (0.64 - 0.28 * cl(s.fuel)) * PI, 0.64 * PI, 7, '#f2f6fa'); T(g, R0(s.fuel * 640) + ' km', 192, 385, 23, F.por, '#e8eef4', 'left');
     const n = (x, a) => { needle(g, x, 237, a, -52, 196, 4, 1.4, lin(g, 0, -5, 0, 5, '#fff', '#aeb8c2')); disc(g, x, 237, 26, '#0a0e14'); ring(g, x, 237, 24, 6, '#d9dfe5'); };
     n(218, (143 + 254 * interp(s.v, MBV)) * RAD); n(1022, (143 + 254 * cl(s.rpm / 8000)) * RAD);
-    mb(g, R0(s.v), 620, 218, 80, '#fff', 0.1); T(g, 'km/h', 620, 284, 23, F.sai, '#dfe6ec'); T(g, '16.0 °C', 520, 40, 28, F.por, '#e8eef4'); T(g, s.hm, 726, 40, 28, F.por, '#e8eef4');
+    mb(g, R0(s.v), 620, 220, 66, '#fff', 0.078); T(g, 'km/h', 620, 284, 23, F.sai, '#dfe6ec'); T(g, '16.0 °C', 520, 40, 28, F.por, '#e8eef4'); T(g, s.hm, 726, 40, 28, F.por, '#e8eef4');
     ['R', 'N', 'P', 'D'].forEach((c, i) => c === 'D' ? 0 : T(g, c, 706, 384 + i * 26, 21, F.por, c === gl(s) ? '#fff' : 'rgba(220,230,240,.5)')); box(g, 724, 392, 44, 40, 6, '#e8eef4', 3); T(g, num(s) || gl(s), 746, 412, 30, F.por); box(g, 540, 398, 92, 30, 4, '#25c04c'); T(g, 'READY', 586, 413, 22, F.por, '#04240e', 'center', 700);
   } };
 // Mercedes-AMG E 63 (стиль Supersport): жёлтое кольцо тахометра, скорость внутри
@@ -119,13 +119,13 @@ K.e63 = { W: 1230, H: 482,
     line(g, [[40, 92], [330, 92], [420, 190]], 2, 'rgba(150,170,190,.5)'); line(g, [[1190, 92], [890, 92], [800, 190]], 2, 'rgba(150,170,190,.5)'); line(g, [[40, 356], [330, 356], [420, 330]], 2, 'rgba(150,170,190,.35)'); line(g, [[1190, 356], [890, 356], [800, 330]], 2, 'rgba(150,170,190,.35)');
     disc(g, 608, 224, 216, '#050608'); g.lineWidth = 60; g.strokeStyle = lin(g, 0, 20, 0, 430, '#08090b', '#15181c', '#8e959b'); g.beginPath(); g.arc(608, 224, 174, 0, 7); g.stroke();
     arc(g, 608, 224, 174, 12 * RAD, 47 * RAD, 60, lin(g, 760, 250, 700, 400, '#7a0a10', '#ff2430')); ring(g, 608, 224, 208, 9, '#e6c51c'); ring(g, 608, 224, 199, 2, '#5c4d06');
-    dial(g, { x: 608, y: 224, r: 200, a0: 135 * RAD, sw: 270 * RAD, n: 8, sub: 4, lab: null, tl: 0.13, ts: 0.07, tw: 6, sw2: 3 }); for (let i = 0; i <= 8; i++) mb(g, i, ...at(608, 224, 154, (135 + 33.75 * i) * RAD), 32, '#fff');
+    dial(g, { x: 608, y: 224, r: 200, a0: 135 * RAD, sw: 270 * RAD, n: 8, sub: 4, lab: null, tl: 0.13, ts: 0.07, tw: 6, sw2: 3 }); for (let i = 0; i <= 8; i++) mb(g, i, ...at(608, 224, 154, (135 + 33.75 * i) * RAD), 26, '#fff', 0.095);
     disc(g, 608, 224, 124, rad(g, 608, 200, 10, 124, '#191d22', '#07090b')); ring(g, 608, 224, 124, 3, '#8b939b'); g.fillStyle = '#c9ced3'; g.fillRect(520, 404, 176, 28); T(g, '/////AMG', 608, 418, 26, F.sai, '#111', 'center');
     T(g, 'km/h', 608, 134, 24, F.sai, '#dfe4e8', 'center'); T(g, 'min', 890, 154, 20, F.sai, '#dfe4e8'); T(g, 'BOOST', 1000, 154, 26, F.sai, '#fff', 'center'); T(g, 'max', 1110, 154, 20, F.sai, '#dfe4e8'); T(g, 'OIL', 150, 154, 26, F.sai, '#fff', 'center'); T(g, 'ENGINE', 150, 250, 26, F.sai, '#fff', 'center'); T(g, 'RANGE', 1000, 250, 26, F.sai, '#fff', 'center'); pump(g, 608, 466, 1, '#e6e9ec'); T(g, '0', 478, 466, 20, F.por); T(g, '1', 738, 466, 20, F.por);
   },
   live(g, s) {
     const k = cl(s.rpm / 8000), a = (135 + 270 * k) * RAD; g.globalAlpha = 0.6; arc(g, 608, 224, 174, 135 * RAD, a, 58, k > 0.86 ? '#ff2a22' : lin(g, 440, 400, 700, 60, 'rgba(255,214,40,.12)', 'rgba(255,214,40,.75)')); g.globalAlpha = 1; needle(g, 608, 224, a, 126, 204, 5, 4, '#ff2a22');
-    mb(g, R0(s.v), 606, 206, 76, '#fff'); const n = num(s); if (n) mb(g, n, 604, 306, 48, '#ffd21c'); else T(g, s.gear, 608, 306, 52, F.por, '#ffd21c', 'center', 700);
+    mb(g, R0(s.v), 606, 206, 62, '#fff', 0.082); const n = num(s); if (n) mb(g, n, 606, 302, 36, '#ffd21c', 0.095); else T(g, s.gear, 608, 306, 52, F.por, '#ffd21c', 'center', 700);
     for (let i = 0; i < 16; i++) { g.fillStyle = i / 16 < s.bo ? '#ffd21c' : 'rgba(255,214,40,.16)'; g.fillRect(872 + i * 16, 112, 13, 20); }
     T(g, R0(s.oil) + ' °C', 150, 196, 34, F.sai, '#fff', 'center'); T(g, R0(s.oil - 6) + ' °C', 150, 292, 34, F.sai, '#fff', 'center'); T(g, R0(s.fuel * 580) + ' km', 1000, 292, 34, F.sai, '#fff', 'center'); T(g, '21.0 °C', 60, 56, 27, F.por, '#dfe4e8', 'left'); T(g, s.hm, 1170, 56, 27, F.por, '#dfe4e8', 'right');
     g.fillStyle = 'rgba(230,197,28,.2)'; g.fillRect(500, 440, 216, 10); g.fillStyle = '#e6c51c'; g.fillRect(500, 440, 216 * cl(s.fuel), 10);
@@ -137,14 +137,14 @@ K.b850 = { W: 1280, H: 510,
     disc(g, 640, 236, 232, 'rgba(0,0,0,.72)'); g.save(); g.beginPath(); g.rect(560, 100, 160, 134); g.clip(); g.fillStyle = rad(g, 640, 234, 6, 90, 'rgba(210,190,255,.75)', 'rgba(110,80,230,.4)', 'rgba(60,30,150,0)'); g.fillRect(540, 100, 200, 134); g.restore();
     for (const m of [0, 1]) { const M = a => m ? PI - a : a, A = (r, a, b, w, c) => { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); m ? g.arc(640, 236, r, PI - b, PI - a) : g.arc(640, 236, r, a, b); g.stroke(); };
       A(276, 142 * RAD, 218 * RAD, 46, '#3a0508'); A(300, 140 * RAD, 220 * RAD, 3, '#ff4a50'); A(252, 142 * RAD, 218 * RAD, 2, '#a3121a'); A(388, 150 * RAD, 209 * RAD, 2.5, '#b9bec6'); A(124, 128 * RAD, 232 * RAD, 7, '#b4141c'); A(150, 140 * RAD, 220 * RAD, 1.5, 'rgba(200,200,210,.35)'); A(196, 145 * RAD, 215 * RAD, 1.5, 'rgba(200,200,210,.25)');
-      ['0', m ? '80' : '150', m ? '160' : '300', m ? '230' : '450'].forEach((t, i) => { mb(g, t, m ? (i ? 984 : 970) : 294, 366 - i * 68, 19, '#f2f4f7', 0.15); if (!i) T(g, m ? 'kW' : 'Nm', m ? 1002 : 324, 368, 20, F.sai, '#f2f4f7'); }); }
+      ['0', m ? '80' : '150', m ? '160' : '300', m ? '230' : '450'].forEach((t, i) => { mb(g, t, m ? (i ? 984 : 970) : 294, 366 - i * 68, 17, '#f2f4f7', 0.1); if (!i) T(g, m ? 'kW' : 'Nm', m ? 1002 : 324, 368, 20, F.sai, '#f2f4f7'); }); }
     T(g, 'km/h', 640, 66, 20, F.sai, '#e8ecf0', 'center'); line(g, [[462, 66], [608, 66]], 2, '#cfd5db'); line(g, [[672, 66], [820, 66]], 2, '#cfd5db'); T(g, 'rpm', 640, 400, 19, F.sai, '#e8ecf0', 'center'); T(g, 'G-Force', 126, 158, 21, F.por, '#e8ecf0'); ring(g, 126, 262, 78, 2, '#b9bec6'); for (let i = 0; i < 4; i++) line(g, [at(126, 262, 60, i * PI / 2), at(126, 262, 72, i * PI / 2)], 4, '#d0202a');
     T(g, 'Boost', 1140, 158, 21, F.por, '#e8ecf0'); arc(g, 1140, 262, 78, 160 * RAD, 380 * RAD, 2, '#b9bec6'); dial(g, { x: 1140, y: 262, r: 76, a0: 160 * RAD, sw: 220 * RAD, n: 4, sub: 2, lab: i => i * 0.5, lr: 0.68, fs: 17, f: F.por, tl: 0.16, tw: 3 });
     box(g, 552, 410, 176, 44, 8, lin(g, 0, 410, 0, 454, '#0c1c5a', '#101a4a')); T(g, 'SPORT', 640, 426, 21, F.por, '#fff', 'center', 700); pump(g, 210, 446, 1.2, '#e8ecf0'); T(g, '0', 128, 446, 22, F.por); T(g, '1', 330, 446, 22, F.por); line(g, [[126, 470], [332, 470]], 4, 'rgba(120,130,210,.45)');
   },
   live(g, s) {
     const k = cl(s.rpm / 7000); for (const m of [0, 1]) { const b = (142 + 76 * (1 - 0)) * RAD, e = (142 + 76 * k) * RAD; g.lineWidth = 44; g.strokeStyle = lin(g, 0, 420, 0, 60, '#c30f1a', '#ff3a3f'); g.beginPath(); m ? g.arc(640, 236, 276, PI - e, PI - 142 * RAD) : g.arc(640, 236, 276, PI + (PI - 142 * RAD - 0) - 2 * (PI - 142 * RAD) + 0, 0); g.beginPath(); m ? g.arc(640, 236, 276, 38 * RAD - 76 * k * RAD, 38 * RAD) : g.arc(640, 236, 276, 142 * RAD, (142 + 76 * k) * RAD); g.stroke(); const a = m ? (38 - 76 * k) * RAD : (142 + 76 * k) * RAD; line(g, [at(640, 236, 250, a), at(640, 236, 302, a)], 5, '#fff'); void b; }
-    mb(g, R0(s.v), 634, 222, 121, '#fff'); const n = num(s); if (n) mb(g, n, 636, 330, 50, '#fff'); else T(g, s.gear, 640, 330, 54, F.por, '#fff', 'center', 700); T(g, R0(s.rpm / 10) * 10, 640, 376, 25, F.sai, '#ff8a86', 'center');
+    mb(g, R0(s.v), 636, 224, 92, '#fff', 0.08); const n = num(s); if (n) mb(g, n, 638, 326, 40, '#fff', 0.09); else T(g, s.gear, 640, 330, 54, F.por, '#fff', 'center', 700); T(g, R0(s.rpm / 10) * 10, 640, 376, 25, F.sai, '#ff8a86', 'center');
     disc(g, 126 + cl(s.gx, -1, 1) * 60, 262 + cl(s.gy, -1, 1) * 60, 8, '#ff2a34'); needle(g, 1140, 262, (160 + 220 * s.bo * 0.85) * RAD, 4, 60, 3, 1.5, '#ff2a34'); disc(g, 1140, 262, 8, '#d8dde2'); T(g, (s.bo * 1.7).toFixed(1) + ' bar', 1140, 318, 21, F.por);
     for (const [x, y, q] of [[306, 366, s.bo], [974, 366, s.bo * cl(s.v / 160)]]) { g.fillStyle = '#ff2a34'; g.fillRect(x - 14, y - 204 * q - 2, 28, 5); }
     line(g, [[126, 470], [126 + 206 * cl(s.fuel), 470]], 4, '#a9b4ff'); for (let i = 0; i < 7; i++) { g.fillStyle = i === Math.max(0, n - 1) % 7 ? '#ff3a50' : '#dfe4ea'; g.fillRect(562 + i * 23, 442, 17, 5); }
