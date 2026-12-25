@@ -23,7 +23,7 @@ import { Skids, Smoke } from './fx.js';
 import { SkySystem, CLM } from './sky.js';
 import { DEM } from './dem.js';
 import { PHOTO } from './textures.js';
-import { makeTuner, prepTune, untune, loadBay, ENGINES, applyLook, miniShot, miniFree, CALS, FINISH } from './tuning.js';
+import { makeTuner, prepTune, untune, loadBay, ENGINES, applyLook, miniShot, miniFree, CALS } from './tuning.js';
 import { makeMechanic } from './mechanic.js';
 import { MapEditor } from './me/editor.js';
 import { isAuthor } from './me/vault.js';
@@ -917,7 +917,7 @@ const TUNE_UI = [
 const fmtS = x => x == null ? '—' : x.toFixed(2).replace('.', ',') + ' с';
 // Режим тюнинга: машина в центре, крутим её пальцем на 360°. Внизу вкладки, над ними — варианты; слева схема машины:
 // нажал на капот или дверь — открылись. То же самое можно сделать, нажав прямо на машину.
-const TABS = [['paint', 'Цвет'], ['fin', 'Покрытие'], ['cal', 'Суппорты', 'wheel'], ['eng', 'Двигатель', 'engine'], ['gear', 'Коробка'], ['tire', 'Шины', 'wheel'], ['wt', 'Облегчение']];
+const TABS = [['paint', 'Цвет'], ['cal', 'Суппорты', 'wheel'], ['eng', 'Двигатель', 'engine'], ['gear', 'Коробка'], ['tire', 'Шины', 'wheel'], ['wt', 'Облегчение']];
 let tuning = false, txSel = 'paint', autoHood = false;
 const tuner = makeTuner({ canvas: $('game'), camera, getCar: () => car, onPick: tunePick });
 const look = () => (save.look ||= {})[save.car] ||= {};
@@ -933,7 +933,6 @@ function tuneTray() {
   const add = (html, on, fn, cls, c) => { const b = document.createElement('button'); b.className = cls + (on ? ' on' : ''); b.innerHTML = html; if (c) b.style.setProperty('--c', c); b.setAttribute('aria-pressed', !!on); b.onclick = fn; box.append(b); return b; };
   const sw = (opts, key, col) => opts.forEach((o, i) => add(`<i></i><span>${o.n}</span>`, (L[key] || 0) === i, () => { L[key] = i; persist(); applyLook(car, L); tuneTray(); tuneMini(); }, 'tx-s', col(o, i)));
   if (txSel === 'paint') { const cur = save.paint?.[id] || '#f2f2ee'; for (const p of PAINTS) add('<i></i>', p === cur, () => { setPaint(p); tuneTray(); tuneMini(); }, 'tx-s', p === 'orig' ? CHECK : p).setAttribute('aria-label', p === 'orig' ? 'Заводской цвет' : 'Цвет ' + p); }
-  else if (txSel === 'fin') FINISH.forEach((o, i) => add(o.n, (L.fin || 0) === i, () => { L.fin = i; persist(); applyLook(car, L); tuneTray(); tuneMini(); }, 'tx-o'));
   else if (txSel === 'cal') sw(CALS, 'cal', o => o.c || CHECK);
   else TUNE_UI.find(r => r[0] === txSel)[3].forEach((o, i) => { const [n, d] = o.split(' · '); add(n + (d ? `<small>${d}</small>` : ''), (T[txSel] || 0) === i, () => setTune(txSel, i), 'tx-o'); });
   box.scrollLeft = keep;
@@ -2806,7 +2805,7 @@ function selectCar(id) {
   const c = carCache[id] || (carCache[id] = prepCar(id));
   const parent = car?.parent || garage.scene;
   if (car && car !== c) { untune(car); parent.remove(car); }
-  car = c; parent.add(car);
+  car = c; c.userData.id = id; parent.add(car);
   Object.assign(HL, { spots: c.userData.hl.spots, beams: c.userData.hl.beams }); brakeGlow.splice(0, brakeGlow.length, ...c.userData.hl.bg); headL = HL.spots;
   save.car = id; persist();
   $('car-name').textContent = CARS[id].name; { const C = CAR_SPECS[id]; $('car-sub').textContent = CARS[id].sub.replace(/ · 0–100 за [\d,]+ с/, '') + (C ? ` · макс. ${C.vmax} км/ч · 0–100 за ${String(C.t100).replace('.', ',')} с` : ''); tuneTag(); }
@@ -2899,5 +2898,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { duo = new URLSearchParams(location.search).get('m') === 'city' ? 'city' : 'run'; $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { tune: { mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { tune: { look: applyLook, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })().catch(e => { console.error(e); window.__bootSay?.('Ошибка запуска: ' + (e && e.message || e)); });

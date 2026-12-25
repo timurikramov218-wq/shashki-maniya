@@ -97,36 +97,61 @@ function freeEngine(id) {
   src.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const k in o.material) if (o.material[k]?.isTexture) o.material[k].dispose(); o.material.dispose(); });
 }
 
-// ---------- суппорты, покрытие ----------
+// ---------- суппорты ----------
+// суппорты: у каждой модели они названы по-своему. Берутся неподвижные части колеса, кроме дисков и наклеек с логотипом
+const CALX = { gle: /Material_2125641720/, e63: /CAL.._2\|/, g63: /Brake1/, sf90: /SF90/, bmw: /mat_237_66/, brabus: /polySurface\d+_whee/ };
+// суппорт и диск в одной детали: суппорт — крупные куски в стороне от оси колеса, они отделяются в свою сетку
+function calSplit(w, o) {
+  const G = o.geometry, A = G.attributes.position, I = G.index; if (!I) return o; const q = new THREE.Matrix4().copy(w.matrixWorld).invert().multiply(o.matrixWorld), v = new THREE.Vector3(), par = new Map(), key = [], C = new Map();
+  const f = k => { let r = k; while (par.get(r) !== r) r = par.get(r); par.set(k, r); return r; };
+  for (let i = 0; i < A.count; i++) { v.fromBufferAttribute(A, i); const k = [v.x, v.y, v.z].map(t => Math.round(t * 5000)).join(); key.push(k); par.set(k, k); } for (let i = 0; i < I.count; i += 3) { const a = f(key[I.getX(i)]); par.set(f(key[I.getX(i + 1)]), a); par.set(f(key[I.getX(i + 2)]), a); }
+  key.forEach((k, i) => { const r = f(k), c = C.get(r) || C.set(r, { n: 0, b: new THREE.Box3() }).get(r); c.n++; c.b.expandByPoint(v.fromBufferAttribute(A, i).applyMatrix4(q)); });
+  const X = [], Y = []; for (let i = 0; i < I.count; i += 3) { const c = C.get(f(key[I.getX(i)])); c.b.getCenter(v); (c.n > 20 && Math.hypot(v.y, v.z) > 0.09 ? X : Y).push(I.getX(i), I.getX(i + 1), I.getX(i + 2)); } if (!X.length || !Y.length) return o;
+  const g = new THREE.BufferGeometry(); for (const n in G.attributes) g.setAttribute(n, G.attributes[n]); g.setIndex(X); g.boundingSphere = G.boundingSphere; const N = new THREE.Mesh(g, o.material); N.name = o.name + '_cal'; N.castShadow = o.castShadow; N.receiveShadow = o.receiveShadow; N.position.copy(o.position); N.quaternion.copy(o.quaternion); N.scale.copy(o.scale); o.parent.add(N); const h = G.clone(); h.setIndex(Y); o.geometry = h; return N;
+}
+const CALNEW = { x7: { R: 0.406, x: 0.086, w: 0.09, r0: 0.36, r1: 0.62 }, rover: { R: 0.356, x: 0.06, w: 0.085, r0: 0.35, r1: 0.585 } };
+function calGeo(r0, r1, w) {   // скоба над диском: дуга с фаской и двумя рёбрами на лицевой стороне; ось колеса — x, лицо — +x
+  const arc = (a, b, p, q) => { const s = new THREE.Shape(); s.absarc(0, 0, q, -a, a, false); s.lineTo(p * Math.cos(b), p * Math.sin(b)); s.absarc(0, 0, p, b, -b, true); s.closePath(); return s; }, ex = (s, d, bv, z) => { const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelThickness: bv, bevelSize: bv, bevelSegments: 3, curveSegments: 20 }); g.translate(0, 0, z); return g; };
+  const m = (r0 + r1) / 2, h = r1 - r0, L = [ex(arc(0.58, 0.5, r0 + 0.007, r1 - 0.007), w - 0.02, 0.007, 0.003 - w / 2), ex(arc(0.42, 0.42, m - h * 0.2, m + h * 0.27), 0.004, 0.003, w / 2 - 0.009)], n = L.reduce((k, g) => k + g.attributes.position.count, 0), g = new THREE.BufferGeometry();
+  for (const k of ['position', 'normal', 'uv']) { const q = L[0].attributes[k].itemSize, A = new Float32Array(n * q); let i = 0; for (const x of L) { A.set(x.attributes[k].array, i); i += x.attributes[k].array.length; } g.setAttribute(k, new THREE.BufferAttribute(A, q)); } L.forEach(x => x.dispose());
+  g.rotateY(Math.PI / 2); g.rotateX(-0.3); return g;   // лицом наружу, чуть выше оси
+}
+const CALN = /(^|_)CAL|calli|caliper/i;
+function calFind(car) {
+  const u = car.userData, re = CALX[u.id] || null, set = new Set(), R = { k: { value: 0 }, c: { value: new THREE.Color() }, n: 0, own: [] }, N = CALNEW[u.id];
+  if (N) {   // в модели суппортов нет вовсе: ставим свои, видны только когда выбран цвет
+    const m = new THREE.MeshPhysicalMaterial({ roughness: 0.34, metalness: 0.12, clearcoat: 0.6, clearcoatRoughness: 0.15 });
+    for (const w of u.wheels || []) { const sd = Math.sign(w.m.position.x) || 1, R0 = N.R, o = new THREE.Mesh(calGeo(N.r0 * R0, N.r1 * R0, N.w), m); o.name = 'CAL_own'; o.position.x = sd * (N.x - N.w / 2); o.scale.set(sd, 1, w.m.position.z < 0 ? -1 : 1); o.visible = false; w.m.add(o); R.own.push(o); R.n++; }
+    return R;
+  }
+  for (const w of u.id === 'bmw' ? [{ m: car }] : u.wheels || []) w.m.traverse(o => {
+    if (!o.isMesh || o === w.blur || Array.isArray(o.material) || !o.material?.color) return; const m = o.material, n = o.name + '|' + m.name; if (m.transparent && m.name !== 'cal-new') return;
+    for (let q = o; q && q !== w.m; q = q.parent) if (q === w.spin) return;
+    if (re ? re.test(n) : CALN.test(n) && !/iron|disk|disc|rotor/i.test(n)) set.add(o);
+  });
+  if (u.id === 'defender') { car.updateMatrixWorld(true); for (const w of u.wheels) for (const o of [...set]) { let q = o; while (q && q !== w.m) q = q.parent; if (q) { set.delete(o); set.add(calSplit(w.m, o)); } } }
+  const own = new Map(), used = new Map(); car.traverse(o => { if (o.isMesh && !set.has(o)) for (const m of Array.isArray(o.material) ? o.material : [o.material]) used.set(m, 1); });
+  for (const o of set) { const m = o.material; let q = own.get(m); if (!q) { q = m; if (used.has(m)) { q = m.clone(); q.onBeforeCompile = m.onBeforeCompile; const key = m.customProgramCacheKey(); q.customProgramCacheKey = () => key; } calPaint(q, R); own.set(m, q); } o.material = q; R.n++; }
+  return R;
+}
+// краска ложится поверх текстуры: сама текстура тёмная, и простое умножение цвета на ней не видно. Рельеф и надписи остаются
+function calPaint(m, R) {
+  const base = m.onBeforeCompile, key = m.customProgramCacheKey() + '|cal'; m.customProgramCacheKey = () => key;
+  m.onBeforeCompile = function (sh, r) {
+    base.call(m, sh, r); sh.uniforms.uCk = R.k; sh.uniforms.uCc = R.c;
+    sh.fragmentShader = 'uniform float uCk; uniform vec3 uCc;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      { float cl = 1.0;\n#ifdef USE_MAP\n cl = 0.62 + 0.38 * smoothstep(0.004, 0.10, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)));\n#endif\n vec3 cc = uCc * cl;\n#if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)\n cc /= max(vColor.rgb, vec3(0.02));\n#endif\n diffuseColor.rgb = mix(diffuseColor.rgb, cc, uCk); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.34, uCk);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, 0.12, uCk);');
+  }; m.needsUpdate = true;
+}
 export function applyLook(car, look = {}) {
   const u = car.userData;
-  if (!u.calMats && look.cal) {
-    const cal = new Set();
-    for (const w of u.wheels || []) w.m.traverse(o => {
-      if (!o.isMesh || o === w.blur) return;
-      for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m?.color && (/^cal|calli|caliper/i.test(o.name || '') || /calli|caliper/i.test(m.name || '')) && !/iron|disk|disc|rotor/i.test((o.name || '') + '|' + (m.name || ''))) cal.add(m);
-    });
-    u.calMats = [...cal].map(m => ({ m, c: m.color.clone() }));
-  }
-  const CAL = CALS[look.cal || 0];
-  for (const r of u.calMats || []) r.m.color.copy(CAL.c ? new THREE.Color(CAL.c) : r.c);
-  // покрытие кузова
-  const F = FINISH[look.fin || 0];
-  for (const m of u.paints || []) {
-    if (!m.userData.fin0) m.userData.fin0 = { r: m.roughness, mt: m.metalness, cc: m.clearcoat ?? 0, ccr: m.clearcoatRoughness ?? 0 };
-    const o = m.userData.fin0;
-    m.roughness = F.r ?? o.r; m.metalness = F.mt ?? o.mt;
-    if ('clearcoat' in m) { m.clearcoat = F.cc ?? o.cc; m.clearcoatRoughness = F.ccr ?? o.ccr; }
-    m.needsUpdate = true;
-  }
+  if (!u.cal && look.cal) u.cal = calFind(car);
+  if (u.cal) { const C = CALS[look.cal || 0]; u.cal.k.value = C.c ? 1 : 0; if (C.c) u.cal.c.value.set(C.c); for (const o of u.cal.own) { o.visible = !!C.c; if (C.c) o.material.color.set(C.c); } }
 }
 export const CALS = [
   { n: 'Заводские' }, { n: 'Красные', c: '#d0101b' }, { n: 'Жёлтые', c: '#f2c200' }, { n: 'Синие', c: '#1f5fe0' },
   { n: 'Чёрные', c: '#1a1b1e' }, { n: 'Зелёные', c: '#1f9a4a' }, { n: 'Оранжевые', c: '#ff6a12' },
-];
-export const FINISH = [
-  { n: 'Заводское' }, { n: 'Глянец', r: 0.18, mt: 0.1, cc: 1, ccr: 0.03 }, { n: 'Металлик', r: 0.3, mt: 0.75, cc: 1, ccr: 0.05 },
-  { n: 'Перламутр', r: 0.22, mt: 0.5, cc: 1, ccr: 0.02 }, { n: 'Мат', r: 0.62, mt: 0.15, cc: 0, ccr: 0.5 }, { n: 'Сатин', r: 0.42, mt: 0.45, cc: 0.3, ccr: 0.3 },
 ];
 // ---------- режим тюнинга: камера, касания, анимация ----------
 export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
