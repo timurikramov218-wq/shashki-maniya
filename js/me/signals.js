@@ -35,12 +35,15 @@ export class Signals {
     return this.farP = [g, m];
   }
   mesh(i, [g0, m], cap) { const g = new THREE.BufferGeometry(); for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]); if (g0.index) g.setIndex(g0.index); const a = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1); g.setAttribute('aSo', a); const im = new THREE.InstancedMesh(g, m, cap); im.count = 0; im.frustumCulled = false; im.castShadow = i === 1; im.receiveShadow = true; im.userData.so = a; this.group.add(im); return im; }
+  // сбитый светофор: погасшая модель; с места убирается по координатам
+  fallen() { return this.near ? [[this.near[0], this.offM ||= new THREE.MeshStandardMaterial({ map: this.near[1].map, normalMap: this.near[1].normalMap, roughness: 0.6, metalness: 0.2 })]] : null; }
+  hide(x, z, h) { for (const o of this.items) if (Math.hypot(o.x - x, o.z - z) < 0.2) o.off = h; this.e.x = 1e9; }
   // items: { x, y, z, r, so }
   set(items) { this.items = items; this.e.x = 1e9; }
   refresh(e, w) {
     const kit = this.build(); if (kit !== this.kit) { this.kit = kit; this.cap = 0; } else if (Math.hypot(e.x - this.e.x, e.y - this.e.y, e.z - this.e.z) < 5 && !turned(w, this.w)) return; this.e = { x: e.x, y: e.y, z: e.z }; this.w = w;
     const n = this.items.length; if (n > (this.cap || 0) || !this.ims) { for (const im of this.ims || []) if (im) { this.group.remove(im); im.dispose(); } this.cap = Math.max(16, 2 ** Math.ceil(Math.log2(n + 1))); this.ims = [kit && this.near, kit && this.mid, this.far()].map((p, i) => p ? this.mesh(i, p, this.cap) : null); }
-    const c = [0, 0, 0]; for (const o of this.items) { const d = Math.hypot(o.x - e.x, o.y - e.y, o.z - e.z); if (d > 1500 || d > 60 && !seen(w, o.x, o.z, 8)) continue; const i = !kit ? 2 : d < 38 ? 0 : d < 130 ? 1 : 2, im = this.ims[i]; M4.compose(V.set(o.x, o.y, o.z), Q.setFromAxisAngle(UP, o.r), ONE); im.setMatrixAt(c[i], M4); im.userData.so.setX(c[i]++, o.so); }
+    const c = [0, 0, 0]; for (const o of this.items) { if (o.off) continue; const d = Math.hypot(o.x - e.x, o.y - e.y, o.z - e.z); if (d > 1500 || d > 60 && !seen(w, o.x, o.z, 8)) continue; const i = !kit ? 2 : d < 38 ? 0 : d < 130 ? 1 : 2, im = this.ims[i]; M4.compose(V.set(o.x, o.y, o.z), Q.setFromAxisAngle(UP, o.r), ONE); im.setMatrixAt(c[i], M4); im.userData.so.setX(c[i]++, o.so); }
     this.ims.forEach((im, i) => { if (!im) return; im.count = c[i]; im.visible = c[i] > 0; if (c[i]) { part(im.instanceMatrix, c[i] * 16); part(im.userData.so, c[i]); } if (i === 0) im.castShadow = true; });
   }
 }

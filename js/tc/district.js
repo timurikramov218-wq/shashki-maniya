@@ -6,6 +6,7 @@ import { facMat, glsMat, gndMat, watMat, NT, TM, LM } from './mat.js';
 import { TEX, PHOTO } from '../textures.js';
 import { fogHook } from '../sky.js';
 import { buildAll } from './build.js';
+import { Pole, unlit } from '../me/poles.js';
 import { Signs } from './sign.js';
 import { Beds, plant } from './beds.js';
 import { streetPlant } from './street.js';
@@ -33,6 +34,9 @@ function thinSort(g) {
 // в карту теней — без тонких граней
 const lean = (m, T) => { const g = m.geometry; m.userData.n = T[THIN.length]; m.onBeforeShadow = () => g.setDrawRange(0, T[SHT - 1] || T[THIN.length]); m.onAfterShadow = () => g.setDrawRange(0, m.userData.n); };
 
+// пятна света на картинке; где они сходятся, светлая стена не должна выгорать добела: яркие места прижимаю, слабый свет не меняется
+function spots(g, L, w, h, W, D) { for (const [x, z, r, col, k] of L) { const u = (x - X0) / W * w, v = (z - Z0) / D * h, R = r / W * w, q = g.createRadialGradient(u, v, 0, u, v, R); for (const [s, a] of [[0, 1], [0.25, 0.72], [0.5, 0.33], [0.75, 0.1], [1, 0]]) q.addColorStop(s, `rgba(${col},${(a * k).toFixed(3)})`); g.fillStyle = q; g.fillRect(u - R, v - R, R * 2, R * 2); } }
+function squash(g, w, h) { const im = g.getImageData(0, 0, w, h), a = im.data, T = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) { const v = i / 255, l = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4, q = l / (1 + 0.95 * l * l + 0.25 * l); T[i] = 255 * (q <= 0.0031308 ? q * 12.92 : 1.055 * q ** (1 / 2.4) - 0.055); } for (let i = 0; i < a.length; i += 4) { a[i] = T[a[i]]; a[i + 1] = T[a[i + 1]]; a[i + 2] = T[a[i + 2]]; } g.putImageData(im, 0, 0); }
 export class District {
   static X = { fogHook, PHOTO, TEX, prefetchModel, WIND, seen, turned, caster, uncast, upd, Tufts };
   constructor(ed, d) {
@@ -69,7 +73,7 @@ export class District {
   sunk(x, z) { return this.cls(x, z) > 0; }
   // твёрдое: стены домов — общая сетка, столбики и деревянная мелочь — круги
   solid(R, v = 1) { this.fill(R, v, this.S); }
-  solids(put, circ) { put({ x: 0, z: 0, F: { G: this.S, q: Q, nx: NX, nz: NZ, x0: X0, z0: Z0, r: 900, h: 200 }, s: 1, c: 1, n: 0, y0: H0 - 2, y1: H0 + 60 }, 900); for (const [x, z, r, y, h] of this.circ) circ(x, z, r, y, h); for (const [x, z, r, w, d, h] of this.boxes || []) put({ x, z, hw: w / 2, hd: d / 2, c: Math.cos(r), n: Math.sin(r), y0: H0 - 1, y1: H0 + h }, Math.hypot(w, d) / 2); }
+  solids(put, circ) { put({ x: 0, z: 0, F: { G: this.S, q: Q, nx: NX, nz: NZ, x0: X0, z0: Z0, r: 900, h: 200 }, s: 1, c: 1, n: 0, y0: H0 - 2, y1: H0 + 60 }, 900); for (const [x, z, r, y, h, p] of this.circ) circ(x, z, r, y, h, p); for (const [x, z, r, w, d, h] of this.boxes || []) put({ x, z, hw: w / 2, hd: d / 2, c: Math.cos(r), n: Math.sin(r), y0: H0 - 1, y1: H0 + h }, Math.hypot(w, d) / 2); }
   start = [-70, 214, 1, 0.08];
   light(x, z, r = 9, c = '255,214,150', k = 0.5) { this.lights.push([x, z, r, c, k]); }
 
@@ -100,9 +104,7 @@ export class District {
   // свет фонарей и витрин на земле и цоколях ночью: одна картинка на весь район
   lightMap() {
     const w = 1220, h = 1116, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), W = NX * Q, D = NZ * Q; g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'lighter';
-    for (const [x, z, r, col, k] of this.lights) { const u = (x - X0) / W * w, v = (z - Z0) / D * h, R = r / W * w, q = g.createRadialGradient(u, v, 0, u, v, R); for (const [s, a] of [[0, 1], [0.25, 0.72], [0.5, 0.33], [0.75, 0.1], [1, 0]]) q.addColorStop(s, `rgba(${col},${(a * k).toFixed(3)})`); g.fillStyle = q; g.fillRect(u - R, v - R, R * 2, R * 2); }
-    // где пятна света сходятся, светлая стена не должна выгорать добела: яркие места прижимаю, слабый свет не меняется
-    { const im = g.getImageData(0, 0, w, h), a = im.data, T = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) { const v = i / 255, l = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4, q = l / (1 + 0.95 * l * l + 0.25 * l); T[i] = 255 * (q <= 0.0031308 ? q * 12.92 : 1.055 * q ** (1 / 2.4) - 0.055); } for (let i = 0; i < a.length; i += 4) { a[i] = T[a[i]]; a[i + 1] = T[a[i + 1]]; a[i + 2] = T[a[i + 2]]; } g.putImageData(im, 0, 0); }
+    spots(g, this.lights, w, h, W, D); squash(g, w, h);
     const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; LM.uLM.value = t; LM.uLMr.value.set(X0, Z0, 1 / W, 1 / D); this.lmT = t;
   }
 
@@ -114,7 +116,19 @@ export class District {
   // много одинаковых предметов: у каждого вида один список — кто в кадре и ближе r; тень — отдельным списком, только рядом. L — [x, y, z, поворот, масштаб]
   many(geo, m, L, r = 220, shadow = true) {
     const g = geo.geo ? geo.geo() : geo, n = L.length; if (!g || !n) return; const M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), S = new THREE.Vector3(), A = new Float32Array(n * 16); L.forEach((o, i) => M.compose(V.set(o[0], o[1], o[2]), q.setFromAxisAngle(Y, o[3] || 0), S.setScalar(o[4] || 1)).toArray(A, i * 16)); if (!g.boundingSphere) g.computeBoundingSphere(); const b = g.boundingSphere;
-    const im = () => { const I = new THREE.InstancedMesh(g, m, n); I.count = 0; I.visible = false; I.frustumCulled = false; I.matrixAutoUpdate = false; I.receiveShadow = true; I.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(I); return I; }, I = im(), C = shadow ? caster(im()) : null; if (g.attributes.aK && g.index) { const T = thinSort(g); if (C) lean(C, T); } this.sets.push({ I, C, A, n, r, R: (b.radius + Math.hypot(b.center.x, b.center.z)) * 1.2 });
+    const im = () => { const I = new THREE.InstancedMesh(g, m, n); I.count = 0; I.visible = false; I.frustumCulled = false; I.matrixAutoUpdate = false; I.receiveShadow = true; I.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(I); return I; }, I = im(), C = shadow ? caster(im()) : null; if (g.attributes.aK && g.index) { const T = thinSort(g); if (C) lean(C, T); } const s = { I, C, A, n, r, R: (b.radius + Math.hypot(b.center.x, b.center.z)) * 1.2, g, m }; this.sets.push(s); return s;
+  }
+  // один предмет из списка убрать с места или вернуть
+  hide1(s, i, h) { const o = i * 16 + 13; if (h) { s.Y ||= new Map(); if (!s.Y.has(i)) { s.Y.set(i, s.A[o]); s.A[o] = -9999; } } else if (s.Y?.has(i)) { s.A[o] = s.Y.get(i); s.Y.delete(i); } this.ey = null; }
+  // столбы списком: их можно сбить машиной. k — вид (poles.js), L — как в many; столб-препятствие берётся из circ или ставится новый
+  poles(k, geo, L, r, shadow = true, rad = 0.12) {
+    if (!L.length) return null; const s = this.many(geo, this.fm, L, r, shadow); if (!s) return null; const M = new Map(), key = (x, z) => Math.round(x * 20) + '|' + Math.round(z * 20); for (const c of this.circ) M.set(key(c[0], c[1]), c);
+    L.forEach(([x, y, z, a], i) => { const p = new Pole(k, x, y, z, a || 0, () => [[unlit(s.g), s.m]], h => this.hide1(s, i, h), on => this.lightCut(x, z, on)), c = M.get(key(x, z)); if (c) c[5] = p; else this.circ.push([x, z, rad, H0 - 1, 4, p]); }); return s;
+  }
+  // огонь в этой точке погас или загорелся: пятно на карте света перерисовывается
+  lightCut(x, z, on) {
+    const t = this.lmT; if (!t) return; const c = t.image, w = c.width, h = c.height, W = NX * Q, D = NZ * Q; let R = 0; for (const l of this.lights) if (Math.hypot(l[0] - x, l[1] - z) < 0.45) { l.off = !on; R = Math.max(R, l[2]); } if (!R) return;
+    const px = r => r / W * w, u0 = Math.max(0, Math.floor(px(x - R - X0))), v0 = Math.max(0, Math.floor((z - R - Z0) / D * h)), n = Math.min(w - u0, Math.ceil(px(R * 2)) + 2), m = Math.min(h - v0, Math.ceil(R * 2 / D * h) + 2), q = document.createElement('canvas'); if (n < 1 || m < 1) return; q.width = n; q.height = m; const g = q.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, n, m); g.globalCompositeOperation = 'lighter'; g.translate(-u0, -v0); spots(g, this.lights.filter(l => !l.off && Math.abs(l[0] - x) < R + l[2] && Math.abs(l[1] - z) < R + l[2]), w, h, W, D); squash(g, n, m); c.getContext('2d').drawImage(q, u0, v0); t.needsUpdate = true;
   }
   // списки заново, когда камера сдвинулась или повернулась
   sift(p, w) {
@@ -136,7 +150,8 @@ export class District {
     // на самом перекрёстке и на островках у переходов деревьев нет
     const J = []; for (const n of this.ed.roads.nodes.values()) if (n.cr?.length) J.push([n, n.cr.flatMap(c => c.q)]); const isl = (P, md, x, z) => { for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, s = ((x - a.x) * dx + (z - a.z) * dz) / l; if (s > -0.3 && s < l + 0.3 && Math.abs((z - a.z) * dx - (x - a.x) * dz) / l < md) return true; } return false; }, bad = (x, z) => J.some(([n, q]) => Math.hypot(n.x - x, n.z - z) < 45 && inside(q, x, z)) || this.medP.some(([P, md]) => isl(P, md, x, z));
     const P = await loadFlora(prefetchModel), T = this.d.trees, L = this.trees = []; for (let i = 0; i < T.length; i += 5) { const n = this.d.sp[T[i]], x = T[i + 1] / 10, z = T[i + 2] / 10, h = T[i + 4] / 100, t = P.J.trees[n]; if (!t || bad(x, z)) continue; L.push([n, x, (this.y(x, z) ?? H0) - 0.02, z, T[i + 3] / 100, h]); this.circ.push([x, z, 0.08 + 0.014 * h, H0 - 1, h + 1]); }
-    this.beds = new Beds(this, P, District.X); plant(this, this.beds, L, dec, H0 + 0.12); streetPlant(this, this.beds, L, dec); this.beds.finish(); this.group.add(this.beds.group); this.flora = new Flora(this, P, District.X, this.ed.renderer); this.flora.set(L); this.group.add(this.flora.group);
+    this.beds = new Beds(this, P, District.X); plant(this, this.beds, L, dec, H0 + 0.12); streetPlant(this, this.beds, L, dec); this.beds.finish(); this.group.add(this.beds.group); this.flora = new Flora(this, P, District.X, this.ed.renderer); if (this.d.mir) (this.flora.uWh ||= { value: new THREE.Vector4() }).value.set(this.d.mir.c[0] + 80.6, this.d.mir.c[1], H0 + 0.1, 290);   // у главной дороги Мирабада стволы побелены
+    this.flora.set(L); this.group.add(this.flora.group);
   }
   // у переходов цветник на разделителе обрывается: дальше до перекрёстка — плитка, там пешеходы ждут зелёного
   split() {

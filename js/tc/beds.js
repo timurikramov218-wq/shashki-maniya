@@ -26,7 +26,7 @@ export class Beds {
     BED.tC.value = P.bedC; BED.tN.value = P.bedN;
   }
   // куст: место, высота низа, поворот, размер, вид, цвет
-  clump(x, y, z, r, s, k, c = ONE) { const K = KIND[k], i = K ? K.l : 6, q = Math.floor((x + 700) / CELL) * 1000 + Math.floor((z + 700) / CELL); let L = this.C.get(q); if (!L) this.C.set(q, L = { x: (Math.floor((x + 700) / CELL) + 0.5) * CELL - 700, z: (Math.floor((z + 700) / CELL) + 0.5) * CELL - 700, a: [] }); const t = K?.c ? [c[0] * K.c[0], c[1] * K.c[1], c[2] * K.c[2]] : c; L.a.push(x, y, z, r, s, i, t[0], t[1], t[2], hash(x, z)); this.n++; }
+  clump(x, y, z, r, s, k, c = ONE) { const K = KIND[k], i = K ? K.l : 6, q = Math.floor((x + 700) / CELL) * 1000 + Math.floor((z + 700) / CELL); let L = this.C.get(q); if (!L) this.C.set(q, L = { x: (Math.floor((x + 700) / CELL) + 0.5) * CELL - 700, z: (Math.floor((z + 700) / CELL) + 0.5) * CELL - 700, a: [] }); const t = K?.c ? [c[0] * K.c[0], c[1] * K.c[1], c[2] * K.c[2]] : c; this.rec?.push([L, L.a.length]); L.a.push(x, y, z, r, s, i, t[0], t[1], t[2], hash(x, z)); this.n++; }
   // плита: точки [x, z, y] многоугольником; вид и цвет одни на клетку
   slab(P, ns, k, c = ONE, side) { const K = KIND[k], q = Math.floor((P[0][0] + 600) / 150) * 100 + Math.floor((P[0][1] + 600) / 150); let G = this.S.get(q); if (!G) this.S.set(q, G = { P: [], N: [], C: [], L: [], I: [], n: 0 }); const t = K.c ? [c[0] * K.c[0], c[1] * K.c[1], c[2] * K.c[2]] : c, i0 = G.n; P.forEach((p, i) => { const n = ns[i] || ns[0]; G.P.push(p[0], p[2], p[1]); G.N.push(n[0], n[1], n[2]); G.C.push(t[0], t[1], t[2]); G.L.push(K.l, side ? p[3] : 1); G.n++; }); for (let i = 1; i + 1 < P.length; i++) G.I.push(i0, i0 + i, i0 + i + 1); }
 

@@ -11,6 +11,7 @@ import { tiles } from './lod.js';
 import { TEX, PHOTO, normalFrom } from '../textures.js';
 import { fogHook } from '../sky.js';
 import { LAMP, NIGHT } from '../road.js';
+import { Pole, dark } from './poles.js';
 import { CityLight } from './citylight.js';
 import { bufGeo } from './models.js';
 import { TUN, Tunnels, dive, classify } from './tunnel.js';
@@ -208,10 +209,18 @@ export class EdRoads {
       for (const o of this.ed.objs.list.values()) { if (o.k !== 'd_tlight') continue; let b = null, bd = 45; for (const n of this.nodes.values()) if (n.tl && n.L?.length >= 3) { const d = Math.hypot(n.x - o.x, n.z - o.z); if (d < bd) { bd = d; b = n; } }
         let so = id(o) * 0.37 % 2; if (b) { let g = 0, m = -1; for (const l of b.L) { const q = Math.abs(l.dx * Math.sin(o.r) + l.dz * Math.cos(o.r)); if (q > m) { m = q; g = l.grp || 0; } } so = sigOff(g, b.id); } L.push({ x: o.x, y: o.y, z: o.z, r: o.r, so }); }
       this.sig.set(L); }
-    if (this.lampDirty && this.ed.road.propKit()) { this.lampDirty = false; this.lampL.set((this.lampPts || []).map(([x, z, y, fx, fz]) => ({ k: 'd_lamp', x, y, z, r: Math.atan2(fx, fz) }))); this.lightDirty = true; }
+    if (this.lampDirty && this.ed.road.propKit()) { this.lampDirty = false; this.lampL.set((this.lampI = (this.lampPts || []).map(([x, z, y, fx, fz]) => ({ k: 'd_lamp', x, y, z, r: Math.atan2(fx, fz) }))).filter((_, i) => !this.PL?.[i]?.down)); this.lightDirty = true; }
     this.glow(); this.light.tick(NIGHT.value, this.ed.renderer.domElement.height, this.ed.scene.fog?.far || 3000);
     if (this.markDirty) { this.markDirty = false; this.signPaint(); }
     this.lampL.refresh(e.x, e.y, e.z, w); this.sig.refresh(e, w);
+  }
+  // столбы, которые можно сбить: фонари улиц, фонари и светофоры предметом, светофоры перекрёстков
+  poles() {
+    if (this.plF !== this.lampPts) { this.plF = this.lampPts; this.PL = []; } const ed = this.ed, off = L => L && L.map(([g, m]) => [g, dark(m)]), cut = (x, z, R) => on => this.light.cut(x, z, R, on), W = this.PO ||= new WeakMap();
+    return {
+      lamp: i => { const [x, z, y, fx, fz] = this.lampPts[i], X = ed.tc?.lampX?.get(x + '|' + z); return this.PL[i] ||= new Pole('d_lamp', x, y, z, Math.atan2(fx, fz), () => { const o = this.lampI?.[i], k = o && this.lampL.get(o); return k ? [...off(k.parts), ...(X ? X.parts : [])] : null; }, h => { const o = this.lampI[i]; if (h) this.lampL.drop(o); else this.lampL.put(o); X?.hide(h); }, cut(x, z, 3.4)); },
+      obj: o => { let p = W.get(o); if (p && p.x === o.x && p.z === o.z && p.r === o.r) return p; const tl = o.k === 'd_tlight'; p = new Pole(tl ? 'tl' : o.k, o.x, o.y, o.z, o.r, tl ? () => this.sig.fallen() : () => off(ed.objs.props.get(o)?.parts), tl ? h => this.sig.hide(o.x, o.z, h) : h => { if (h) ed.objs.props.drop(o); else ed.objs.props.put(o); }, tl ? null : cut(o.x, o.z, o.k === 'd_lamp' ? 3.4 : 0.6)); W.set(o, p); return p; },
+      sig: l => { let p = W.get(l); if (!p) W.set(l, p = new Pole('tl', l.x, l.y, l.z, l.r, () => this.sig.fallen(), h => this.sig.hide(l.x, l.z, h))); return p; } };
   }
   // лампы города: фонари улиц и поставленные предметом (двойной и старинный). Карта света пересчитывается, только если что-то поменялось
   glow() {

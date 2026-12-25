@@ -42,7 +42,7 @@ for k, (z0, z1) in courts.items():
     b = BL[k]; c = (z0 + z1) / 2; w = (z1 - z0) / 2
     # газон двора: от задней линии до первой, вырезаны дорожки
     G = box(-37, z0, 40, z1).buffer(-4).buffer(4)
-    path = [LineString([(-41, c - 3), (-20, c + w * .55), (4, c - w * .15), (22, c + w * .5), (43, c)]), LineString([(-22, z0 - 1), (-12, c - w * .2), (-20, c + w * .55), (-18, z1 + 1)]), LineString([(27, z0 - 1), (28, c - w * .3), (22, c + w * .5), (26, z1 + 1)])]
+    path = [LineString([(-41, c - 3), (-20, c + w * .55), (4, c - w * .15), (22, c + w * .5), (43, c)]), LineString([(-20, z0 + 3), (-12, c - w * .2), (-20, c + w * .55), (-18, z1 - 3)]), LineString([(27, z0 + 3), (28, c - w * .3), (22, c + w * .5), (26, z1 - 3)])]
     W = unary_union([p.buffer(1.7, join_style='round') for p in path])
     # бассейн с фонтанами: острые углы, вокруг деревянный настил с подсветкой; над водой — павильон с водопадом
     px, pz = 5, c - w * .28; s = 1.0 if k != 'A' else 1.35
@@ -65,12 +65,19 @@ for k, (z0, z1) in courts.items():
 front = []
 for k, b in BL.items():
     for z0, z1 in b['m']:
-        for a, e in ((z0 - 4.4, z0 - 1.6), (z1 + 1.6, z1 + 4.4)):
+        for a, e in (((z1 + 1.6, z1 + 4.4),) if [z0, z1] == b["m"][0] else ((z0 - 4.4, z0 - 1.6),)):   # только со стороны двора: у проездов — террасы
             if all(not (a < s[1] + 7 and e > s[1] - 7) for s in [(0, zz) for zz in Z]): grass.append(box(-11, a, 19, e).difference(solid.buffer(1.2)))
 # вторая линия снаружи: аллея и цветники между рядом машин и улицей
 for i, (a, e) in enumerate(SPAN):
     z = a + 14
     while z < e - 14: tree('linden' if i % 2 else 'plane', -76.2, z, 7.5 + 1.5 * R()); flower.append(box(-77.2, z + 1.6, -75.2, min(z + 6.6, e - 13))); z += 8.4
+# проезды между блоками: стройные деревья у края тротуара, не против ворот и въезда на мойку
+for zz in Z:
+    for sd in (-1, 1):
+        if (zz == Z[0] and sd < 0) or (zz == Z[-1] and sd > 0): continue
+        for i, x in enumerate(range(-56, 60, 11)):
+            if -30 < x < -12.5 or 17 < x < 36: continue
+            tree(('elm', 'linden', 'plane')[(i + int(abs(zz))) % 3], x + 1.5 * sd, zz + sd * 6.15, 6.2 + 1.4 * R())
 # первая линия: деревья у проезжей части, самшит в кадках ставит игра
 for i, (a, e) in enumerate(SPAN):
     z = a + 24

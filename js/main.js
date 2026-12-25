@@ -29,6 +29,7 @@ import { isAuthor } from './me/vault.js';
 import { City } from './me/city.js';
 import { shadowPass, hull, caster, SHM } from './me/lod.js';
 import { fitMirrors, drawMirrors, seatFov, LOOK } from './mirrors.js';
+import { Dirt, dirtRig } from './dirt.js';
 import { AMB, tickCab, tickM5 } from './rrscab.js';
 import { rigGauges, tickGauges } from './gauges.js';
 import { tickGle } from './glecab.js';
@@ -2559,7 +2560,7 @@ function frame() {
     if (drag) dragStep(dt); else { if (lap?.cd > 0) raceHold(); else { physics(dt); if (lap) lapStep(dt); } if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); } if (WM) run.odo = (run.odo || 0) + P.v * dt;
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.beam.uniforms.uO.value = hn * 0.1; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
-    if (WM) { P._car = car; WM.audio = audio; WM.carId = save.car; WM.paint = save.paint?.[save.car] || '#f2f2ee'; WM.update(dt, t, -P.u, P.s, P); } else road.update(P.s); updateBounce(dt); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
+    if (WM) { P._car = car; WM.audio = audio; WM.carId = save.car; WM.paint = save.paint?.[save.car] || '#f2f2ee'; WM.update(dt, t, -P.u, P.s, P); tickDirt(dt); } else { if (dirt.on) { dirt.on = 0; dirt.save(); dirt.apply(car, false); } road.update(P.s); } updateBounce(dt); placePlayer(dt); if (dirt.on) dirt.apply(car); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
     // интерфейс: в DOM пишем только изменившееся (каждая запись — пересчёт стилей, на iPad это заметно)
     setT('score', fmt(run.score)); setT('dist', ((WM ? run.odo : P.s - run.s0) / 1000).toFixed(1));
     setT('mult', '×' + run.mult);
@@ -2774,8 +2775,15 @@ function prepCar(id) {
   // мягкая тень-пятно под машиной
   const sh = groundShade(c.userData);
   sh.position.y = 0.03; sh.renderOrder = 1; c.add(sh);
+  dirtRig(c, id);
   c.userData.hl = { spots: HL.spots, beams: HL.beams, bg: [...brakeGlow] };
   car = prev; Object.assign(HL, { spots: keep.spots, beams: keep.beams }); brakeGlow.splice(0, brakeGlow.length, ...keep.bg); return c;
+}
+// грязь: копится только в открытом мире, у каждой машины своя, хранится между играми; смывается на мойке
+const dirt = new Dirt(id => save.dirt?.[id], (id, v) => { const q = { ...(save.dirt || {}) }; if (v) q[id] = v; else delete q[id]; save.dirt = q; persist(); }), dS = {};
+function tickDirt(dt) {
+  if (!WM.isCity) return; if (dirt.id !== save.car) { if (dirt.id && dirt.on) dirt.save(); dirt.load(save.car); } dirt.on = 1; P._dirt = dirt; dirtRig(car, save.car);
+  if (dt > 0 && !P.air) { if ((dirt.t -= dt) < 0) { dirt.t = 0.15; const s = WM.surf(-P.u, P.s, P._y, dS); dirt.off = !s.road && !s.tu; dirt.wet = s.y < 0.35 || (WM.clock?.wet || 0) > 0.3; } if (Math.abs(P.vx) > 1.5) dirt.drive(dt, Math.abs(P.vx) * dt, dirt.off, dirt.wet); }
 }
 function selectCar(id) {
   if (!CARS[id]) id = DEF_CAR;
@@ -2879,5 +2887,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { duo = new URLSearchParams(location.search).get('m') === 'city' ? 'city' : 'run'; $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })().catch(e => { console.error(e); window.__bootSay?.('Ошибка запуска: ' + (e && e.message || e)); });
