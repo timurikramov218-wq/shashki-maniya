@@ -164,6 +164,7 @@ export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
   addEventListener('pointerup', up); addEventListener('pointercancel', e => { pts.delete(e.pointerId); pinch = null; st.drag = null; });
   canvas.addEventListener('wheel', e => { if (!st.on) return; e.preventDefault(); st.dist = Math.min(11, Math.max(2.2, st.dist * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
 
+  const asp = () => canvas.clientWidth / Math.max(1, canvas.clientHeight), noView = () => { camera.aspect = asp(); camera.clearViewOffset(); };
   function tap(x, y) {
     const car = getCar(), r = canvas.getBoundingClientRect(); ndc.set((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
     rc.setFromCamera(ndc, camera);
@@ -177,7 +178,7 @@ export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
     onPick(what, h);
   }
   function enter() { st.on = true; st.want = { yaw: getCar().rotation.y + 0.75, pitch: 0.26, dist: 7.2, at: [0, 0.65, 0] }; }
-  function exit(snap) { st.on = false; const T = getCar()?.userData.tune; if (T) for (const k in T.parts) { T.parts[k].tgt = 0; if (snap) T.parts[k].t = 0; } if (snap) { st.kx = st.ky = 0; st.dm = 1; if (camera.view?.enabled) camera.clearViewOffset(); update(0); } }
+  function exit(snap) { st.on = false; const T = getCar()?.userData.tune; if (T) for (const k in T.parts) { T.parts[k].tgt = 0; if (snap) T.parts[k].t = 0; } if (snap) { st.kx = st.ky = 0; st.dm = 1; if (camera.view?.enabled) noView(); update(0); } }
   function toggle(k, v) { const T = getCar().userData.tune, P = T?.parts[k]; if (!P) return false; P.tgt = v ?? (P.tgt ? 0 : 1); return P.tgt > 0; }
   function focus(kind) {
     const car = getCar(), u = car.userData, T = u.tune, ry = car.rotation.y;
@@ -202,8 +203,8 @@ export function makeTuner({ canvas, camera, getCar, carId, onPick }) {
     // открыта панель справа — сдвигаем кадр, чтобы машина была левее и не пряталась под панелью
     const [sx, sy] = st.on && st.shift ? st.shift : [0, 0], f = Math.min(1, dt * 4);
     st.kx = (st.kx || 0) + (sx - (st.kx || 0)) * f; st.ky = (st.ky || 0) + (sy - (st.ky || 0)) * f;
-    if (Math.abs(st.kx) + Math.abs(st.ky) > 0.002) camera.setViewOffset(1000, 1000, st.kx * 1000, st.ky * 1000, 1000, 1000);
-    else if (camera.view?.enabled) { st.kx = st.ky = 0; camera.clearViewOffset(); }
+    if (Math.abs(st.kx) + Math.abs(st.ky) > 0.002) camera.setViewOffset(asp() * 1000, 1000, st.kx * asp() * 1000, st.ky * 1000, asp() * 1000, 1000);   // setViewOffset меняет camera.aspect — даём настоящие пропорции экрана
+    else if (camera.view?.enabled) { st.kx = st.ky = 0; noView(); }
     if (!st.on) return;
     if (st.want) {
       const W = st.want, k = 1 - Math.exp(-dt * 3);
