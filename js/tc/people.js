@@ -40,7 +40,8 @@ export class Crowd {
 
   // ---------- загрузка: в фоне, понемногу за кадр ----------
   async load() {
-    const buf = await this.X.prefetchModel('people', 'models/people.glb'); if (this.gone) return; const n = new DataView(buf).getUint32(4, true), J = this.J = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n))), o = 8 + n;
+    let buf; for (let i = 0; !buf; i++) try { buf = await this.X.prefetchModel('people', 'models/people.glb', i); } catch (e) { if (i > 1 || this.gone) throw e; await new Promise(r => setTimeout(r, 1500 * (i + 1))); }   // связь замерла — ещё две попытки
+    if (this.gone) return; const n = new DataView(buf).getUint32(4, true), J = this.J = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n))), o = 8 + n;
     await this.bones(J, buf, o); if (this.gone) return; this.verts(J, buf, o); await pause(); this.meshes(); await this.skins(J, buf, o); this.ready = !this.gone;
   }
   // кости: для каждого скелета и движения — матрицы 3 × 4 по кадрам
