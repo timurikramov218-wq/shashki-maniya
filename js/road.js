@@ -1051,6 +1051,7 @@ export class Road {
     const mats = new Map(), R = {};
     const fix = m0 => {
       if (mats.has(m0)) return mats.get(m0);
+      if (m0.name === 'lamp1_lens') { mats.set(m0, this.M.lampOn); return this.M.lampOn; }   // стекло одиночных фонарей: светится ночью
       const m = m0.clone(), n = m0.name;
       if (/Steel/i.test(n)) { m.color.setHex(0x5d636a); m.metalness = 0.75; m.roughness = 0.4; }
       if (/Scene_-_Root/.test(n)) { m.color.setHex(0xe8ecef); m.roughness = 0.45; m.metalness = 0.2; m.emissive.setHex(0xa9c6ff); m.emissiveIntensity = 0; this.M.bridgeLit = m; }   // белые пилоны и ванты, ночью — архитектурная подсветка
@@ -1065,7 +1066,7 @@ export class Road {
     };
     for (const node of root.children) {
       const list = []; node.traverse(o => { if (!o.isMesh) return; const g = new THREE.BufferGeometry();   // квантованные атрибуты -> float, иначе трансформ обрежется до [-1,1]
-        for (const k of ['position', 'normal', 'uv']) { const a = o.geometry.attributes[k]; if (!a) continue; const n = a.count, sz = a.itemSize, arr = new Float32Array(n * sz), gf = ['getX', 'getY', 'getZ', 'getW']; for (let i = 0; i < n; i++) for (let c = 0; c < sz; c++) arr[i * sz + c] = a[gf[c]](i); g.setAttribute(k, new THREE.BufferAttribute(arr, sz)); }
+        for (const k of ['position', 'normal', 'uv', ...(o.material.vertexColors ? ['color'] : [])]) { const a = o.geometry.attributes[k]; if (!a) continue; const n = a.count, sz = k === 'color' ? 3 : a.itemSize, arr = new Float32Array(n * sz), gf = ['getX', 'getY', 'getZ', 'getW']; for (let i = 0; i < n; i++) for (let c = 0; c < sz; c++) arr[i * sz + c] = a[gf[c]](i); g.setAttribute(k, new THREE.BufferAttribute(arr, sz)); }
         if (o.geometry.index) g.setIndex(o.geometry.index.clone()); g.applyMatrix4(o.matrixWorld); if (g.attributes.normal) g.normalizeNormals(); g.computeBoundingSphere(); this.shared.add(g); list.push([g, fix(o.material)]); });
       const box = new THREE.Box3(); for (const [g] of list) { g.computeBoundingBox(); box.union(g.boundingBox); }
       R[node.name] = { parts: list, box };
@@ -1106,12 +1107,12 @@ export class Road {
       const fa = F(s - JL / 2), fb = F(s + JL / 2), ya = o < 0 ? fa.y - (fa.off || 0) : fa.y, yb = o < 0 ? fb.y - (fb.off || 0) : fb.y, rz = Math.atan2(yb - ya, JL);
       for (const side of [-1, 1]) { const u = side > 0 ? ROAD.right + (o < 0 ? 1.4 : 0.55) : ROAD.left - (o < 0 ? 1.4 : 0.55), [x, z] = at(f, u); one('jersey', x, (ya + yb) / 2 - 0.02, z, f.h - PI / 2, 1, 1, 1, rz); }
     }
-    // фонари: двойные, по обе стороны (на мосту и рампах — за отбойником)
+    // фонари: одиночные, рука над дорогой, по обе стороны (на мосту и рампах — за отбойником)
     for (let s = Math.ceil(s0 / B.lamps) * B.lamps; s < s1; s += B.lamps) {
       const f = F(s), o = f.off || 0; if (f.tun) continue;
       const far = f.br || Math.abs(o) > 0.4, low = far && o < 0, y = low ? f.y - o : f.y;   // у тоннеля — на улице за стеной, на мосту — на отбойнике
       if (f.ea && f.br && Math.abs(Math.abs(s - (f.ea + f.eb) / 2) - (f.eb - f.ea) / 4) < 8) continue;   // у пилонов
-      for (const side of [-1, 1]) { const d = low ? 2.4 : far ? 0.55 : 0.7, u = side > 0 ? ROAD.right + d : ROAD.left - d, [x, z] = at(f, u); one('lamp', x, y, z, f.h - PI / 2); }
+      for (const side of [-1, 1]) { const d = low ? 2.4 : far ? 0.55 : 0.7, u = side > 0 ? ROAD.right + d : ROAD.left - d, [x, z] = at(f, u); one('lamp1', x, y, z, Math.atan2(-side * f.rx, -side * f.rz), 1.18); }
     }
     // пешеходные переходы со светофорами
     const CW = 230;

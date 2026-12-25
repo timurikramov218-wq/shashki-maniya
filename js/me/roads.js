@@ -181,6 +181,8 @@ function roadMat(map, key) {
 // флаги участка: { tun } — туннель, { bs, bh } — мост: вид и высота (true — просто туннель), { z } — улица Ташкент-Сити (2 — вдоль неё стоят машины)
 const XF = v => v && typeof v === 'object' ? v : { tun: !!v };
 
+// квартал Mirabad Avenue: своя уличная мебель
+export const inMir = (m, x, z) => !!m && Math.abs(x - m.c[0] + 65) < 200 && Math.abs(z - m.c[1]) < 285;
 export class EdRoads {
   constructor(ed) {
     this.ed = ed; this.nodes = new Map(); this.edges = new Map(); this.nid = 1; this.eid = 1;
@@ -209,7 +211,9 @@ export class EdRoads {
       for (const o of this.ed.objs.list.values()) { if (o.k !== 'd_tlight') continue; let b = null, bd = 45; for (const n of this.nodes.values()) if (n.tl && n.L?.length >= 3) { const d = Math.hypot(n.x - o.x, n.z - o.z); if (d < bd) { bd = d; b = n; } }
         let so = id(o) * 0.37 % 2; if (b) { let g = 0, m = -1; for (const l of b.L) { const q = Math.abs(l.dx * Math.sin(o.r) + l.dz * Math.cos(o.r)); if (q > m) { m = q; g = l.grp || 0; } } so = sigOff(g, b.id); } L.push({ x: o.x, y: o.y, z: o.z, r: o.r, so }); }
       this.sig.set(L); }
-    if (this.lampDirty && this.ed.road.propKit()) { this.lampDirty = false; this.lampL.set((this.lampI = (this.lampPts || []).map(([x, z, y, fx, fz]) => ({ k: 'd_lamp', x, y, z, r: Math.atan2(fx, fz) }))).filter((_, i) => !this.PL?.[i]?.down)); this.lightDirty = true; }
+    // фонари улиц: одиночные, рука над дорогой; у Mirabad Avenue — свои, как там
+    { const m = this.ed.tc?.d?.mir || null; if (m !== this.mirD) { this.mirD = m; this.lampDirty = true; } }
+    if (this.lampDirty && this.ed.road.propKit()) { this.lampDirty = false; this.lampI = (this.lampPts || []).map(([x, z, y, fx, fz, big]) => { const own = inMir(this.mirD, x, z); return { k: own ? 'd_lampM' : 'd_lamp1', x, y, z, r: Math.atan2(fx, fz), sc: own ? (big ? 1 : 0.74) : big || 0.94 }; }); this.lampL.set(this.lampI.filter((_, i) => !this.PL?.[i]?.down)); this.lightDirty = true; }
     this.glow(); this.light.tick(NIGHT.value, this.ed.renderer.domElement.height, this.ed.scene.fog?.far || 3000);
     if (this.markDirty) { this.markDirty = false; this.signPaint(); }
     this.lampL.refresh(e.x, e.y, e.z, w); this.sig.refresh(e, w);
@@ -218,15 +222,16 @@ export class EdRoads {
   poles() {
     if (this.plF !== this.lampPts) { this.plF = this.lampPts; this.PL = []; } const ed = this.ed, off = L => L && L.map(([g, m]) => [g, dark(m)]), cut = (x, z, R) => on => this.light.cut(x, z, R, on), W = this.PO ||= new WeakMap();
     return {
-      lamp: i => { const [x, z, y, fx, fz] = this.lampPts[i], X = ed.tc?.lampX?.get(x + '|' + z); return this.PL[i] ||= new Pole('d_lamp', x, y, z, Math.atan2(fx, fz), () => { const o = this.lampI?.[i], k = o && this.lampL.get(o); return k ? [...off(k.parts), ...(X ? X.parts : [])] : null; }, h => { const o = this.lampI[i]; if (h) this.lampL.drop(o); else this.lampL.put(o); X?.hide(h); }, cut(x, z, 3.4)); },
-      obj: o => { let p = W.get(o); if (p && p.x === o.x && p.z === o.z && p.r === o.r) return p; const tl = o.k === 'd_tlight'; p = new Pole(tl ? 'tl' : o.k, o.x, o.y, o.z, o.r, tl ? () => this.sig.fallen() : () => off(ed.objs.props.get(o)?.parts), tl ? h => this.sig.hide(o.x, o.z, h) : h => { if (h) ed.objs.props.drop(o); else ed.objs.props.put(o); }, tl ? null : cut(o.x, o.z, o.k === 'd_lamp' ? 3.4 : 0.6)); W.set(o, p); return p; },
-      sig: l => { let p = W.get(l); if (!p) W.set(l, p = new Pole('tl', l.x, l.y, l.z, l.r, () => this.sig.fallen(), h => this.sig.hide(l.x, l.z, h))); return p; } };
+      lamp: i => { const [x, z, y, fx, fz] = this.lampPts[i], X = ed.tc?.lampX?.get(x + '|' + z); return this.PL[i] ||= new Pole(inMir(ed.tc?.d?.mir, x, z) ? 'd_lampM' : 'd_lamp1', x, y, z, Math.atan2(fx, fz), () => { const o = this.lampI?.[i], k = o && this.lampL.get(o); return k ? [...off(k.parts), ...(X ? X.parts : [])] : null; }, h => { const o = this.lampI[i]; if (h) this.lampL.drop(o); else this.lampL.put(o); X?.hide(h); }, cut(x, z, 3.6)); },
+      obj: o => { let p = W.get(o); if (p && p.x === o.x && p.z === o.z && p.r === o.r) return p; p = new Pole(o.k, o.x, o.y, o.z, o.r, () => off(ed.objs.props.get(o)?.parts), h => { if (h) ed.objs.props.drop(o); else ed.objs.props.put(o); }, cut(o.x, o.z, /^d_/.test(o.k) ? 3.6 : 0.6)); W.set(o, p); return p; } };
   }
   // лампы города: фонари улиц и поставленные предметом (двойной и старинный). Карта света пересчитывается, только если что-то поменялось
   glow() {
-    const O = []; for (const o of this.ed.objs.list.values()) if (o.k === 'd_lamp' || o.k === 'c_lamp') O.push(o); if (!this.lightDirty && O.length === this.lightN) return; this.lightDirty = false; this.lightN = O.length;
+    const O = []; for (const o of this.ed.objs.list.values()) if (/^d_lamp/.test(o.k) || o.k === 'c_lamp') O.push(o); if (!this.lightDirty && O.length === this.lightN) return; this.lightDirty = false; this.lightN = O.length;
     const L = [], two = (x, y, z, dx, dz) => { for (const s of [-2.9, 2.9]) L.push([x + dx * s, y, z + dz * s, 10.7, 1.35, 34, 1.5]); };
-    for (const [x, z, y, dx, dz] of this.lampPts || []) two(x, y, z, dx, dz); for (const o of O) if (o.k === 'd_lamp') two(o.x, o.y, o.z, Math.sin(o.r), Math.cos(o.r)); else L.push([o.x, o.y, o.z, 3.9, 0.9, 15, 0.9]); this.light.set(L);
+    // одиночный: один плафон над дорогой; мирабадский — ещё маленький к тротуару
+    const one = o => { const s = o.sc || 1, dx = Math.sin(o.r), dz = Math.cos(o.r), M = o.k === 'd_lampM', a = (M ? 2.62 : 2.52) * s, h = (M ? 9.68 : 8.32) * s; L.push([o.x + dx * a, o.y, o.z + dz * a, h, 2.3, 36, 1.5]); if (M) L.push([o.x - dx * 1.08 * s, o.y, o.z - dz * 1.08 * s, 7.4 * s, 0.5, 16, 0.7]); };
+    for (const o of this.lampI || []) one(o); for (const o of O) if (o.k === 'd_lamp') two(o.x, o.y, o.z, Math.sin(o.r), Math.cos(o.r)); else if (o.k === 'c_lamp') L.push([o.x, o.y, o.z, 3.9, 0.9, 15, 0.9]); else one(o); this.light.set(L);
   }
   // разметка, которая зависит от знаков и предметов: цифры скорости, «СТОП», остановки, зебры, места стоянки. Меняется вместе с ними
   signPaint() {
@@ -367,7 +372,7 @@ export class EdRoads {
     // фонари — модели из набора зданий
     this.lampPts = this.ed.hasTc ? lamps.filter(([x, z]) => Math.abs(x + 652.6) > 5.5 || Math.abs(z - 133) > 9) : lamps; this.sigDirty = this.markDirty = true;
     const parts = [];
-    this.lampDirty = true;   // сами фонари — модель игрока (двойной фонарь), рисует PropLayer
+    this.lampDirty = true;   // сами фонари рисует PropLayer
     for (const m of this.meshes) { this.group.remove(m); m.geometry.dispose(); }
     this.meshes = [];
     const add = (g0, mat, shadow = true) => { if (!g0) return; for (const g of tiles(g0, 380)) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = shadow; m.matrixAutoUpdate = false; this.group.add(m); this.meshes.push(m); } };
@@ -504,7 +509,7 @@ export class EdRoads {
     if (!R.dirt) chainMarks(G.mark, p, R, o.mk);
     // фонари: с обеих сторон напротив друг друга (так же считается свет на асфальте)
     if (o.lamps && R.lamp) for (let s = R.lamp / 2; s < len - 2; s += R.lamp) { const q = at(p, s); if (!q.lm) continue; const l = Math.hypot(q.dx, q.dz) || 1, dx = q.dx / l, dz = q.dz / l;
-      for (const sd of [-1, 1]) { const u = R.sw > 0 ? sd * (hw + 0.55) : sd * (q.br ? ho - 0.15 : ho + 0.4); o.lamps.push([q.x - dz * u, q.z + dx * u, q.y + (R.sw > 0 ? top : q.br ? 0.3 : -0.03), dz * sd, -dx * sd]); } }
+      for (const sd of [-1, 1]) { const u = R.sw > 0 ? sd * (hw + 0.55) : sd * (q.br ? ho - 0.15 : ho + 0.4); o.lamps.push([q.x - dz * u, q.z + dx * u, q.y + (R.sw > 0 ? top : q.br ? 0.3 : -0.03), dz * sd, -dx * sd, R.sw > 0 ? (R.cw > 5 ? 1 : 0) : 1.2]); } }
     // полосы для рельефа
     if (o.corr) for (let k = 0; k + 1 < p.length;) {
       const t = p[k].tu || p[k + 1].tu ? (p[k].tu === 2 && p[k + 1].tu === 2 ? 2 : 1) : 0;

@@ -45,6 +45,8 @@ export const PROP = {
   // дорога
   d_tlight: { n: 'Светофор над дорогой', c: 'road', src: 'prop:tlight', side: 'sign' },
   d_plight: { n: 'Светофор на столбе', c: 'road', src: 'prop:plight', side: 'sign' },
+  d_lamp1: { n: 'Фонарь', c: 'road', src: 'prop:lamp1', side: 'face', sc: [0.7, 1.5, 1] },
+  d_lampM: { n: 'Фонарь с двойной дугой', c: 'road', src: 'prop:lampM', side: 'face', sc: [0.6, 1.3, 1] },
   d_lamp: { n: 'Фонарь двойной', c: 'road', src: 'prop:lamp', side: 'face' },
   d_cone: { n: 'Конус', c: 'road', src: 'wkit:cone' },
   d_block: { n: 'Бетонный блок', c: 'road', src: ['prop:block0', 'prop:block1', 'prop:block2', 'prop:block3', 'prop:block4'], side: 'along' },
@@ -147,7 +149,7 @@ function model(road, src, rot, pt) {
     wk(parts); }
   if (!parts || !parts.length) return null;
   if (rot) for (const [g] of parts) g.rotateY(rot);
-  if (name === 'tlight') return parts;   // стойка в начале координат, стрела над дорогой
+  if (name === 'tlight' || name === 'lamp1' || name === 'lampM') return parts;   // стойка в начале координат, стрела над дорогой
   const b = boxOf(parts), cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2; for (const [g] of parts) g.translate(-cx, -b.min.y, -cz);
   return parts;
 }
