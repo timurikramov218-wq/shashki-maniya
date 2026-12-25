@@ -123,7 +123,7 @@ export class Traffic {
       // боковое движение по S-образной траектории: плавно разгоняемся вбок и заранее выравниваемся
       const e = c.ut - c.u, vuD = Math.sign(e) * Math.min(1.7, Math.sqrt(2 * 0.8 * Math.abs(e)));
       c.vu = c.vu || 0;
-      if (!hit) { c.vu += Math.max(-0.9 * dt, Math.min(0.9 * dt, vuD - c.vu)); c.u += c.vu * dt; } else c.vu *= Math.exp(-dt * 3);
+      if (!hit) { c.vu += Math.max(-0.9 * dt, Math.min(0.9 * dt, vuD - c.vu)); c.u += c.vu * dt; } else { c.u = Math.max(ROAD.left + 1, Math.min(ROAD.right - 1, c.u + c.vu * dt)); if (c.u <= ROAD.left + 1.01 || c.u >= ROAD.right - 1.01) c.vu *= -0.3; c.vu *= Math.exp(-dt * 2); }   // после удара машину сносит вбок
       if (c.blink && c.next === undefined && Math.abs(e) < 0.12 && Math.abs(c.vu) < 0.15) c.blink = 0;
       const braking = vt < c.v - 0.3;
       c.v += hit ? Math.max(-2.5 * dt, Math.min(dt, vt * 0.6 - c.v)) : Math.max(-8 * dt, Math.min(2 * dt, vt - c.v));

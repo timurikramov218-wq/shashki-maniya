@@ -1,10 +1,11 @@
 // Живой город под колёсами: драг-полоса с «ёлкой» и секундомером, табло скорости, вспышка камеры, лёгкие предметы разлетаются от удара.
 import * as THREE from 'three';
-import { PROP } from './props.js';
+import { PROP, PAINT } from './props.js';
+import { Body, massOf } from './phys.js';
 import { TREE, TIMES, RADAR, led } from './sea.js';
 import { RT } from './roads.js';
 import { Fuel } from './fuel.js';
-const D402 = 402.3, D201 = 201.2, Q = new THREE.Quaternion(), AX = new THREE.Vector3();
+const D402 = 402.3, D201 = 201.2, AX = new THREE.Vector3(), ID = new THREE.Matrix4(), WHITE = new THREE.Color(1, 1, 1);
 const sec = t => t.toFixed(3), all = v => { for (const k in TREE) TREE[k] = 0; Object.assign(TREE, v); };
 
 export class Play {
@@ -16,7 +17,7 @@ export class Play {
       const f = tr ? (Math.sin(tr.o.r) * tr.p.dx + Math.cos(tr.o.r) * tr.p.dz < 0 ? 1 : -1) : 1, s = tr ? tr.p.s - 12 * f : 30, at = P.reduce((a, b) => Math.abs(b.s - s) < Math.abs(a.s - s) ? b : a), k = s - at.s; if (f > 0 ? len - s < 210 : s < 210) continue; this.lines.push({ x: at.x + at.dx * k, z: at.z + at.dz * k, dx: at.dx * f, dz: at.dz * f, w: RT.drag.hwO, long: (f > 0 ? len - s : s) > D402 + 25 }); }
     this.reset(); (this.fuel ||= new Fuel(this)).enter();
   }
-  leave() { this.reset(); this.fuel?.leave(); for (const f of this.fly) this.c.scene.remove(f.g); for (const f of this.fly) this.back(f); this.fly = []; for (const j of this.jets) this.c.scene.remove(j.m); this.jets = []; }
+  leave() { this.reset(); this.fuel?.leave(); while (this.fly.length) this.gone(0); this.c.phys.clear(); for (const j of this.jets) this.c.scene.remove(j.m); this.jets = []; }
   reset() { this.st = 'off'; all({}); this.show(null); }
   // строка заезда поверх игры
   show(h, cls = '') { let b = this.el; if (!b) { b = this.el = document.createElement('div'); b.className = 'cdrag'; document.getElementById('hud').append(b); } if (h === null) { b.hidden = true; this.html = null; return; } b.hidden = false; if (h !== this.html) { b.innerHTML = this.html = h; b.className = 'cdrag ' + cls; } }
@@ -41,12 +42,16 @@ export class Play {
     const rec = n === '402 м' && (!this.best || t < this.best); if (rec) { this.best = t; localSet('drag402', t.toFixed(3)); } this.st = 'done'; this.tm = 0; all({}); const km = Math.round(v * 3.6); this.last = { t, km, re: this.re, t100: this.t100, t201: this.t201 };
     this.show(`<b>${n}: ${sec(t)} с</b><small>${km} км/ч на финише · реакция ${this.re.toFixed(2)} с${this.t100 ? ' · 0–100 за ' + this.t100.toFixed(2) + ' с' : ''}</small><small>${rec ? 'Новый рекорд!' : this.best ? 'Рекорд ' + sec(this.best) + ' с' : ''}</small>`, rec ? 'rec' : 'go'); led(TIMES, [[sec(t), rec ? '#5dff7a' : '#ffb020'], [km + ' КМ/Ч', '#f4f4f0', 0.6]]);
   }
-  // удар по лёгкому предмету: он улетает, машина почти не теряет ход
-  hit(s, nx, nz, v) {
-    const o = s.o, e = this.c.ed, k = e.objs.props.get(o); s.off = true; if (!k || !e.objs.props.drop(o)) return; const g = new THREE.Group(); const pal = PROP[o.k].pal; for (const [q, m0] of k.parts) { let m = m0; if (pal && o.v && m.name === 'paint') { m = m0.clone(); m.color.multiply(pal[o.v % pal.length]); } const a = new THREE.Mesh(q, m); a.castShadow = !m.transparent; g.add(a); } const sc = PROP[o.k].sc ? o.sc || 1 : 1, h = (k.box.max.y - Math.max(0, k.box.min.y)) * sc; g.scale.setScalar(sc); g.position.set(o.x, o.y, o.z); g.rotation.y = o.r; this.c.scene.add(g);
-    const a = Math.min(26, v); this.fly.push({ g, s, o, y: o.y, r: Math.min(h * 0.35, 0.5), v: new THREE.Vector3(nx * a * 0.75, Math.min(7, 1.2 + a * 0.22), nz * a * 0.75), ax: new THREE.Vector3(nz, 0.3 * (Math.random() - 0.5), -nx).normalize(), w: Math.min(11, 2 + a * 0.45), t: 0 });
-    if (o.k === 'c_hydr') this.jet(o); if (this.fly.length > 24) { const f = this.fly.shift(); this.c.scene.remove(f.g); this.back(f); }
+  // предмет сорвало с места: дальше он — твёрдое тело (падает, катится, ложится). Рисуется той же сеткой, что и на месте
+  knock(s) {
+    const o = s.o, e = this.c.ed, k = e.objs.props.get(o); if (s.off || !k || !e.objs.props.drop(o)) return null; s.off = true;
+    const P = PROP[o.k], sc = P.sc ? o.sc || 1 : 1, B = k.box, m = massOf(o.k), hx = (B.max.x - B.min.x) / 2 * sc, hy = (B.max.y - B.min.y) / 2 * sc, hz = (B.max.z - B.min.z) / 2 * sc, g = new THREE.Group(), tint = P.pal || (P.pt ? PAINT : null);
+    for (const [q, mt] of k.parts) { const a = new THREE.InstancedMesh(q, mt, 1); a.setMatrixAt(0, ID); if (tint && (!P.pal || mt.name === 'paint')) a.setColorAt(0, tint[(o.v || 0) % tint.length]); else if (tint) a.setColorAt(0, WHITE); a.castShadow = !mt.transparent; a.receiveShadow = true; if (mt.userData.depth) a.customDepthMaterial = mt.userData.depth; g.add(a); } g.scale.setScalar(sc);
+    const cy = 2 * hy * (o.k[0] === 'm' ? 0.36 : hy > 1 ? 0.46 : 0.42), b = new Body(m, Math.max(hx, 0.05), hy, Math.max(hz, 0.05), cy); b.mu = o.k[0] === 'm' ? 0.5 : 0.78; b.e = o.k[0] === 'm' ? 0.1 : m < 50 ? 0.38 : 0.22; b.o = o; b.at = new THREE.Vector3((B.min.x + B.max.x) / 2 * sc, B.min.y * sc + cy, (B.min.z + B.max.z) / 2 * sc); b.q.setFromAxisAngle(AX.set(0, 1, 0), o.r); b.p.copy(b.at).applyQuaternion(b.q); b.p.x += o.x; b.p.y += o.y; b.p.z += o.z; this.c.phys.add(b);
+    const f = { g, s, o, b, t: 0 }; this.set(f); this.c.scene.add(g); this.fly.push(f); if (o.k === 'c_hydr') this.jet(o); if (this.fly.length > 40) this.gone(0); return b;
   }
+  set(f) { const { g, b } = f; g.quaternion.copy(b.q); g.position.copy(b.at).applyQuaternion(b.q).negate().add(b.p); }
+  gone(i) { const [f] = this.fly.splice(i, 1); this.c.scene.remove(f.g); for (const a of f.g.children) a.dispose(); this.c.phys.del(f.b); this.back(f); }
   back(f) { f.s.off = false; this.c.ed.objs.props.put(f.o); }
   // сбитый гидрант бьёт водой
   jet(o) {
@@ -54,14 +59,16 @@ export class Play {
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, k: { value: 1 } }, vertexShader: 'attribute vec2 rnd; uniform float t, k; varying float vA; void main() { float q = fract(rnd.x + t * 0.75) * 1.35, a = rnd.y * 6.2832; vec3 p = vec3(cos(a) * q * (0.35 + rnd.x), max(0.0, (9.5 * k * q - 7.0 * q * q)), sin(a) * q * (0.35 + rnd.x)); vA = (1.0 - q / 1.35) * k; vec4 e = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * e; gl_PointSize = clamp(260.0 * (0.5 + q) / -e.z, 2.0, 60.0); }', fragmentShader: 'varying float vA; void main() { float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vec3(0.82, 0.9, 0.95), smoothstep(0.5, 0.1, d) * 0.4 * vA); }' });
     const p = new THREE.Points(g, m); p.position.set(o.x, o.y, o.z); p.renderOrder = 70; this.c.scene.add(p); this.jets.push({ m: p, t: 0 });
   }
+  // после шага физики — поставить сбитые предметы туда, где они сейчас
+  move() { for (const f of this.fly) if (!f.b.sleep || !f.set) { this.set(f); f.set = f.b.sleep; } }
   update(dt, x, z, P) {
     if (dt <= 0) return; P._fx = Math.sin(P.psi); P._fz = Math.cos(P.psi); if (this.lines?.length) this.drag(dt, x, z, P); this.fuel?.update(dt, x, z, P); const v = Math.abs(P.vx) * 3.6;
     // табло «ваша скорость»: ближайшее впереди
     if (this.rad?.length && (this.rT = (this.rT || 0) - dt) < 0) { this.rT = 0.15; let on = false; for (const o of this.rad) { const dx = o.x - x, dz = o.z - z, d = Math.hypot(dx, dz); if (d < 110 && dx * P._fx + dz * P._fz > 0) on = true; } const n = on ? Math.round(v) : -1; if (n !== this.rN) { this.rN = n; led(RADAR, [[n < 0 ? '--' : '' + n, n > 62 ? '#ff4030' : '#5dff7a']]); } }
     // камера снимает превышение
     this.cT = (this.cT || 0) - dt; if (this.cT < 0 && v > 72) for (const o of this.cams || []) if (Math.abs(o.x - x) < 26 && Math.abs(o.z - z) < 26 && Math.hypot(o.x - x, o.z - z) < 24) { this.cT = 8; this.flash(Math.round(v)); break; }
-    for (let i = this.fly.length - 1; i >= 0; i--) { const f = this.fly[i], g = f.g; f.t += dt; if (!f.rest) { f.v.y -= 9.8 * dt; g.position.addScaledVector(f.v, dt); g.quaternion.premultiply(Q.setFromAxisAngle(AX.copy(f.ax), f.w * dt)); const y = this.c.ground(g.position.x, g.position.z), r = {}, yy = Math.max(this.c.road(g.position.x, g.position.z, g.position.y, r) ? r.y : y, y) + f.r; if (g.position.y < yy) { g.position.y = yy; if (Math.abs(f.v.y) < 1.2 && Math.hypot(f.v.x, f.v.z) < 0.8) f.rest = true; f.v.y = Math.abs(f.v.y) * 0.32; f.v.x *= 0.62; f.v.z *= 0.62; f.w *= 0.55; } }
-      if (f.t > 20 && Math.hypot(f.o.x - x, f.o.z - z) > 70) { this.c.scene.remove(g); this.back(f); this.fly.splice(i, 1); } }
+    // вещь возвращается на место, когда игрок уехал и не видит ни её, ни места, где она стояла
+    for (let i = this.fly.length - 1; i >= 0; i--) { const f = this.fly[i], p = f.b.p; f.t += dt; if (f.t > 20 && Math.min(Math.hypot(f.o.x - x, f.o.z - z), Math.hypot(p.x - x, p.z - z)) > (f.b.m > 900 ? 130 : 80)) this.gone(i); }
     for (let i = this.jets.length - 1; i >= 0; i--) { const j = this.jets[i], u = j.m.material.uniforms; j.t += dt; u.t.value = j.t; u.k.value = Math.min(1, j.t * 3, (22 - j.t) / 3); if (j.t > 22) { this.c.scene.remove(j.m); j.m.geometry.dispose(); j.m.material.dispose(); this.jets.splice(i, 1); } }
   }
   flash(v) { const d = document.createElement('div'); d.className = 'cflash'; document.getElementById('hud').append(d); setTimeout(() => d.remove(), 420); const t = document.createElement('div'); t.className = 'toast'; t.textContent = `Камера: ${v} км/ч`; document.getElementById('hud').append(t); setTimeout(() => t.remove(), 1600); this.shots = (this.shots || 0) + 1; }

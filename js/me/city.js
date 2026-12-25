@@ -12,6 +12,8 @@ import { PROP, kitReady } from './props.js';
 import { tick } from './anim.js';
 import { LOTS } from './villa.js';
 import { Play } from './play.js';
+import { Phys, strike, rectHit, massOf, wakeV, SOFT } from './phys.js';
+import { SPEC } from '../physics.js';
 import { wedge } from './lod.js';
 import { GX, GZ, EX, EZ, NV, RES, clamp, sst, inMap, cel } from './common.js';
 
@@ -28,9 +30,9 @@ export class City {
   enter() {
     const e = this.ed; this.lim = [GX + 3, GZ + 3, EX - 3, EZ - 3]; e.select(null); e.endChain(); if (e.roads.dirty) e.update(0, this.t || 0);
     for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) this.scene.add(g);
-    e.ter.U.uGrid.value = 0; e.ter.U.uBrush.value.w = 0; e.roads.tun.path.visible = false; this.title[0] = e.slot === 'city' ? 'Открытый мир' : e.name; this.title[1] = 'Светофоры, поворотники, живой поток'; if (e.tc) { this.scene.add(e.tc.group); e.ter.cull(true); } this.liveT = 0; e.traffic.closed(); this.index(); this.clearRoad(); this.solids(); this.findSpawn(); (this.play ||= new Play(this)).enter(); this.on = true; this.age = 0; this.lastOK = null; if (e.slot !== 'tc') (this.grass ||= new CityGrass(this)).enter();
+    e.ter.U.uGrid.value = 0; e.ter.U.uBrush.value.w = 0; e.roads.tun.path.visible = false; this.title[0] = e.slot === 'city' ? 'Открытый мир' : e.name; this.title[1] = 'Светофоры, поворотники, живой поток'; if (e.tc) { this.scene.add(e.tc.group); e.ter.cull(true); } this.liveT = 0; e.traffic.closed(); this.index(); this.clearRoad(); this.solids(); this.findSpawn(); this.phys ||= new Phys(this); e.traffic.ph = this.phys; (this.play ||= new Play(this)).enter(); this.on = true; this.age = 0; this.lastOK = null; if (e.slot !== 'tc') (this.grass ||= new CityGrass(this)).enter();
   }
-  leave() { if (!this.on) return; this.on = false; this.play?.leave(); this.grass?.leave(); const e = this.ed; if (e.tc) { e.scene.add(e.tc.group); e.ter.cull(false); } for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) e.scene.add(g); e.ter.U.uGrid.value = 1; if (e.objs.hid) { e.objs.hid = null; e.objs.treesDirty = e.objs.propsDirty = true; } }
+  leave() { if (!this.on) return; this.on = false; this.ed.traffic.calm(); this.play?.leave(); this.grass?.leave(); const e = this.ed; if (e.tc) { e.scene.add(e.tc.group); e.ter.cull(false); } for (const g of [e.ter.group, e.objs.group, e.roads.group, e.traffic.group]) e.scene.add(g); e.ter.U.uGrid.value = 1; if (e.objs.hid) { e.objs.hid = null; e.objs.treesDirty = e.objs.propsDirty = true; } }
   // ---------- дороги: сетка отрезков и перекрёстков ----------
   index() {
     const G = this.G = new Map(), put = (o, x0, z0, x1, z1) => { for (let j = cel(z0); j <= cel(z1); j++) for (let i = cel(x0); i <= cel(x1); i++) { const k = key(i, j); let L = G.get(k); if (!L) G.set(k, L = []); L.push(o); } };
@@ -96,6 +98,7 @@ export class City {
       if (P) { if (P.field) continue; const k = e.objs.props.get(o.up ? { ...o, up: 0 } : o); if (!k) { if (!kitReady(P)) this.miss++; continue; } if (k.box.max.y - Math.max(k.box.min.y, 0) < 0.4) continue; const s = P.sc ? o.sc || 1 : 1, F = this.shape(k.key + (P.sc ? s.toFixed(1) : ''), k.parts, k.box, s, P.lot ? LOTS[P.lot] : P.park ? { clear: [] } : null); if (F) put({ x: o.x, z: o.z, F, s, c: Math.cos(o.r), n: Math.sin(o.r), y0: o.y - 0.5, y1: o.y + F.h * s, o }, F.r * s); continue; }
       if (B) { if (B.flat || o.k === 'lamp') { if (o.k === 'lamp') circ(o.x, o.z, 0.15, o.y, 5); continue; } if (B.terrain) { const G = e.objs.geom(o), F = this.shape(G.key, G.parts.map(p => [p.geo]), G.box); if (F) put({ x: o.x, z: o.z, F, s: 1, c: Math.cos(o.r), n: Math.sin(o.r), y0: o.y - 9, y1: o.y + 30 }, F.r); continue; } const [hw, hd] = dims(o); put({ x: o.x, z: o.z, hw, hd, c: Math.cos(o.r), n: Math.sin(o.r), y0: o.y - 4, y1: o.y + 40 }, Math.hypot(hw, hd)); continue; }
       if (o.k === 'bush') continue; const b = e.objs.trees.bound(o), rk = o.k === 'rock' || o.k === 'cliff'; if (rk && o.sc < 0.7) continue; circ(o.x, o.z, rk ? b[0] * 0.85 : o.k === 'cypress' ? 0.45 : o.k === 'baobab' ? 1.5 * o.sc : 0.34 * Math.max(0.7, o.sc), o.y - 1, Math.max(b[1], 2)); }
+    for (const f of this.play?.fly || []) for (const s of S.get(key(cel(f.o.x), cel(f.o.z))) || []) if (s.o === f.o) { s.off = true; f.s = s; }   // сбитое не должно снова стать невидимой стеной
     e.tc?.solids(put, circ); e.objs.props.syncLots(); e.objs.props.lots.solids(put); for (const [x, z, y] of e.roads.lampPts || []) circ(x, z, 0.13, y, 6); for (const n of e.roads.nodes.values()) for (const [x, z] of n.posts || []) circ(x, z, 0.12, n.y, 5);
   }
   addCirc(x, z, r, y, h) { const o = { x, z, r, y0: y, y1: y + h }; for (let j = cel(z - r); j <= cel(z + r); j++) for (let i = cel(x - r); i <= cel(x + r); i++) { const k = key(i, j); let L = this.S.get(k); if (!L) this.S.set(k, L = []); L.push(o); } }
@@ -110,14 +113,35 @@ export class City {
         if (hit) { let d = Math.sqrt(bd); if (d < 0.02) { bx = ax; bz = az; const l = Math.hypot(ax, az) || 1; W(bx / l, bz / l, rad * 0.6, 0.85); } else W(bx / d, bz / d, rad - d, 0.88); } continue; }
       const pa = s.hw + rad - Math.abs(lx), pb = s.hd + rad - Math.abs(lz); if (pa <= 0 || pb <= 0) continue; if (pa < pb) W(lx < 0 ? -1 : 1, 0, pa, 0.9); else W(0, lz < 0 ? -1 : 1, pb, 0.9); }
   }
+  // Машина игрока: стены и столбы (она отскакивает и доворачивается вдоль стены), машины и предметы (импульс делится по массам).
+  // Возвращает силу удара (м/с) — по ней звук и тряска
   collide(P, len, wid) {
-    let x = -P.u, z = P.s, hit = 0; const fx = Math.sin(P.psi), fz = Math.cos(P.psi), rad = wid * 0.5, y = P.air ? P._alt : P._y, T = this.ed.traffic; let Vx = P.vx * fx + P.vy * fz, Vz = P.vx * fz - P.vy * fx;
-    const push = (nx, nz, pen, fr = 0.85) => { const s = this.cs; this.cs = null; if (s?.o && PROP[s.o.k]?.knock) { const v = Math.hypot(Vx, Vz); if (v > 3) { this.play.hit(s, Vx / v, Vz / v, v); Vx *= 0.975; Vz *= 0.975; this.bump = Math.max(this.bump || 0, 1.5); return; } } x += nx * pen; z += nz * pen; const vn = Vx * nx + Vz * nz; if (vn < 0) { hit = Math.max(hit, -vn); Vx -= 1.25 * vn * nx; Vz -= 1.25 * vn * nz; Vx *= fr; Vz *= fr; } };
-    for (const off of [len * 0.32, 0, -len * 0.32]) { this.near(x + fx * off, z + fz * off, rad, y, push);
-      for (const c of T.cars) { if (Math.abs(c.x - x) + Math.abs(c.z - z) > 14 || Math.abs(c.y - y) > (P.air ? 1.5 : 3)) continue; const ux = Math.sin(c.yaw), uz = Math.cos(c.yaw), r = c.wid * 0.5, m = r + rad; for (const q of [0.33, 0, -0.33]) { const ex = c.x + ux * c.len * q, ez = c.z + uz * c.len * q, dx = x + fx * off - ex, dz = z + fz * off - ez, d = Math.hypot(dx, dz); if (d >= m || d < 1e-3) continue; const nx = dx / d, nz = dz / d, cl = -((Vx - ux * c.v - c.vx) * nx + (Vz - uz * c.v - c.vz) * nz); push(nx, nz, (m - d) * 0.8); c.kx -= nx * (m - d) * 0.2; c.kz -= nz * (m - d) * 0.2; if (cl > 0.8) T.hit(c, -nx, -nz, Math.min(cl, 26), x, z); } }
-      this.walls(x + fx * off, z + fz * off, rad, y, push); }
-    const [x0, z0, x1, z1] = this.lim; if (x > x1) push(-1, 0, x - x1); if (x < x0) push(1, 0, x0 - x); if (z > z1) push(0, -1, z - z1); if (z < z0) push(0, 1, z0 - z);   // край карты
-    if (hit) { P.u = -x; P.s = z; P.vx = Vx * fx + Vz * fz; P.vy = Vx * fz - Vz * fx; P.r *= 0.6; } else if (this.bump) { P.vx = Vx * fx + Vz * fz; P.vy = Vx * fz - Vz * fx; P.u = -x; P.s = z; hit = 2.5; this.bump = 0; } else { P.u = -x; P.s = z; } return hit;
+    const fx = Math.sin(P.psi), fz = Math.cos(P.psi), rad = wid * 0.5, y = P.air ? P._alt : P._y, T = this.ed.traffic, dt = P._dt || 1 / 60, A = this._A ||= {}, C = this._C ||= {}, r0 = P.r; let hit = 0, off = 0, gone = 0;
+    A.x = -P.u; A.z = P.s; A.vx = P.vx * fx + P.vy * fz; A.vz = P.vx * fz - P.vy * fx; A.w = P.r; A.im = 1 / (SPEC.m || 1700); A.ii = 1 / (SPEC.Iz || 2050); const v0x = A.vx, v0z = A.vz;
+    const push = (nx, nz, pen, fr = 0.85) => {
+      const s = this.cs; this.cs = null; if (s?.o) { if (SOFT.has(s.o.k)) { gone = 1; return; } const m = massOf(s.o.k); if (m && Math.hypot(A.vx, A.vz) > wakeV(m) && this.play.knock(s)) return; }   // предмет срывает с места — дальше считается как тело
+      A.x += nx * pen; A.z += nz * pen; const rx = fx * off - nx * rad, rz = fz * off - nz * rad, vx = A.vx + A.w * rz, vz = A.vz - A.w * rx, vn = vx * nx + vz * nz; if (vn >= 0) return; hit = Math.max(hit, -vn);
+      const ta = rz * nx - rx * nz, j = -(1 + 0.22) * vn / (A.im + A.ii * ta * ta * 0.6), tx = vx - vn * nx, tz = vz - vn * nz, tv = Math.hypot(tx, tz), jt = tv > 0.05 ? Math.min((fr > 0.95 ? 0.08 : 0.22) * j, tv / A.im * 0.5) / tv : 0, Jx = nx * j - tx * jt, Jz = nz * j - tz * jt; A.vx += Jx * A.im; A.vz += Jz * A.im; A.w += clamp((rz * Jx - rx * Jz) * A.ii * 0.6, -2.5, 2.5);
+    };
+    for (off of [len * 0.32, 0, -len * 0.32]) { this.near(A.x + fx * off, A.z + fz * off, rad, y, push); this.walls(A.x + fx * off, A.z + fz * off, rad, y, push); }
+    if (gone) { const k = Math.exp(-dt * 0.9); A.vx *= k; A.vz *= k; }   // цветы под колёсами чуть притормаживают
+    const R = this._R ||= {}; R.fx = fx; R.fz = fz; R.hl = len / 2; R.hw = wid / 2;
+    // машины потока: удар сбивает их с полосы
+    for (const c of T.cars) { if (Math.abs(c.x - A.x) + Math.abs(c.z - A.z) > 16 || (c.rb ? c.rb.y0 > y + 1.4 || c.rb.y1 < y : Math.abs(c.y - y) > (P.air ? 1.5 : 3))) continue; R.x = A.x; R.z = A.z; let b = c.rb; const ux = Math.sin(c.yaw), uz = Math.cos(c.yaw), cv = c.ret ? c.ret.v * c.ret.dir : c.v, bx = b ? b.v.x : ux * cv, bz = b ? b.v.z : uz * cv; if (!rectHit(R, b ? b.R : this.phys.ra(c, ux, uz), (A.vx - bx) * dt, (A.vz - bz) * dt, C)) continue;
+      const cl = (A.vx - bx) * C.nx + (A.vz - bz) * C.nz; if (!b && cl > 0.5) b = this.phys.car(c); if (!b) { A.x -= C.nx * C.pen * 0.8; A.z -= C.nz * C.pen * 0.8; c.kx += C.nx * C.pen * 0.2; c.kz += C.nz * C.pen * 0.2; continue; }
+      const k = b.im / (b.im + A.im); A.x -= C.nx * C.pen * (1 - k); A.z -= C.nz * C.pen * (1 - k); b.p.x += C.nx * C.pen * k; b.p.z += C.nz * C.pen * k; if (cl <= 0) continue;
+      const d = strike(A, b, C, clamp(y + 0.5, b.y0 + 0.05, b.y1), cl > 12 ? 0.2 : 0.34, 0.3, cl > 13 ? Math.min(0.24, (cl - 13) * 0.02) : 0); b.t = 0; b.frame(); hit = Math.max(hit, d * 1.5); c.stop = Math.max(c.stop, 0.7 + Math.min(2.6, cl * 0.13)); P.esp = 0; }
+    // сбитые предметы и припаркованные машины
+    for (const b of this.phys.B) { if (b.car || b.y0 > y + 1.35 || b.y1 < y + 0.06 || Math.abs(b.R.x - A.x) + Math.abs(b.R.z - A.z) > 16) continue; R.x = A.x; R.z = A.z; if (!rectHit(R, b.R, (A.vx - b.v.x) * dt, (A.vz - b.v.z) * dt, C)) continue; const k = b.m < 400 ? 1 : b.im / (b.im + A.im), cl = (A.vx - b.v.x) * C.nx + (A.vz - b.v.z) * C.nz;
+      A.x -= C.nx * C.pen * (1 - k); A.z -= C.nz * C.pen * (1 - k); b.wake(); b.p.x += C.nx * C.pen * k; b.p.z += C.nz * C.pen * k; const d = strike(A, b, C, clamp(y + 0.45, b.y0 + 0.04, b.y1), b.m < 400 ? 0.06 : 0.15, 0.35, b.m < 400 ? Math.min(0.3, cl * 0.018) : 0); b.frame(); if (d > 0) { hit = Math.max(hit, b.m < 400 ? Math.min(6, d * 1.2 + (cl > 3 ? 2.2 : 0)) : d * 1.5); if (b.m > 900) P.esp = 0; } }
+    off = 0; const [x0, z0, x1, z1] = this.lim; if (A.x > x1) push(-1, 0, A.x - x1); if (A.x < x0) push(1, 0, x0 - A.x); if (A.z > z1) push(0, -1, A.z - z1); if (A.z < z0) push(0, 1, z0 - A.z);   // край карты
+    P.u = -A.x; P.s = A.z; if (A.vx !== v0x || A.vz !== v0z || A.w !== r0) { P.vx = A.vx * fx + A.vz * fz; P.vy = A.vx * fz - A.vz * fx; P.r = clamp(A.w, -3.2, 3.2); } return hit;
+  }
+  // удар с машиной друга: каждый считает свою половину, поэтому отлетают обе
+  bump2(P, len, wid, o) {
+    if (Math.abs(o.y - (P._y || 0)) > 3) return 0; const A = { x: -P.u, z: P.s, fx: Math.sin(P.psi), fz: Math.cos(P.psi), hl: len / 2, hw: wid / 2 }, B = { x: o.x, z: o.z, fx: Math.sin(o.h), fz: Math.cos(o.h), hl: o.len / 2, hw: o.wid / 2 }, C = {}, dt = P._dt || 1 / 60, vx = P.vx * A.fx + P.vy * A.fz, vz = P.vx * A.fz - P.vy * A.fx; let rx = vx - B.fx * o.v, rz = vz - B.fz * o.v; if (!rectHit(A, B, rx * dt, rz * dt, C)) return 0;
+    A.x -= C.nx * C.pen * 0.5; A.z -= C.nz * C.pen * 0.5; P.u = -A.x; P.s = A.z; const ax = C.x - A.x, az = C.z - A.z, im = 1 / (SPEC.m || 1700), ii = 1 / (SPEC.Iz || 2050); rx += P.r * az; rz -= P.r * ax; const vn = rx * C.nx + rz * C.nz; if (vn <= 0) return 0; const ta = az * C.nx - ax * C.nz, j = 1.3 * vn / (2 * (im + ii * ta * ta)), nx = vx - C.nx * j * im, nz = vz - C.nz * j * im;
+    P.vx = nx * A.fx + nz * A.fz; P.vy = nx * A.fz - nz * A.fx; P.r = clamp(P.r - ta * j * ii, -3, 3); P.v = Math.abs(P.vx); P.esp = 0; return vn;
   }
   // камера: точка внутри стены дома? Столбы, деревья и низкие вещи не мешают (в сетке района они помечены двойкой)
   shut(x, z, y, rad = 0.3) {
@@ -154,7 +178,7 @@ export class City {
   mapMode(on) { this.mapOn = on; }
   // автор поменял город: прохожесть, заезды и предметы — заново; машина остаётся на месте, если там не вырос дом
   fresh(P) {
-    const ok = this.lastOK, age = this.age; this.play?.leave(); this.enter(); this.age = age; this.lastOK = ok; const x = -P.u, z = P.s, s = this.surf(x, z, P._y, {});
+    const ok = this.lastOK, age = this.age; this.ed.traffic.calm(); this.play?.leave(); this.enter(); this.age = age; this.lastOK = ok; const x = -P.u, z = P.s, s = this.surf(x, z, P._y, {});
     if (!s.tu && (s.y < 0.2 || !s.road && this.ed.blocked(x, z, 1.2))) this.travel(P, this.nearestSample(x, z)); else if (P._y < s.y) P._y = this.lastY = s.y;
   }
   // ---------- кадр ----------
@@ -167,7 +191,7 @@ export class City {
     if (e.graphDirty) { e.graphDirty = false; e.traffic.closed(); }   // догрузились дома и предметы — уточнить, какие заезды перекрыты
     if (P && e.locked && e.slot === 'city' && (this.liveT += dt) > 120) { this.liveT = 0; e.live().then(q => { if (q && this.on) { this.fresh(P); e.toast('Город обновился: автор его поменял'); } }); }
     if (dt > 0) this.clock.update(dt); const nt = this.clock.L.night || 0;
-    if (P) this.play.update(dt, x, z, P);
+    if (P) this.play.update(dt, x, z, P); if (dt > 0) { this.phys.step(Math.min(dt, 0.1)); this.play.move(); }
     if (P) { const fx = Math.sin(P.psi), fz = Math.cos(P.psi); const C = { x, y: P._y, z, fx, fz, v: P.vx, len: 4.7, wid: 1.95, more: this.mates?.() }; e.traffic.update(dt, E, C, nt); e.tc?.crowd?.update(dt, this, this.camera, w, E, C); e.objs.props.lots.step(dt, { x, y: P._y, z, v: P.vx, go: P.thr > 0.05 || P.brk > 0.05 }); } else { e.traffic.update(dt, E, null, nt); e.tc?.crowd?.update(dt, this, this.camera, w, E, null); }
   }
 }

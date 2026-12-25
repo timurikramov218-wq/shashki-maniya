@@ -1797,6 +1797,7 @@ function remoteHit(R) {
   if (!R.mesh || !mp.live || !R.active || P.crashed || R.crashed || wkey() !== (R.w || 0)) return;
   if (WM?.isTrack && Math.abs((R.y || 0) - (P._y || 0)) > 3) return;   // один на мосту, другой под ним
   const L = car.userData.len, W = car.userData.wid, u = R.mesh.userData;
+  if (WM?.isCity) { const d = WM.bump2(P, L, W, { x: -R.u, z: R.s, y: R.y || 0, h: R.h, v: R.v, len: u.len, wid: u.wid }); if (d > 0.4) { shake = Math.max(shake, Math.min(0.9, d * 0.08)); const n = performance.now(); if (n > (R.bumpN || 0)) { R.bumpN = n + 220; audio.hit(Math.min(0.9, 0.2 + d * 0.06)); } } return; }
   const ds = R.s - P.s, du = R.u - P.u, penS = (L + u.len) / 2 - 0.15 - Math.abs(ds), penU = (W + u.wid) / 2 - 0.1 - Math.abs(du);
   if (penS <= 0 || penU <= 0) return;
   if (penS < penU) { const n = Math.sign(ds) || 1; P.s -= n * penS * 0.5; const rel = (P.vx - R.v) * n; if (rel > 0) { P.vx -= n * rel * 0.6; P.v = Math.abs(P.vx); shake = Math.max(shake, Math.min(0.6, rel * 0.05)); audio.hit(Math.min(0.7, 0.2 + rel * 0.04)); } }
@@ -1948,7 +1949,7 @@ function worldPhys(dt, f) {
   const SY = WM.seaY ?? SEA_Y, dry = WM.isCity && (P.air || f.road || f.tun || WM.inTun); if (!dry && f.y < SY - 0.35) { P.vx *= Math.exp(-dt * 2.2); P.vy *= Math.exp(-dt * 2.2); }
   P.sink = !dry && f.y < SY - 1.1 ? (P.sink || 0) + dt : 0;
   if (P.sink > 1.3) { P.sink = 0; $('fade').classList.add('on'); setTimeout(() => { Object.assign(P, { vx: 0, vy: 0, v: 0, r: 0 }); WM?.spawn(P); snapCam = true; $('fade').classList.remove('on'); }, 350); toast('Машина утонула — обратно на старт'); }
-  const hit = WM.collide(P, car.userData.len || 4.7, car.userData.wid || 1.9);
+  P._dt = dt; const hit = WM.collide(P, car.userData.len || 4.7, car.userData.wid || 1.9);
   if (hit > 2) { shake = Math.max(shake, Math.min(1, hit * 0.06)); audio.hit(Math.min(1, 0.2 + hit * 0.05)); run.combo = 0; run.mult = 1; run.dr = 0; }
   P.v = Math.abs(P.vx);
 }
@@ -1987,7 +1988,7 @@ function contacts(dt) {
           (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random()) * Math.min(5, k * 0.2) * sq, ((Math.random() - 0.5) * 0.35 * k + du * 0.5) * sq);
         if (!P.crashed && !CAMS[save.cam].inside) slowmo(0.9);   // красивый полёт — на миг замедляем
       } else {
-        c.v = Math.max(0, n2 * c.dir); c.hitT = 1.6;
+        c.v = Math.max(0, n2 * c.dir); c.hitT = 1.6; c.vu = (c.vu || 0) + Math.max(-3, Math.min(3, du * closing * 0.22));
         c.yawK = (c.yawK || 0) + (Math.random() - 0.5) * Math.min(0.5, closing * 0.03) + du * 0.02 * n;   // NPC чуть разворачивает
       }
       if (P.crashed && !P.fly && closing > CRASH_V) {
@@ -2013,7 +2014,7 @@ function contacts(dt) {
         P.vx *= 0.8; P.vy *= 0.3; shake = Math.max(shake, 0.8); audio.hit(0.9); run.combo = 0; run.mult = 1; run.dr = 0; pop('Таран', 'hot', ''); continue;
       }
       if (into > 0) { const dv = into * (1 + 0.3) * m2 / M; P.vx += n * dv * sn; P.vy += n * dv * cs; }   // отскок в сторону
-      P.r *= 0.7; c.yawK = (c.yawK || 0) - n * 0.06;
+      P.r *= 0.7; c.yawK = (c.yawK || 0) - n * Math.min(0.2, 0.05 + Math.max(0, into) * 0.03); if (into > 0) c.vu = (c.vu || 0) + n * into * 1.3 * m1 / M;   // боковой удар отталкивает её в сторону
       const avg = (v1 * m1 + v2 * m2) / M; P.vx += (avg - v1) * 0.04; c.v += (avg - v2) * 0.04 * c.dir;
       if (!P.crashed && bumpT <= 0) { bumpT = 0.3; shake = Math.max(shake, 0.4); audio.hit(0.45); run.combo = 0; run.mult = 1; run.dr = 0; }
     }
