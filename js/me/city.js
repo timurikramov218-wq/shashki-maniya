@@ -25,7 +25,7 @@ const HOME = [-1276.9, -679.5];   // дом игрока: белая вилла 
 export class City {
   constructor(ed, scene) {
     this.ed = ed; this.scene = scene; this.isCity = true; this.key = 'sol'; this.noRing = true; this.seaY = 0; this.events = []; this.lines = [];
-    this.labels = ed.slot === 'city' ? [['ДУБАЙ', -100, -1860], ['ТАШКЕНТ-СИТИ', 0, 0], ['ПОРТОФИНО', -1420, 420]].map(([name, x, z]) => ({ name, x, z, kind: 'area' })) : [];
+    this.labels = ed.slot === 'city' ? [['ДУБАЙ', -100, -1860], ['ТАШКЕНТ-СИТИ', 0, 0], ['ПОРТОФИНО', -1420, 420], ['АМИРСОЙ', 1420, -2350]].map(([name, x, z]) => ({ name, x, z, kind: 'area' })) : [];
     this.clock = new Clock(); this.clock.set(13.2, 'clear'); this._f = {}; this._h = {}; this._s = {}; this.R = new Map(); this.title = [ed.name, 'Твой город · светофоры, поворотники, живой поток'];
   }
   light() { const L = this.clock.light(); L.name = this.ed.name; return L; }
@@ -64,7 +64,7 @@ export class City {
   surf(x, z, yRef, o) {
     const g = this.ground(x, z); o.tu = o.br = 0; o.c = null;
     if (this.road(x, z, yRef, o) && (yRef !== undefined || o.y > g - 1.5)) { o.road = true; o.sand = 0; return o; }
-    o.y = yRef !== undefined && this.inTun && g > yRef + 2.5 ? yRef : g; o.road = false; o.tu = o.br = 0; const D = this.ed.tc; if (D && D.cls(x, z)) { o.road = D.hard(x, z); o.sand = 0; return o; } const T = this.ed.ter, i = clamp(Math.round((x - GX) / RES), 0, NV - 1), j = clamp(Math.round((z - GZ) / RES), 0, NV - 1), k = (j * NV + i) * 4; o.sand = T.P[k + 3] > 120 || g < 1.2 ? 1 : 0; return o;
+    o.y = yRef !== undefined && this.inTun && g > yRef + 2.5 ? yRef : g; o.road = false; o.tu = o.br = 0; const D = this.ed.tc; if (D && D.cls(x, z)) { o.road = D.hard(x, z); o.sand = 0; return o; } const T = this.ed.ter, i = clamp(Math.round((x - GX) / RES), 0, NV - 1), j = clamp(Math.round((z - GZ) / RES), 0, NV - 1), k = (j * NV + i) * 4; o.sand = T.P[k + 3] > 120 || g < 1.2 ? 1 : 0; if (T.snow && !o.sand) { const s = T.snow.at(x, z); if (s > 20 && s < 200) o.sand = 1; } return o;
   }
   height(x, z) { if (this.mapOn || this.lastY === undefined) return Math.max(this.surf(x, z, undefined, this._h).y, 0); const s = this.surf(x, z, this.lastY, this._h); return !s.road && this.inTun ? this.lastY : s.road ? s.y : Math.max(s.y, 0); }
   // высота под колесом: среднее по пятну контакта вдоль хода — бордюр превращается в короткий скат

@@ -105,7 +105,7 @@ export const PROP = {
   n_fern: { n: 'Папоротник', c: 'nat', src: ['wkit:fernA', 'wkit:fernB'], rnd: true, sc: [0.6, 3, 1.4] },
 };
 { const s = {}; for (const [k, d] of Object.entries(SIGNS)) s[k] = { n: d.name, c: 'sign', sign: true, side: 'sign', v: d.v, d: d.d, vals: d.vals }; Object.assign(PROP, s); }
-const LATE = { trackkit: 'models/trackkit.glb', boats: 'models/boats.glb', pfkit: 'models/pfkit.glb', dukit: 'models/dukit.glb' };
+const LATE = { trackkit: 'models/trackkit.glb', boats: 'models/boats.glb', pfkit: 'models/pfkit.glb', dukit: 'models/dukit.glb', amkit: 'models/amkit.glb' };
 // модели 'wkit:имя' лежат маленькими файлами — по одному на предмет (models/w_<первое имя>.glb): грузится только то, что нужно
 export const srcOf = (P, v = 0) => Array.isArray(P.src) ? P.src[v % P.src.length] : P.src;
 // общие наборы игры: обычно уже есть, но если при запуске не скачались — догружаются так же

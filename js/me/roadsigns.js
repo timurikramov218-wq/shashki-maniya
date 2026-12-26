@@ -6,7 +6,7 @@ import { plan } from './park.js';
 
 const AVE = ['Морской просп.', 'Липовый просп.', 'Звёздный просп.', 'Садовый просп.', 'Южный просп.', 'Северный просп.', 'Солнечный просп.', 'Речной просп.', 'Кленовый просп.', 'Янтарный просп.'];
 const STR = ['ул. Садовая', 'ул. Лесная', 'ул. Виноградная', 'ул. Вишнёвая', 'ул. Школьная', 'ул. Рассветная', 'ул. Тихая', 'ул. Сиреневая', 'ул. Берёзовая', 'ул. Каштановая', 'ул. Озёрная', 'ул. Мельничная', 'ул. Полевая', 'ул. Весенняя', 'ул. Цветочная', 'ул. Ореховая', 'ул. Кедровая', 'ул. Луговая'];
-const SPD = { street: 2, avenue: 4, road: 7, dirt: 2, hwy: 8 }, RANK = { hwy: 5, avenue: 4, road: 3, street: 2, dirt: 1, drag: 0 }, LED = ['ДЕРЖИ ДИСТАНЦИЮ', 'ПРИСТЕГНИ РЕМЕНЬ', 'СКОРОСТЬ 110'];
+const SPD = { street: 2, amr: 3, avenue: 4, road: 7, dirt: 2, hwy: 8 }, RANK = { hwy: 5, avenue: 4, road: 3, street: 2, amr: 2, dirt: 1, drag: 0 }, LED = ['ДЕРЖИ ДИСТАНЦИЮ', 'ПРИСТЕГНИ РЕМЕНЬ', 'СКОРОСТЬ 110'];
 const wr = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 // места, до которых есть смысл показывать дорогу
@@ -73,7 +73,7 @@ export function signsUp(ed, tools) {
       if (!T.city && L > 150) { const ctr = PLC[0]?.n === 'Центр' ? PLC[0] : null, q = at(c, dir, L); if (ctr && arms(to).some(a => RT[a.c.t].city) && Math.hypot(q.x - ctr.x, q.z - ctr.z) < 650) { put('p_town', c, dir, L - 34, { t: 'Сольмара', v: 0, gap: 120 }); put('p_town', c, -dir, 34, { t: 'Сольмара', v: 1, gap: 120 }); } }
       if (!ADJ.get(to) || ADJ.get(to).length === 1 && !J(to)) if (L > 70) put('s_dead', c, dir, 16, { gap: 40 });
       // повороты
-      const B = [], st = 5, lim = { hwy: 150, road: 75, avenue: 60, street: 30, dirt: 34 }[c.t], hd = s => { const q = at(c, dir, s); return Math.atan2(q.hz, q.hx); }; let cur = null; for (let s = 10; s < L - 10; s += st) { const t = wr(hd(s + st) - hd(s - st)) / (2 * st), sg = Math.abs(t) > 1 / lim ? Math.sign(t) : 0; if (sg && cur && cur.sg === sg && s - cur.b < 16) { cur.b = s; cur.t += wr(hd(s + st / 2) - hd(s - st / 2)); } else if (sg) { cur = { sg, a: s, b: s, t: wr(hd(s + st / 2) - hd(s - st / 2)) }; B.push(cur); } }
+      const B = [], st = 5, lim = { hwy: 150, road: 75, avenue: 60, street: 30, amr: 30, dirt: 34 }[c.t], hd = s => { const q = at(c, dir, s); return Math.atan2(q.hz, q.hx); }; let cur = null; for (let s = 10; s < L - 10; s += st) { const t = wr(hd(s + st) - hd(s - st)) / (2 * st), sg = Math.abs(t) > 1 / lim ? Math.sign(t) : 0; if (sg && cur && cur.sg === sg && s - cur.b < 16) { cur.b = s; cur.t += wr(hd(s + st / 2) - hd(s - st / 2)); } else if (sg) { cur = { sg, a: s, b: s, t: wr(hd(s + st / 2) - hd(s - st / 2)) }; B.push(cur); } }
       const V = B.filter(b => Math.abs(wr(hd(b.b + 6) - hd(b.a - 6))) > (T.city ? 0.75 : 0.5)); let skip = -1; V.forEach((b, i) => { const w = hwy ? 70 : T.city ? 32 : 42; if (b.a > skip) { let n = i; while (n + 1 < V.length && V[n + 1].a - V[n].b < 90) n++; if (n - i >= 2) { put('s_wind', c, dir, b.a - w, { gap: 60 }); skip = V[n].b; } else put(b.sg > 0 ? 's_curver' : 's_curvel', c, dir, b.a - w, { gap: 30 }); }
       });
       // крутой спуск, туннель, скала над дорогой

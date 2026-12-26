@@ -1,6 +1,7 @@
 // Конструктор карты — рельеф: сырые высоты H (их рисует игрок кистью), высоты D с дорогами (полотно срезает холмы
 // и насыпает откосы, под мостами земля не трогается), раскраска земли (песок, камень, сухая трава), сетка и круг кисти,
 // вода на высоте 0: цвет и прозрачность по глубине, пена у берега, рябь.
+import { NT } from '../tc/mat.js';
 import * as THREE from 'three';
 import { fogHook } from '../sky.js';
 import { TEX, PHOTO } from '../textures.js';
@@ -27,6 +28,7 @@ export class EdTerrain {
   constructor(road) {
     this.H = new Float32Array(N2); this.D = new Float32Array(N2); this.P = new Uint8Array(N2 * 4);   // P: камень, горная трава, сухая земля, песок
     this.Bd = new Float32Array(N2); this.By = new Float32Array(N2); this.Bb = new Uint8Array(N2); this.Bl = new Float32Array(N2); this.Bc = new Float32Array(N2); this.Bt = new Float32Array(N2); this.hv = new Uint8Array(N2); this.holes = new Set();
+    this.snow = null;   // снег Амирсоя: v(i, j) — узел сетки, at(x, z) — точка
     this.corr = [];   // полосы дорог { x0, z0, y0, x1, z1, y1, w, br } и круги перекрёстков { c: 1, x, z, y, r }
     const g = this.geo = new THREE.BufferGeometry(), pos = new Float32Array(N2 * 3), uv = new Float32Array(N2 * 2);
     for (let j = 0, k = 0; j < NV; j++) for (let i = 0; i < NV; i++, k++) { const x = GX + i * RES, z = GZ + j * RES; pos[k * 3] = x; pos[k * 3 + 2] = z; uv[k * 2] = x / 9; uv[k * 2 + 1] = z / 9; }
@@ -36,7 +38,7 @@ export class EdTerrain {
     g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(N2 * 3), 3, true).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aExt', new THREE.BufferAttribute(new Uint8Array(N2 * 3), 3, true).setUsage(THREE.DynamicDrawUsage));
     g.boundingBox = new THREE.Box3(new THREE.Vector3(GX, -100, GZ), new THREE.Vector3(EX, 700, EZ)); g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
-    this.U = { uFor: { value: 0 }, uGrid: { value: 1 }, uGridC: { value: new THREE.Color(1, 1, 1) }, uBrush: { value: new THREE.Vector4(0, 0, 40, 0) }, uBrushC: { value: new THREE.Color(1, 1, 1) } };
+    this.U = { uAL: { value: null }, uALr: { value: new THREE.Vector4(0, 0, 1, 1) }, uAk: { value: 0 }, uAn: NT, uFor: { value: 0 }, uGrid: { value: 1 }, uGridC: { value: new THREE.Color(1, 1, 1) }, uBrush: { value: new THREE.Vector4(0, 0, 40, 0) }, uBrushC: { value: new THREE.Color(1, 1, 1) } };
     this.mat = this.groundMat(road);
     this.group = new THREE.Group();
     // земля — 23×23 куска с общими вершинами и общим списком треугольников: за спиной не рисуется. Вдали куски рисуются по 3×3 одним вызовом (su), открытое море — всё одним (seaM)
@@ -63,6 +65,7 @@ export class EdTerrain {
       bob.call(m, sh, r); Object.assign(sh.uniforms, U, meadowUni());
       // слой травы — луг, снятый сверху; оттенок травы, который ниже даёт общий шейдер, здесь снимается заранее
       const TT = BIOMES.sol.tintL.map(v => (1 / (v + (1 - v) * 0.12)).toFixed(4)).join(', '), rep = (a, b) => { if (!sh.fragmentShader.includes(a)) console.warn('земля: нет строки', a); sh.fragmentShader = sh.fragmentShader.replace(a, b); };
+      rep('#include <lights_fragment_end>', '#include <lights_fragment_end>\n if (uAk * uAn * sK > 0.01) reflectedLight.indirectDiffuse += textureLod(uAL, (vWP.xz - uALr.xy) * uALr.zw, 0.0).rgb * diffuseColor.rgb * uAn * 1.5;');
       rep('void main() {', MEADOW + DRY + 'void main() {'); rep('float wL = vExt.y * (1.0 - wC) * (1.0 - wR), wS', 'const float wL = 0.0; float wS'); rep('if (wB < 0.996) gc = anti(map, uS.x);', `if (wB < 0.996) gc = gMead(vWP.xz, pX.xz, pY.xz) * vec3(${TT});`); rep('if (wB < 0.996) av = textureLod(map, G * uS.x, 9.0).rgb;', `if (wB < 0.996) av = vec3(0.076, 0.108, 0.023) * gTone(vWP.xz) * vec3(${TT});`); rep('if (wB < 0.996) mapN = tx(normalMap, uS.x);', 'mapN = textureGrad(gMn, vWP.xz / 2.2, pX.xz / 2.2, pY.xz / 2.2).rgb;');
       // «сухая трава» — тот же луг, выгоревший до соломы, с проплешинами земли; край рваный, а не ровный переход
       rep('if (wB > 0.004) mapN = mix(mapN, tx(nB, uS.y), wB);', ''); rep('float eR = 1.0 - wR', `if (wB > 0.004) wB = smoothstep(0.12, 0.82, wB + (texture2D(macro, vWP.xz * 0.043 + 0.7).r - 0.5) * 0.9 * (1.0 - abs(wB * 2.0 - 1.0)));\n          float eR = 1.0 - wR`);
@@ -73,10 +76,19 @@ export class EdTerrain {
             vec3 sc = anti(tS, 0.038); float gr = 0.5, pb = 0.5; if (nr > 0.01) { sc *= mix(1.0, dot(tx(tS, 0.31), vec3(0.33)) / 0.42, 0.55 * nr); gr = textureGrad(macro, sp * 1.9, pX.xz * 1.9, pY.xz * 1.9).r; pb = textureGrad(macro, sp * 0.83 + 0.4, pX.xz * 0.83, pY.xz * 0.83).r; } wNr = nr; sc *= vec3(1.05, 0.985, 0.87) * mix(0.8, 1.14, s1) * mix(0.9, 1.08, s2);
             sc *= 1.0 + (gr - 0.5) * 0.5 * nr; sc = mix(sc, sc * vec3(0.5, 0.47, 0.43), smoothstep(0.7, 0.8, pb) * 0.7 * nr);
             float hy = vWP.y + (s2 - 0.5) * 0.35 + (s1 - 0.5) * 0.3; wWet = (1.0 - smoothstep(0.22, 0.6, hy)) * wS; float wr = exp(-pow((hy - 0.62) * 13.0, 2.0)) * smoothstep(0.45, 0.62, pb * 0.5 + gr * 0.5); sc = mix(sc, vec3(0.055, 0.045, 0.028), wr * 0.6); sc *= mix(vec3(1.0), vec3(0.44, 0.4, 0.37), wWet); gc = mix(gc, sc, wS); }`);
-      rep('if (wS > 0.004) mapN = mix(mapN, tx(nS, 0.038) * 2.0 - 1.0, wS);', 'if (wS > 0.004) { vec3 sn = tx(nS, 0.038) * 2.0 - 1.0; sn.xy *= 1.25; if (wNr > 0.01) sn.xy += (tx(nS, 0.23).xy * 2.0 - 1.0) * 0.7 * wNr; sn.xy *= 1.0 - 0.75 * wWet; mapN = mix(mapN, sn, wS); }');
+      rep('if (wS > 0.004) mapN = mix(mapN, tx(nS, 0.038) * 2.0 - 1.0, wS);', 'if (wS > 0.004) { vec3 sn = tx(nS, 0.038) * 2.0 - 1.0; sn.xy *= 1.25; if (wNr > 0.01) sn.xy += (tx(nS, 0.23).xy * 2.0 - 1.0) * 0.7 * wNr; sn.xy *= 1.0 - 0.75 * wWet; mapN = mix(mapN, sn, wS); } if (sK > 0.01) { vec3 sn = tx(nS, 0.021) * 2.0 - 1.0; sn.xy *= 0.55; mapN = mix(mapN, sn, sK); }');
       rep('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.3, wWet);
-        if (uFor > 0.5 && vWP.x < -850.0 && vWP.z > -112.0) { float n = textureLod(macro, vWP.xz * 0.045, 0.0).r, n2 = textureLod(macro, vWP.xz * 0.31 + 0.4, 0.0).r, k = smoothstep(-850.0, -885.0, vWP.x) * smoothstep(-112.0, -90.0, vWP.z) * smoothstep(1.2, 3.0, vWP.y) * (1.0 - wS) * (1.0 - 0.75 * wR) * (1.0 - 0.8 * wC); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.02, 0.036, 0.011), vec3(0.05, 0.05, 0.02), n) * (0.45 + 1.2 * n2), k * 0.86); }`);
-      sh.fragmentShader = 'uniform float uFor; float wWet = 0.0, wNr = 0.0;\n' + sh.fragmentShader;
+        if (uFor > 0.5 && vWP.x < -850.0 && vWP.z > -112.0) { float n = textureLod(macro, vWP.xz * 0.045, 0.0).r, n2 = textureLod(macro, vWP.xz * 0.31 + 0.4, 0.0).r, k = smoothstep(-850.0, -885.0, vWP.x) * smoothstep(-112.0, -90.0, vWP.z) * smoothstep(1.2, 3.0, vWP.y) * (1.0 - wS) * (1.0 - 0.75 * wR) * (1.0 - 0.8 * wC); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.02, 0.036, 0.011), vec3(0.05, 0.05, 0.02), n) * (0.45 + 1.2 * n2), k * 0.86); }
+        { float sA = vExt.y; if (sA > 0.02) { vec2 p = vWP.xz; float ny = normalize(vON).y, sd = length(vWP - cameraPosition), n1 = textureLod(macro, p * 0.017 + 0.2, 0.0).r, n2 = textureLod(macro, p * 0.11 + 0.6, 0.0).r, gr = smoothstep(0.62, 0.94, sA), n = (n1 * 0.6 + n2 * 0.4 - 0.5) * 2.0;
+          float k = smoothstep(0.05, 0.3, sA + n * 0.1) * smoothstep(0.5, 0.68, ny + n * 0.22) * (1.0 - smoothstep(0.25, 0.8, vColor.r + n * 0.5) * (1.0 - gr)); sK = k;
+          vec3 c = vec3(0.4, 0.43, 0.475) * mix(0.86, 1.02, n1) * mix(0.92, 1.03, n2) * mix(vec3(0.87, 0.89, 0.925), vec3(1.12, 1.11, 1.09), gr); float nr = 1.0 - smoothstep(10.0, 60.0, sd);
+          if (nr > 0.01) { float g = textureGrad(macro, p * 1.7, pX.xz * 1.7, pY.xz * 1.7).r; c *= 1.0 + (g - 0.5) * 0.12 * nr; float cd = gr * (1.0 - smoothstep(8.0, 60.0, sd)); if (cd > 0.01) { float t = p.x * 4.4, w = fwidth(t); c *= 1.0 - cd * (1.0 - smoothstep(0.3, 1.0, w)) * 0.2 * (0.5 + 0.5 * sin(t * 6.2832)); } }
+          // скала: серая, слоями; вблизи — рисунок фотографии, вдали — крупные пятна вместо повторов плитки
+          float fr = smoothstep(30.0, 260.0, sd), h1 = 0.5, h2 = 0.5; if (ny < 0.86) { vec3 q = vWP * vec3(1.0, 1.7, 1.0); h1 = sN(q * 0.013) * 0.6 + sN(q * 0.041 + 7.0) * 0.4; h2 = sN(q * vec3(0.11, 0.17, 0.11) + 3.0) * 0.6 + sN(q * 0.33) * 0.4 * (1.0 - smoothstep(200.0, 700.0, sd)) + 0.2 * smoothstep(200.0, 700.0, sd); } float lr = clamp(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 7.0, 0.45, 1.7);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.142, 0.131, 0.122) * mix(lr, 1.0, fr) * mix(0.45, 1.5, h1) * mix(0.6, 1.4, h2) * mix(vec3(1.0), vec3(1.12, 0.98, 0.84), n1), smoothstep(0.02, 0.04, sA)); k = max(k, smoothstep(0.42, 0.6, ny + (h2 - 0.5) * 0.9 + (h1 - 0.5) * 0.35) * 0.92 * smoothstep(0.05, 0.3, sA)); sK = k;
+          diffuseColor.rgb = mix(diffuseColor.rgb, c, k); roughnessFactor = mix(roughnessFactor, 0.62, k); } }
+`);
+      sh.fragmentShader = 'uniform float uFor; float wWet = 0.0, wNr = 0.0, sK = 0.0; uniform sampler2D uAL; uniform vec4 uALr; uniform float uAk, uAn; float sH(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); } float sN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(sH(i), sH(i + vec3(1, 0, 0)), f.x), mix(sH(i + vec3(0, 1, 0)), sH(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(sH(i + vec3(0, 0, 1)), sH(i + vec3(1, 0, 1)), f.x), mix(sH(i + vec3(0, 1, 1)), sH(i + vec3(1, 1, 1)), f.x), f.y), f.z); }\n' + sh.fragmentShader;
       sh.fragmentShader = 'uniform float uGrid; uniform vec3 uGridC; uniform vec4 uBrush; uniform vec3 uBrushC;\n' + sh.fragmentShader.replace('#include <fog_fragment>', `{
         vec2 q = vWP.xz / 8.0, fq = max(fwidth(q), vec2(1e-4)), a = abs(fract(q - 0.5) - 0.5) / fq; float l1 = 1.0 - min(min(a.x, a.y), 1.0);
         vec2 q2 = vWP.xz / 64.0, f2 = max(fwidth(q2), vec2(1e-5)), b = abs(fract(q2 - 0.5) - 0.5) / (f2 * 1.6); float l2 = 1.0 - min(min(b.x, b.y), 1.0);
@@ -194,9 +206,9 @@ export class EdTerrain {
       pos[k3 + 1] = h;
       const hl = D[i > 0 ? k - 1 : k], hr = D[i < NV - 1 ? k + 1 : k], hd = D[j > 0 ? k - NV : k], hu = D[j < NV - 1 ? k + NV : k];
       const nx = (hl - hr) / ((i > 0 && i < NV - 1 ? 2 : 1) * RES), nz = (hd - hu) / ((j > 0 && j < NV - 1 ? 2 : 1) * RES), l = Math.hypot(nx, 1, nz);
-      nor[k3] = nx / l; nor[k3 + 1] = 1 / l; nor[k3 + 2] = nz / l;
+      nor[k3] = nx / l; nor[k3 + 1] = 1 / l; nor[k3 + 2] = nz / l; const sn = this.snow ? this.snow.v(i, j) : 0; if (sn && i > 1 && j > 1 && i < NV - 2 && j < NV - 2) { const ax = (D[k - 2] - D[k + 2]) / (4 * RES), az = (D[k - 2 * NV] - D[k + 2 * NV]) / (4 * RES), q = Math.hypot(ax, 1, az); nor[k3] = ax / q; nor[k3 + 1] = 1 / q; nor[k3 + 2] = az / q; }
       col[k3] = P[p]; col[k3 + 1] = Math.max(P[p + 1], sst(22, 75, h) * 225); col[k3 + 2] = P[p + 2];
-      ext[k3] = Math.max(P[p + 3], (1 - sst(0.6, 2.2, Math.max(h, this.H[k]))) * 255); ext[k3 + 1] = 0; ext[k3 + 2] = 36;
+      ext[k3] = Math.max(P[p + 3], (1 - sst(0.6, 2.2, Math.max(h, this.H[k]))) * 255); ext[k3 + 1] = sn; ext[k3 + 2] = 36;
       dep[k] = this.hv[k] ? 0 : clamp((0.02 - h) / DK, 0, 1) * 255;
     }
     for (const t of this.tl) if (t.i1 >= i0 && t.i0 <= i1 && t.j1 >= j0 && t.j0 <= j1) this.bounds(t);
@@ -224,9 +236,10 @@ export class EdTerrain {
   // список треугольников для дали: ровные места — веерами 12×12 и 6×6 клеток (по краям все вершины — щелей нет), остальное как есть
   coarse(u) {
     u.ok = true; const { D, hv } = this, C = this.geo.attributes.color.array, X = this.geo.attributes.aExt.array, A = this.ix.array, o = [], own = (i, j) => { const t = this.tl[tOf(Math.min(j, NV - 2)) * TC + tOf(Math.min(i, NV - 2))]; return t.cut || t.blank ? null : t; };
+    const hill = !!this.snow?.v(Math.min(u.i1, NV - 2), u.j0 + u.j1 >> 1), tol = hill ? 0.5 : 0.1, dc = hill ? 80 : 26;   // на горе вдали хватает точности в полметра
     const flat = (i, j, n) => {
       if (i + n > u.i1 || j + n > u.j1 || !own(i, j) || !own(i + n - 1, j) || !own(i, j + n - 1) || !own(i + n - 1, j + n - 1)) return false; const a = j * NV + i, h = D[a], g = (D[a + n] - h) / n, f = (D[a + n * NV] - h) / n;
-      for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) { const k = a + y * NV + x; if (hv[k] || Math.abs(D[k] - h - g * x - f * y) > 0.1) return false; for (let q = 0; q < 3; q++) if (Math.abs(C[k * 3 + q] - C[a * 3 + q]) > 26 || Math.abs(X[k * 3 + q] - X[a * 3 + q]) > 26) return false; } return true; };
+      for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) { const k = a + y * NV + x; if (hv[k] || Math.abs(D[k] - h - g * x - f * y) > tol) return false; for (let q = 0; q < 3; q++) if (Math.abs(C[k * 3 + q] - C[a * 3 + q]) > dc || Math.abs(X[k * 3 + q] - X[a * 3 + q]) > dc) return false; } return true; };
     const fan = (i, j, n) => { const c = (j + n / 2) * NV + i + n / 2; for (let q = 0; q < n; q++) { const v = j * NV + i + q, d = (j + n) * NV + i + q, l = (j + q) * NV + i, r = (j + q) * NV + i + n; o.push(c, v + 1, v, c, d, d + 1, c, l, l + NV, c, r + NV, r); } };
     const cell = (i, j) => { const k = j * NV + i; if (own(i, j) && !this.holes.has(k)) o.push(k, k + NV, k + 1, k + 1, k + NV, k + NV + 1); };
     for (let j = u.j0; j < u.j1; j += 12) for (let i = u.i0; i < u.i1; i += 12) { if (flat(i, j, 12)) { fan(i, j, 12); continue; } for (let y = j; y < Math.min(u.j1, j + 12); y += 6) for (let x = i; x < Math.min(u.i1, i + 12); x += 6) { if (flat(x, y, 6)) { fan(x, y, 6); continue; } for (let b = y; b < Math.min(u.j1, y + 6); b++) for (let a = x; a < Math.min(u.i1, x + 6); a++) cell(a, b); } }

@@ -31,6 +31,8 @@ import { merge, mirUp } from '../tc/mirup.js';
 import { pfUp, pfOpen } from '../pf/up.js';
 import { Pf } from '../pf/pf.js';
 import { duUp, duOpen } from '../du/up.js';
+import { amUp, amOpen } from '../am/up.js';
+import { Am } from '../am/am.js';
 import { Du } from '../du/du.js';
 import { bendUp, bendSouth, bendBack, isSouth } from '../tc/bends.js';
 import { Share, core, TOKEN_URL, REPO_NAME } from './share.js';
@@ -443,7 +445,7 @@ export class MapEditor {
   tcAgain() { return this.tcP ||= this.tcMake().finally(() => { this.tcP = null; }); }
   async tcMake() {
     if (!this.tcOld) return; this.busy('Соединяю дороги с Ташкент-Сити…'); this.loading = true; await new Promise(r => setTimeout(r, 30));
-    try { const d = this.tc.d0; this.tc.dispose(); this.tc = new District(this, d); if (this.hasPf) this.tc.subs.push(new Pf(this, await this.pfd())); if (this.hasDu) this.tc.subs.push(new Du(this, await this.dud())); this.roads.dirty = true; const r = this.roads.rebuild(); if (r) this.terrainChanged(r, true); this.roads.after(); if (!this.locked) this.mouthClear(); await this.tc.build(); this.jk = null; } finally { this.loading = false; this.graphDirty = true; this.busy(null); if (!this.saved) this.dirtyT = performance.now(); }
+    try { const d = this.tc.d0; this.tc.dispose(); this.tc = new District(this, d); if (this.hasPf) this.tc.subs.push(new Pf(this, await this.pfd())); if (this.hasDu) this.tc.subs.push(new Du(this, await this.dud())); if (this.hasAm) this.tc.subs.push(new Am(this, await this.amd())); this.roads.dirty = true; const r = this.roads.rebuild(); if (r) this.terrainChanged(r, true); this.roads.after(); if (!this.locked) this.mouthClear(); await this.tc.build(); this.jk = null; } finally { this.loading = false; this.graphDirty = true; this.busy(null); if (!this.saved) this.dirtyT = performance.now(); }
   }
   roadX() { return this.tunOn ? { tun: true } : this.brgOn ? { bs: this.bs, bh: this.bh } : undefined; }
   // соседние участки того же моста (вид и высота у них общие)
@@ -810,21 +812,22 @@ export class MapEditor {
     return { v: 2, app: APP2, name: this.name, saved: new Date().toISOString(), map: { size: (NV - 1) * 4, grid: 4, n: NV, x0: GX, z0: GZ, water: 0, heightUnit: 0.1, h: 'deflate-raw int16, row deltas', p: 'deflate-raw uint8 x4: rock, grassrock, dry, sand' },
       legend: { objs: '[id, kind, x, z, rotY, seed, w, d, floors, scale, variant, text?]; fields (kinds a_*): w, d — full size in units of 4 m', nodes: '[id, x, z, trafficLight]', edges: '[id, nodeA, nodeB, type, lamps, tunnel?, bridgeStyle? (1 beam, 2 arch, 3 suspension, 4 cable-stayed, 5 truss, 6 stone viaduct), bridgeHeight?]', kinds: Object.fromEntries([...Object.entries(BLD).map(([k, b]) => [k, b.name]), ...Object.entries(NAT).map(([k, b]) => [k, b.name]), ...Object.entries(PROP).map(([k, b]) => [k, b.n]), ...Object.entries(RT).map(([k, b]) => [k, b.name])]) },
       stats: this.stats(), cam: [Math.round(this.cam.x), Math.round(this.cam.z), Math.round(this.cam.dist), +this.cam.yaw.toFixed(2), +this.cam.pitch.toFixed(2), this.cam.top ? 1 : 0, +this.cam.p3.toFixed(2)],
-      lights: 1, oaks: 2, farm: 1, resort: 2, street: 1, park: 1, signs: 3, gas: 2, look: 1, ...(this.hasTc ? { tc: 1, mir: 2, ...(this.hasPf ? { pf: 1 } : {}), ...(this.hasDu ? { du: 1 } : {}) } : {}), ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
+      lights: 1, oaks: 2, farm: 1, resort: 2, street: 1, park: 1, signs: 3, gas: 2, look: 1, ...(this.hasTc ? { tc: 1, mir: 2, ...(this.hasPf ? { pf: 1 } : {}), ...(this.hasDu ? { du: 1 } : {}), ...(this.hasAm ? { am: 1 } : {}) } : {}), ...this.roads.pack(), objs, h: await pack(new Uint8Array(D.buffer)), p: await pack(T.P) };
   }
   async apply(d) {
     if (!isMap(d)) throw new Error('не тот файл');
     this.loading = true; try {
-      const [q, g] = await this.norm(d); this.tc?.dispose(); this.tc = null; this.hasTc = this.slot === 'city' && !!q.tc; this.hasPf = this.hasTc && !!q.pf; this.hasDu = this.hasTc && !!q.du; if (this.hasTc) this.tc = new District(this, (await this.tash()).tc); if (this.hasPf) this.tc.subs.push(new Pf(this, await this.pfd())); if (this.hasDu) this.tc.subs.push(new Du(this, await this.dud()));
-      await this.apply0(q, g); if (!!q.tc !== !!d.tc || !!q.mir !== !!d.mir || !!q.pf !== !!d.pf || !!q.du !== !!d.du) this.tcN = d.tc ? 2 : 1; if (this.hasTc) await this.tc.build(); return q;
+      const [q, g] = await this.norm(d); this.tc?.dispose(); this.tc = null; this.hasTc = this.slot === 'city' && !!q.tc; this.hasPf = this.hasTc && !!q.pf; this.hasDu = this.hasTc && !!q.du; this.hasAm = this.hasTc && !!q.am; if (this.hasTc) this.tc = new District(this, (await this.tash()).tc); if (this.hasPf) this.tc.subs.push(new Pf(this, await this.pfd())); if (this.hasDu) this.tc.subs.push(new Du(this, await this.dud())); if (this.hasAm) this.tc.subs.push(new Am(this, await this.amd()));
+      await this.apply0(q, g); if (!!q.tc !== !!d.tc || !!q.mir !== !!d.mir || !!q.pf !== !!d.pf || !!q.du !== !!d.du || !!q.am !== !!d.am) this.tcN = d.tc ? 2 : 1; if (this.hasTc) await this.tc.build(); return q;
     } finally { this.loading = false; this.graphDirty = true; }
   }
   // данные района Ташкент-Сити: одни и те же для отдельной карты и для города
   tash() { return this.tj ||= (async () => { for (let k = 0; ; k++) try { const [a, b] = await Promise.all([bundled('tashkent'), bundled('mirabad')]); return merge(JSON.parse(a), JSON.parse(b)); } catch (e) { if (k > 1) { this.tj = null; e.net = true; throw e; } await new Promise(r => setTimeout(r, 800)); } })(); }
   // город из прежнего файла: на месте мини-города встаёт Ташкент-Сити, город переезжает на большую карту. Совсем старый файл сначала доводится до последней версии
-  async norm(d) { let [q, g] = await this.norm1(d); if (this.slot !== 'city' || !q.tc) return [q, g]; if (!q.pf) [q, g] = pfUp(q, g || await land(q), await this.pfd()); if (!q.du) [q, g] = duUp(q, g || await land(q), await this.dud()); return [q, g]; }   // на месте двух островов встаёт Портофино, на северо-востоке — Дубай
+  async norm(d) { let [q, g] = await this.norm1(d); if (this.slot !== 'city' || !q.tc) return [q, g]; if (!q.pf) [q, g] = pfUp(q, g || await land(q), await this.pfd()); if (!q.du) [q, g] = duUp(q, g || await land(q), await this.dud()); if (!q.am) [q, g] = amUp(q, g || await land(q), await this.amd()); return [q, g]; }   // на месте двух островов встаёт Портофино, на северо-востоке — Дубай
   pfd() { return this.pj ||= (async () => { for (let k = 0; ; k++) try { return await pfOpen(JSON.parse(await bundled('portofino'))); } catch (e) { if (k > 1) { this.pj = null; e.net = true; throw e; } await new Promise(r => setTimeout(r, 800)); } })(); }
   dud() { return this.dj ||= (async () => { for (let k = 0; ; k++) try { return await duOpen(JSON.parse(await bundled('dubai'))); } catch (e) { if (k > 1) { this.dj = null; e.net = true; throw e; } await new Promise(r => setTimeout(r, 800)); } })(); }
+  amd() { return this.aj ||= (async () => { for (let k = 0; ; k++) try { return await amOpen(JSON.parse(await bundled('amirsoy'))); } catch (e) { if (k > 1) { this.aj = null; e.net = true; throw e; } await new Promise(r => setTimeout(r, 800)); } })(); }
   async norm1(d) {
     const [q, g] = await this.norm0(d); if (this.slot !== 'city' || !q.tc) return [q, g]; const l = g || await land(q); let b = bendUp(q, l), back = false;
     if (!b && isSouth(q)) { const [r, h] = await this.norm0(JSON.parse(await bundled())), one = bendUp(r, h || await land(r)), two = one && bendSouth(...one); b = two && bendBack(q, l, [one, two]); back = !!b; }   // поворот у вантового моста возвращается прежним
@@ -907,7 +910,7 @@ export class MapEditor {
   async live() {
     if (!this.locked || this.slot !== 'city' || this.liveB || !this.shown) return false; this.liveB = true;
     try {
-      const s = await this.share.pull(); if (!s) return false; const d0 = JSON.parse(s); if (!isMap(d0) || d0.app === APP1 && d0.gas !== 2) return false; const [d, g] = await this.norm(d0), o = this.shown; if (!!d.tc !== !!o.tc || (d.mir > 1) !== (o.mir > 1) || !!d.pf !== !!o.pf || !!d.du !== !!o.du) { this.stale = true; return false; } if (d.tc && joinKey(flat(d)) !== joinKey(flat(o))) { this.stale = true; return false; } const T = this.ter, ground = d.h !== o.h || d.p !== o.p, road = JSON.stringify([d.nodes, d.edges]) !== JSON.stringify([o.nodes, o.edges]);
+      const s = await this.share.pull(); if (!s) return false; const d0 = JSON.parse(s); if (!isMap(d0) || d0.app === APP1 && d0.gas !== 2) return false; const [d, g] = await this.norm(d0), o = this.shown; if (!!d.tc !== !!o.tc || (d.mir > 1) !== (o.mir > 1) || !!d.pf !== !!o.pf || !!d.du !== !!o.du || !!d.am !== !!o.am) { this.stale = true; return false; } if (d.tc && joinKey(flat(d)) !== joinKey(flat(o))) { this.stale = true; return false; } const T = this.ter, ground = d.h !== o.h || d.p !== o.p, road = JSON.stringify([d.nodes, d.edges]) !== JSON.stringify([o.nodes, o.edges]);
       const add = [], id = new Map(o.objs.map(q => [q[0], JSON.stringify(q)])); for (const q of d.objs) { if (id.get(q[0]) === JSON.stringify(q)) id.delete(q[0]); else if (BLD[q[1]] || NAT[q[1]] || PROP[q[1]]) add.push(q); }
       for (const q of add) { const D = PROP[q[1]] || NAT[q[1]]; if (D && !kitReady(D)) this.needKit(kitOf(D)); }
       this.loading = true;

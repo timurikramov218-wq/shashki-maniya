@@ -32,10 +32,11 @@ export const RT = {
   dbl: { name: 'Бульвар Дубая', cw: 7.5, med: 5.2, sw: 4.5, sh: 0, R: 10, bend: 40, lamp: 32, lamps: true, city: true, hid: true },   // две полосы в сторону, посередине — газон с пальмами
   pfr: { name: 'Дорога Портофино', cw: 4, med: 0, sw: 0, sh: 0.25, R: 7, bend: 20, lamp: 34, lamps: true, hid: true, it: true },
   pfl: { name: 'Улочка Портофино', cw: 2.4, med: 0, sw: 0, sh: 0.1, R: 6, bend: 12, lamp: 30, lamps: false, hid: true, it: true },   // узкая: поток сюда не заезжает
+  amr: { name: 'Дорога Амирсоя', cw: 3.5, med: 0, sw: 0, sh: 0.5, R: 8, bend: 22, lamp: 38, lamps: true, hid: true },   // горная дорога курорта, расчищена от снега
   drag: { name: 'Драг-полоса', cw: 6, med: 0, sw: 0, sh: 2.4, R: 10, bend: 60, lamp: 44, lamps: true, drag: true },   // прямая для гонок: поток сюда не заезжает
 };
 for (const t of Object.values(RT)) { t.hwC = t.med + t.cw; t.hwO = t.hwC + Math.max(t.sw, t.sh); t.lift = t.sw > 0 ? 0.1 : -0.05; }
-const SMOOTH = { drag: 8, hwy: 10, road: 5, avenue: 4, bul: 4, dbl: 5, st4: 3, street: 3, dirt: 3, pfr: 4, pfl: 3 };
+const SMOOTH = { drag: 8, hwy: 10, road: 5, avenue: 4, bul: 4, dbl: 5, st4: 3, street: 3, dirt: 3, pfr: 4, pfl: 3, amr: 5 };
 const SIGNS = new Set(['c_stop', 's_stop', 's_kids', 's_zebra', 's_bump']), WHITE = [255, 255, 255], CURB = [222, 216, 204], POLE = [40, 43, 46];
 
 // светофоры: зелёный 10.5 с, жёлтый 2.7 с, секунда — всем красный; у каждого перекрёстка свой сдвиг. 2 — зелёный, 1 — жёлтый, 0 — красный

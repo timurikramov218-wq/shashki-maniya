@@ -63,6 +63,7 @@ export const NAT = {
   sakura: { name: 'Цветущая вишня', sc: [0.3, 0.75, 0.5], kinds: ['sakura', 'sakuraB'], kit: 'trees' },
   autumn: { name: 'Осеннее дерево', sc: [0.55, 1.1, 0.8], kinds: ['oakA_a', 'birch_a', 'ash_a', 'oakB_a'], kit: 'trees' },
   snowpine: { name: 'Сосна в снегу', sc: [0.6, 1.3, 0.95], kinds: ['pineA_s', 'pineB_s', 'pineC_s'], kit: 'trees' },
+  snowfir: { name: 'Ель в снегу', sc: [0.3, 1.3, 0.9], kinds: ['amfir', 'amspruce', 'ampine', 'amshrub'] },
   acacia: { name: 'Акация', sc: [0.5, 1.1, 0.8], kinds: ['acaciaA', 'acaciaB', 'acaciaC'], kit: 'savanna' },
   baobab: { name: 'Баобаб', sc: [0.6, 1.5, 1], kinds: ['baobabA', 'baobabB'], kit: 'savanna' },
   bush: { name: 'Куст', sc: [0.8, 2.6, 1.6], kinds: ['bush'], kit: 'trees' },
@@ -330,6 +331,12 @@ class TreeLayer {
     if (!H.datep && MODELS.has('dukit')) for (const n of ['datep', 'datep2']) { const P = (raw('dukit', n) || []).map(([g, m]) => { g.computeBoundingSphere(); if (!m.userData.du) { m.userData.du = 1; m.color.setRGB(0.62, 0.78, 0.5); } return [g, m]; }); if (P.length) kind(n, [[P, 150, 48]], [R.bakePalm(P), bakeTop(P, rd)]); }
     else if (!H.datep && !this.dateErr) loadKit('dukit').catch(() => { this.dateErr = true; this.ed.modN = -1; });
     if (!H.datep && this.dateErr && H.palmhi) for (const n of ['datep', 'datep2']) kind(n, H.palmhi.tiers, H.palmhi.far);
+    // деревья Амирсоя в снегу — из набора amkit: снег лежит на ветках сверху
+    const SN = 'float up = dot(normalize(vNormal), viewMatrix[1].xyz), lu = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.92, 1.0, 0.86) * lu, 0.6), vec3(0.4, 0.43, 0.475), clamp(0.2 + smoothstep(0.0, 0.8, up) * 0.62 + smoothstep(0.03, 0.18, lu) * 0.26, 0.0, 0.9));', SF = '{ float lu = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.43, 0.475), 0.12 + 0.36 * smoothstep(0.03, 0.2, lu)); }';
+    if (!H.amfir && MODELS.has('amkit')) for (const [n, k] of [['fir', 'amfir'], ['spruce', 'amspruce'], ['pine', 'ampine']]) { const P0 = raw('amkit', n) || []; for (const [g] of P0) g.computeBoundingSphere(); if (!P0.length) continue; const s = m => { const q = tinted(m, '{ ' + SN + (m.alphaTest ? ' vec2 ts = vMapUv * vec2(textureSize(map, 0)), tx = dFdx(ts), ty = dFdy(ts); diffuseColor.a *= 1.0 + 0.55 * max(0.0, 0.5 * log2(max(dot(tx, tx), dot(ty, ty))));' : '') + ' }', m.alphaTest ? 'am-snow-n' : 'am-snow'); if (m.alphaTest) q.alphaTest = 0.3; return q; }, P = P0.map(([g, m]) => [g, s(m)]), I = R.bakePalm(P0), top = bakeTop(P0, rd); kind(k, [[P, 120, 48]], [I && [I[0], tinted(I[1], SF, 'am-far')], top && [top[0], tinted(top[1], SF, 'am-top')]]); }
+    else if (!H.amfir && !this.amErr) loadKit('amkit').catch(() => { this.amErr = true; this.ed.modN = -1; });
+    if (!H.amfir && this.amErr && H.pineA_s) for (const k of ['amfir', 'amspruce', 'ampine']) kind(k, H.pineA_s.tiers, H.pineA_s.far);
+    if (!H.amshrub && TK?.bush) { const B = TK.bush, g = '{ float lu = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(vec3(0.16, 0.14, 0.13), vec3(0.42, 0.45, 0.49), 0.12 + 0.5 * smoothstep(0.0, 0.16, lu)); }', T = bakeTop([B.bark, B.leaf], rd); kind('amshrub', [[[B.bark, [B.leaf[0], tinted(B.leaf[1], g, 'am-frost')]], 100, 90]], [[B.imp[0], tinted(B.imp[1], g, 'am-frost-i')], T && [T[0], tinted(T[1], g, 'am-frost-t')]]); }
     if (RK) for (const n of ['namaqualand_boulder_05', 'namaqualand_boulder_02', 'coast_rocks_05', 'rock_moss_set_01', 'rock_face_01', 'mountainside', 'namaqualand_cliff_01', 'rock_face_02']) if (RK[n]) kind(n, [[RK[n].hi, 160, 40], [RK[n].lo, 2600, 400]], [], { rk: RK[n] });
     for (const k of Object.values(this.K)) { if (k.box) continue; const b = new THREE.Box3(); for (const [g] of k.tiers[0][0]) { if (!g.boundingBox) g.computeBoundingBox(); b.union(g.boundingBox); } k.box = b; }
     return Object.keys(this.K).length > n0;

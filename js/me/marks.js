@@ -4,7 +4,7 @@
 import { at, rib, RT } from './roads.js';
 import { clamp } from './common.js';
 
-const W = [255, 255, 255], Y = [240, 128, 6], H = 0.012, RANK = { hwy: 6, bul: 5, dbl: 4.5, avenue: 4, st4: 3.5, road: 3, street: 2, dirt: 1, drag: 0 };
+const W = [255, 255, 255], Y = [240, 128, 6], H = 0.012, RANK = { hwy: 6, bul: 5, dbl: 4.5, avenue: 4, st4: 3.5, road: 3, street: 2, amr: 2, dirt: 1, drag: 0 };
 export const lanesOf = R => R.dirt || R.drag ? 1 : Math.max(1, Math.round(R.cw / 3.6));
 // отрезок пути; лишние точки на прямой выбрасываются
 const cutP = (p, s0, s1) => { const o = [at(p, s0)]; let l = o[0]; for (const q of p) if (q.s > s0 + 0.05 && q.s < s1 - 0.05) { if (q.s - l.s < 12 && Math.abs(q.dx - l.dx) + Math.abs(q.dz - l.dz) < 8e-4 && Math.abs((q.dy || 0) - (l.dy || 0)) < 5e-4) continue; o.push(q); l = q; } o.push(at(p, s1)); for (const q of [o[0], o[o.length - 1]]) { const m = Math.hypot(q.dx, q.dz) || 1; q.dx /= m; q.dz /= m; } return o; };
