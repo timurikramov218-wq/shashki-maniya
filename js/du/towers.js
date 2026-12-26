@@ -37,10 +37,11 @@ const CFG = {
   106309509: { k: 'stone', f: 'c', c: 0xdcc9ab, g: G2, cr: 'deco' }, 532838478: { k: 'bal', f: 'w', c: 0xe4e6e6, g: DK, cr: 'fin' }, 1472040109: { k: 'bal', f: 'w', c: 0xf0f0ed, g: G1, cr: 'frame' }, 1472040110: { k: 'bal', f: 'w', c: 0xf0f0ed, g: G1, cr: 'frame' }, 1490906308: { k: 'cur', f: 'd', c: 0x59636a, g: DK, cr: 'slope' }, 1597636858: { k: 'cur', f: 'g', c: 0xc4a05a, g: 0x90a8b6, cr: 'fin' }, 1490906310: { k: 'band', f: 'g', c: 0xcfd6d9, g: G2, cr: 'step' },
   532855118: { k: 'cur', f: 'g', c: 0xb6c2c9, g: 0x88a8be, cr: 'fin' }, 1472040128: { k: 'cur', f: 'g', c: 0xb6c2c9, g: 0x88a8be, cr: 'fin' }, 1093943026: { k: 'bal', f: 'c', c: 0xe0d2ba, g: G2, cr: 'step' },
 };
+import { CF } from './szr.js';
 const BP = new Set([935828928, 935828935, 935828936, 934736558, 934736559, 934736560, 934736561, 934736562]), SKY = new Set([946921563, 946921564, 946921565, 946921566, 946921567, 946921568, 946921569, 946921570, 934420755, 934420756, 934420757]), OLD = (x, z) => x > -270 && x < 470 && z > -1580 && z < -1080, MUR = new Set([385729969, 385729970, 385729971, 385729972, 385729973]), ESQ = new Set([47516513, 47516514, 47516510, 47516512, 47516511, 47516520, 1102710028, 1102710029]);
 export function kindOf(b) { const q = kind0(b); return q.c === undefined ? q : { ...q, c: tone(q.c, q.k === 'arab' ? 1.05 : 1.3) }; }
 function kind0(b) {
-  const c = CFG[b.id]; if (c) return c; const t = b.y + b.h, [x, z] = b.c, q = rng(b.id % 99991)();
+  const c = CFG[b.id] || CF.get(b.id); if (c) return c; const t = b.y + b.h, [x, z] = b.c, q = rng(b.id % 99991)();
   if (b.id >= 975416540 && b.id <= 975416556) return { k: 'cur', f: 'g', c: 0xc3cdd2, g: 0x86a9c2, cr: 'slope', slim: 1 }; if (BP.has(b.id)) return { k: 'cur', f: 'w', c: 0xe4e8ea, g: 0x5d7f99, cr: 'fin' }; if (SKY.has(b.id)) return { k: 'band', f: 'w', c: 0xeceeee, g: 0x7ea6c2, cr: 'plain', slim: b.A < 200 };
   if (b.id === 934665040 || b.id === 723558399) return { k: 'sky' }; if (MUR.has(b.id)) return { k: 'arab', c: 0xcda874 }; if (ESQ.has(b.id)) return { k: 'esq', c: 0xd9c9ad }; if (b.id === -3 || b.id === -2) return { k: 'arab', c: b.id === -2 ? 0xc99e66 : 0xd2ad78 };
   if (OLD(x, z) && t < 60) return { k: 'arab', c: [0xd2ad78, 0xc79a63, 0xd9ba8b][q * 3 | 0] }; if (t < 9) return { k: 'pav', c: 0xd8d0c0 }; if (t < 36) return { k: 'pod', f: q < 0.5 ? 'c' : 'w', c: q < 0.5 ? 0xe0d3bd : 0xe6e6e1, g: G2 };

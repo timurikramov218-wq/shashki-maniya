@@ -77,7 +77,8 @@ export class City {
   // деревья, кусты, камни и знаки, которые оказались на проезжей части, при поездке убираются (в макете остаются)
   clearRoad() {
     const e = this.ed, H = new Set(), o = {};
-    for (const q of e.objs.list.values()) { const P = PROP[q.k]; if (P ? !(P.c === 'nat' || P.sign) : BLD[q.k]) continue; if (!P?.sign && e.roads.tun.pits?.some(p => over(p, q.x, q.z, 0))) { H.add(q.i); continue; }   // над выемкой у въезда в туннель: земли там нет, дерево висело бы в воздухе
+    const du = e.tc?.subs?.find(s => s.cut);
+    for (const q of e.objs.list.values()) { if (du?.cut(q)) { H.add(q.i); continue; } const P = PROP[q.k]; if (P ? !(P.c === 'nat' || P.sign) : BLD[q.k]) continue; if (!P?.sign && e.roads.tun.pits?.some(p => over(p, q.x, q.z, 0))) { H.add(q.i); continue; }   // над выемкой у въезда в туннель: земли там нет, дерево висело бы в воздухе
       if (!this.road(q.x, q.z, q.y, o) || !this.onLane(q.x, q.z, q.y, P?.sign ? 0 : 0.7)) continue; H.add(q.i); }
     e.objs.hid = H; e.objs.treesDirty = e.objs.propsDirty = true;
   }

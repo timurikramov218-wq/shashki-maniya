@@ -1,0 +1,116 @@
+// Дубай — Шейх Зайед Роуд: наземное метро вдоль шоссе (виадук, станции-раковины, поезда), пешеходные мосты и башни по обе стороны.
+// Размеры — по открытым описаниям: опоры Ø1,75 м высотой около 7 м, лоток шириной 10 м; здания и станции нарисованы заново.
+import * as THREE from 'three';
+import { Geo, H0, area, bar, band, box, cen, cyl, flat, frame, frAt, inside, lathe, path, quad, rect, rng, tube } from '../tc/kit.js';
+import { def } from '../tc/mat.js';
+
+export const YL = H0 + 0.185, DECK = H0 + 9.4, OFF = 27;   // мощение на газоне, верх лотка, отступ линии от оси шоссе (к югу)
+const AX = [[-560, -2738], [-440, -2676], [-320, -2612], [-200, -2546], [-80, -2480], [40, -2412], [179, -2333], [280, -2278], [400, -2212], [520, -2146], [640, -2080], [700, -2045]];
+const SS = AX.reduce((a, p, i) => (a.push(i ? a[i - 1] + Math.hypot(p[0] - AX[i - 1][0], p[1] - AX[i - 1][1]) : 0), a), []);
+export const LEN = SS[SS.length - 1];
+// точка вдоль шоссе: s — метры от запада, d — вбок (+ юг); [x, z, dx, dz]
+export function szr(s, d = 0) {
+  let i = 0; while (i < AX.length - 2 && SS[i + 1] < s) i++; const a = AX[i], b = AX[i + 1], l = SS[i + 1] - SS[i], t = (s - SS[i]) / l; let dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l;
+  const e = Math.min(s - SS[i], SS[i + 1] - s), R = 26, k = s - SS[i] < SS[i + 1] - s ? i - 1 : i + 1; if (e < R && k >= 0 && k < AX.length - 1) { const p = AX[k], q = AX[k + 1], m = Math.hypot(q[0] - p[0], q[1] - p[1]), w = 0.5 * (1 - Math.max(0, e) / R); dx += ((q[0] - p[0]) / m - dx) * w; dz += ((q[1] - p[1]) / m - dz) * w; const n = Math.hypot(dx, dz); dx /= n; dz /= n; }
+  return [a[0] + (b[0] - a[0]) * t - dz * d, a[1] + (b[1] - a[1]) * t + dx * d, dx, dz];
+}
+export const STA = [[318, 'MUSEUM OF THE FUTURE'], [945, 'FINANCIAL CENTRE'], [1392, 'DUBAI FRAME']];
+def('metG', 'glass', { mv: 0.06, mh: 0.08, sp: 0, tr: 0, f0: 0.3, tilt: 0.004, fr: 0x6d6455, sc: 0x6d6455, lit: 0.95, bl: 0, lc: 0xffdfae, le: 1.1, dk: 0.2, int: 2, rd: 10 });
+def('metS', 'panel', { j: 0.03, jd: 0.45, tv: 0.05, g: 0.1, r: 0.4, m: 0.3, bv: 0.6 });
+def('metI', 'panel', { glow: 0.5, j: 0.05, jd: 0.5, tv: 0.05, g: 0.1, r: 0.5, bv: 0.6 });
+def('trW', 'glass', { mv: 0.03, mh: 0.02, sp: 0, tr: 0, f0: 0.35, tilt: 0.002, fr: 0x1c2126, sc: 0x1c2126, lit: 0.95, bl: 0, lc: 0xf2f6ff, le: 1, dk: 0.35, rd: 3 });
+def('emG', 'glass', { mv: 0.05, mh: 0.16, sp: 0.7, f0: 0.46, tilt: 0.006, fr: 0xb9c2c8, sc: 0x98a4ac, lit: 0.4, bl: 0.25, dk: 0.3, fd: 0.3, hh: 0.08, fn: 1 });
+
+// профиль (вбок, вверх) вдоль линии: стороны профиля — гладкие грани
+function loft(G, s0, s1, st, off, sec, uv = 1) {
+  const n = Math.max(1, Math.round((s1 - s0) / st)), P = []; for (let i = 0; i <= n; i++) P.push(szr(s0 + (s1 - s0) * i / n, off)); let L = 0; for (let i = 0; i < n; i++) { const a = P[i], b = P[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let k = 0; k + 1 < sec.length; k++) { const [d0, y0] = sec[k], [d1, y1] = sec[k + 1], q = (p, d, y) => [p[0] - p[3] * d, y, p[1] + p[2] * d], h = Math.hypot(d1 - d0, y1 - y0); G.qn(q(a, d0, y0), q(b, d0, y0), q(b, d1, y1), q(a, d1, y1), L / uv, 0, (L + l) / uv, h / uv); } L += l; }
+}
+function viaduct(D) {
+  const s0 = 16, s1 = LEN - 26, piers = [], T = DECK; for (let s = s0; s < s1; s += 90) { const p = D.part('метро' + s), G = p.core, N = p.near, e = Math.min(s1, s + 90); p.r = 260; p.solo = 1;
+    G.s('conc', 0xcfc8ba, 3, 1.6); loft(G, s, e, 15, OFF, [[-5, T + 1.05], [-5.12, T - 0.25], [-2.7, T - 1.9], [2.7, T - 1.9], [5.12, T - 0.25], [5, T + 1.05]].reverse()); G.s('conc', 0xbdb6a8, 3, 1.6); loft(G, s, e, 15, OFF, [[-4.72, T], [-4.72, T + 1.05]]); loft(G, s, e, 15, OFF, [[4.72, T + 1.05], [4.72, T]]); G.s('stoneS', 0xded8cb, 3, 1); loft(G, s, e, 15, OFF, [[-4.72, T + 1.05], [-5, T + 1.05]]); loft(G, s, e, 15, OFF, [[5, T + 1.05], [4.72, T + 1.05]]);
+    G.s('conc', 0x9d978b, 3, 1.6); loft(G, s, e, 15, OFF, [[4.72, T], [-4.72, T]]);
+    N.s('metal', 0x8d8a86); for (const c of [-2.35, 2.35]) for (const g of [-0.72, 0.72]) { loft(N, s, e, 15, OFF, [[c + g + 0.04, T + 0.16], [c + g - 0.04, T + 0.16]]); loft(N, s, e, 15, OFF, [[c + g - 0.04, T + 0.16], [c + g - 0.04, T]]); loft(N, s, e, 15, OFF, [[c + g + 0.04, T], [c + g + 0.04, T + 0.16]]); }
+    N.s('metal', 0xb9b6ae); for (const d of [-4.9, 4.9]) loft(N, s, e, 15, OFF, [[d - 0.04, T + 1.5], [d + 0.04, T + 1.5]].reverse()); for (let u = s + 1; u < e; u += 3) for (const d of [-4.9, 4.9]) { const q = szr(u, OFF + d); box(N, q[0], T + 1.05, q[1], 0.06, 0.45, 0.06); } }
+  // опоры: шаг 30 м, на перекрёстке раздвинуты
+  for (let s = s0 + 6; s < s1; s += 30) { let t = s; for (const d of [0, 4, -4, 8, -8, 12, -12, 16, -16]) { const q = szr(s + d, OFF), ok = [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].every(([a, b]) => D.cls(q[0] + a, q[1] + b)); if (ok) { t = s + d; break; } t = null; } if (t === null || piers.length && t - piers[piers.length - 1][5] < 12) continue; const q = szr(t, OFF); piers.push([q[0], H0, q[1], Math.atan2(-q[3], q[2]) + Math.PI / 2, 1, t]); D.circ.push([q[0], q[1], 1.0, H0 - 1, 9]); D.light(q[0], q[1], 8, '255,226,180', 0.35); }
+  const G = new Geo(1024), h = DECK - 1.9 - H0; G.s('conc', 0xd3ccbe, 2.4, 1.5); cyl(G, 0, 0, -0.6, h - 1.9, 0.92, 0.92, 24); lathe(G, 0, 0, [[0.92, h - 1.9], [1.02, h - 1.3], [1.5, h - 0.55], [1.75, h - 0.3], [1.75, h]], 24); box(G, 0, h - 0.55, 0, 2.6, 0.56, 5.2, Math.PI / 2, 'flrkb'); G.s('stoneS', 0xb6ae9f, 1, 0.5); cyl(G, 0, 0, 0, 0.35, 1.2, 1.12, 24, 't'); D.many(G, D.fm, piers, 900);
+  return [s0, s1];
+}
+// станция: ребристый корпус зала, над платформами — золотистая раковина с открытыми сводами на концах
+function station(D, s, name, i) {
+  const p = D.part('станция' + i), G = p.core, N = p.near, L = 112, W = 11.4, [x, z, dx, dz] = szr(s, OFF), P = (u, y, d) => [x + dx * u - dz * d, y, z + dz * u + dx * d], T = DECK; p.r = 420; p.solo = 1; const r = Math.atan2(-dz, dx);
+  // корпус под путями
+  const Q = [[-W + 0.4, T + 1.2], [-W, T - 0.6], [-W + 2.2, T - 3.7]], side = (e, K, yA, yB, dA, dB, l) => { const a = P(-l / 2, yB, e * dB), b = P(l / 2, yB, e * dB), c = P(l / 2, yA, e * dA), d = P(-l / 2, yA, e * dA); e > 0 ? K.qn(a, b, c, d, 0, 0, l / 4, 3) : K.qn(b, a, d, c, 0, 0, l / 4, 3); };
+  for (const e of [-1, 1]) { G.s('metS', 0xb8a68c, 4, 0.55); { const a = [Q[0], Q[1]], b = [Q[1], Q[2]]; for (const [A, B] of [a, b]) { const l = L - 8, m = Math.round(Math.hypot(A[0] - B[0], A[1] - B[1]) / 0.55), q = (u, w) => P(u, w[1], -e * w[0]); e > 0 ? G.qn(q(-l / 2, B), q(l / 2, B), q(l / 2, A), q(-l / 2, A), 0, 0, l / 4, m) : G.qn(q(l / 2, B), q(-l / 2, B), q(-l / 2, A), q(l / 2, A), 0, 0, l / 4, m); } } G.s('glow', 0xffe2b0); { const F = frAt(...(q => [q[0], q[2]])(P(0, 0, e * (W + 0.02))), r + (e > 0 ? 0 : Math.PI), L - 10, 0); rect(G, F, 0, F.len, T - 0.72, T - 0.6, 0.03); } }
+  G.s('conc', 0xb8b0a1, 4, 4); { const w = W - 2.2, l = L - 8; G.qn(P(-l / 2, T - 3.7, -w), P(l / 2, T - 3.7, -w), P(l / 2, T - 3.7, w), P(-l / 2, T - 3.7, w), 0, 0, 20, 4); }
+  for (const e of [-1, 1]) { const l = e * (L / 2 - 4); G.s('metS', 0xa89678, 4, 0.55); const a = P(l, T + 1.2, -W + 0.4), b = P(l, T - 0.6, -W), c = P(l, T - 3.7, -W + 2.2), a2 = P(l, T + 1.2, W - 0.4), b2 = P(l, T - 0.6, W), c2 = P(l, T - 3.7, W - 2.2); if (e > 0) { G.qn(c2, c, b, b2, 0, 0, 5, 5); G.qn(b2, b, a, a2, 0, 0, 5, 3); } else { G.qn(c, c2, b2, b, 0, 0, 5, 5); G.qn(b, b2, a2, a, 0, 0, 5, 3); } }
+  // раковина: дуга сечения, гребень выше в середине, концы косые
+  const nu = 28, nt = 18, wd = u => W * (1.02 - 0.3 * Math.pow(Math.abs(u), 2.6)), ht = u => 10.4 - 3.4 * u * u, at = (u, t, o = 0) => { const a = Math.PI * t, w = wd(u) + o, h = ht(u) + o, lean = 1 + 0.17 * Math.sin(a) ** 1.5; return P(u * L / 2 * lean, T + 1.1 + Math.sin(a) ** 0.82 * h, -Math.cos(a) * w); };
+  for (const [o, st, col, f] of [[0, 'metS', 0xd8b684, 0], [-0.45, 'metI', 0xe29440, 1]]) { G.s(st, col, 2, 1.6); for (let a = 0; a < nu; a++) for (let b = 0; b < nt; b++) { const u0 = -1 + 2 * a / nu, u1 = u0 + 2 / nu, t0 = b / nt, t1 = t0 + 1 / nt, A = at(u0, t0, o), B = at(u1, t0, o), C = at(u1, t1, o), E = at(u0, t1, o), v = [u0 * 28, b, u1 * 28, b + 1]; f ? G.qn(A, B, C, E, ...v) : G.qn(B, A, E, C, v[2], v[1], v[0], v[3]); } }
+  // рёбра свода и обод на концах
+  N.s('metal', 0xc79a4e); for (let a = 0; a <= 14; a++) { const u = -1 + a / 7, R = []; for (let b = 0; b <= 16; b++) R.push(at(u * 0.985, b / 16, -0.62)); tube(N, R, 0.13, 6); } G.s('smooth', 0xe2d3b0); for (const u of [-1, 1]) { const R = []; for (let b = 0; b <= 22; b++) R.push(at(u, b / 22, -0.2)); tube(G, R, 0.42, 8); }
+  // платформы, двери, свет, табло
+  for (const e of [-1, 1]) { G.s('stoneS', 0xcfc7b8, 1.2, 1.2); const w0 = 4.75, w1 = W - 0.7, l = L - 14, a = P(-l / 2, T + 1.12, e * w0), b = P(l / 2, T + 1.12, e * w0), c = P(l / 2, T + 1.12, e * w1), d = P(-l / 2, T + 1.12, e * w1); e > 0 ? G.qn(d, c, b, a, 0, 0, 60, 4) : G.qn(a, b, c, d, 0, 0, 60, 4); N.s('trW', 0xffffff, 1.6, 2.4); const F = frAt(...(q => [q[0], q[2]])(P(0, 0, e * w0)), r + (e > 0 ? Math.PI : 0), l, T + 1.12); rect(N, F, 0, l, 0, 2.3, 0.02, 60, 1); rect(N, frAt(...(q => [q[0], q[2]])(P(0, 0, e * (w0 + 0.08))), r + (e > 0 ? 0 : Math.PI), l, T + 1.12), 0, l, 0, 2.3, 0.02, 60, 1); }
+  D.led.s('glow', 0xffe6bd); for (const e of [-1, 1]) { const q = P(0, 0, e * 6.6); box(D.led, q[0], T + 6.6, q[2], L - 26, 0.08, 0.3, r, 'b'); }
+  // колонны зала и вход у земли
+  const C = []; for (let u = -L / 2 + 12; u < L / 2 - 6; u += 14) for (const e of [-1, 1]) { const q = P(u, 0, e * 7.2); if (!D.cls(q[0], q[2])) continue; C.push(q); D.circ.push([q[0], q[2], 0.62, H0 - 1, 7]); } G.s('conc', 0xcac2b2, 2, 1.4); for (const q of C) cyl(G, q[0], q[2], H0, T - 3.7, 0.55, 0.62, 14);
+  const E = P(26, 0, 0), Fr = frAt(E[0], E[2], r, 22, YL); G.s('hallG', 0xffffff, 2.2, 5); bar(G, Fr, 0, 22, 0, T - 3.7 - YL, -4.6, 4.6, 'flrk'); D.solid([quad(E[0], E[2], dx, dz, 22, 9.2)]);
+  for (const e of [-1, 1]) { const q = P(0, 0, e * (W + 0.05)), F = frAt(q[0], q[2], r + (e > 0 ? 0 : Math.PI), L, T - 3.4); D.signs.add(name, F, L / 2, 3.1, 0.3, 1.15, { c: '#ffffff', bg: '#5b4a33', pad: 0.5, ls: 0.1 }); const g = P(26, 0, e * 4.7), K = frAt(g[0], g[2], r + (e > 0 ? 0 : Math.PI), 22, YL); D.signs.add('DUBAI METRO', K, 11, 4.4, 0.12, 0.7, { c: '#ffffff', bg: '#0c6db0', pad: 0.4, ls: 0.08 }); }
+  D.light(x, z, 34, '255,205,140', 0.7); for (const u of [-34, 34]) { const q = P(u, 0, 0); D.light(q[0], q[2], 24, '255,205,140', 0.6); }
+  return p;
+}
+// крытый пешеходный мост через шоссе: стеклянная галерея с кондиционером, лестничные башни на концах
+function skyway(D, s, dA, dB, ads, i) {
+  const p = D.part('мост' + i), G = p.core, N = p.near, a = szr(s, dA), b = szr(s, dB), F = frame([a[0], a[1]], [b[0], b[1]], H0 + 6.3), L = F.len, w = 2.3; p.solo = 1; p.r = 380; G.s('alu', 0xe8eaea, 3, 1.2); bar(G, F, 0, L, 0, 0.75, -w - 0.15, w + 0.15, 'flrtbk'); bar(G, F, 0, L, 3.5, 4.0, -w - 0.3, w + 0.3, 'flrtbk'); G.s('metG', 0xffffff, 2.6, 2.75); bar(G, F, 0, L, 0.75, 3.5, -w, w, 'flrk'); N.s('metal', 0xbfc6ca); for (let u = 0; u <= L + 0.01; u += L / Math.round(L / 5.2)) bar(N, F, u - 0.1, u + 0.1, 0.7, 3.55, -w - 0.12, w + 0.12, 'flrk');
+  D.led.s('glow', 0xcfe6ff); bar(D.led, F, 0, L, 3.38, 3.48, w + 0.14, w + 0.2, 'f'); const K = frame([b[0], b[1]], [a[0], a[1]], H0 + 6.3); bar(D.led, K, 0, L, 3.38, 3.48, w + 0.14, w + 0.2, 'f'); ads.forEach((t, k) => { const [n, c, bg] = t, X = k % 2 ? K : F; D.signs.add(n, X, L * 0.5, 1.45, w + 0.35, 1.5, { c, bg, pad: 0.9, w: 15, ls: 0.1 }); });
+  for (const [d, e] of [[dA, -1], [dB, 1]]) { const q = szr(s, d + 0), R = Math.atan2(F.nx, F.nz), sd = Math.sign(dB - dA) * e, o = szr(s, d + sd * 3.6); void q; if (!D.cls(o[0], o[1])) continue; const T = frAt(o[0], o[1], R, 7.6, YL - 0.1); G.s('metG', 0xffffff, 2.5, 3.4); bar(G, T, 0, 7.6, 0, 10.2, -3.4, 3.4, 'flrk'); G.s('alu', 0xdfe2e2, 3, 1.2); bar(G, T, -0.3, 7.9, 10.2, 10.9, -3.7, 3.7, 'flrtbk'); for (const u of [0, 7.6]) bar(G, T, u - 0.25, u + 0.25, 0, 10.2, -3.5, 3.5, 'flrk'); D.solid([quad(o[0], o[1], F.ux, F.uz, 7.6, 6.8)]); D.light(o[0], o[1], 12, '210,230,255', 0.6); }
+}
+// вагон: алюминий, тёмное ленточное остекление, голубая полоса; головной — со скошенным лбом
+function car(head) {
+  const G = new Geo(4096), l = 17.2, w = 1.36, S = [[-w + 0.12, 0.35], [-w, 0.75], [-w, 2.7], [-w + 0.22, 3.35], [-0.6, 3.62], [0.6, 3.62], [w - 0.22, 3.35], [w, 2.7], [w, 0.75], [w - 0.12, 0.35]], z1 = l / 2, end = (y, e) => e && head ? z1 - 0.2 - 1.35 * Math.max(0, (y - 1.2) / 2.4) ** 1.4 : z1; for (let k = 0; k + 1 < S.length; k++) { const [a, ya] = S[k], [b, yb] = S[k + 1], sd = k === 1 || k === 7; G.s('metal', 0xd4dade); if (!sd) { G.qn([a, ya, -z1], [a, ya, end(ya, 1)], [b, yb, end(yb, 1)], [b, yb, -z1]); continue; } const e = Math.sign(a), F = frAt(e * w, 0, e * Math.PI / 2, l, 0); G.s('alu', 0xdde2e5, 4, 1); rect(G, F, 0, l, 0.75, 1.25); G.s('smooth', 0x1b86c8); rect(G, F, 0, l, 1.12, 1.26, 0.012); G.s('trW', 0xffffff, 1.45, 1.05); rect(G, F, 0.3, l - (head ? 1 : 0.3), 1.35, 2.42, 0.01, 11, 1); G.s('alu', 0xdde2e5, 4, 1); rect(G, F, 0, l, 1.25, 2.7, -0.004); G.s('smooth', 0x1b86c8); rect(G, F, 0, l, 2.5, 2.58, 0.012); G.s('alu', 0xc3cace, 1.4, 2.2); for (const u of [3.1, 8.6, 14.1]) rect(G, F, u - 0.68, u + 0.68, 0.62, 2.55, 0.03, 2, 1); G.s('trW', 0xffffff, 0.5, 1); for (const u of [2.78, 3.42, 8.28, 8.92, 13.78, 14.42]) rect(G, F, u - 0.22, u + 0.22, 1.35, 2.35, 0.045, 1, 1); }
+  const cap = e => { const Z = y => e > 0 ? end(y, 1) : -z1, R = S.map(([a, y]) => [a, y, Z(y)]); G.s(e > 0 && head ? 'smooth' : 'dark', e > 0 && head ? 0xe6eaec : 0x2a2f33); for (let k = 1; k + 1 < R.length; k++) e > 0 ? G.tri(R[0], R[k + 1], R[k]) : G.tri(R[0], R[k], R[k + 1]); if (e > 0 && head) { G.s('smooth', 0x0d1115); const q = (a, y) => [a, y, end(y, 1) + 0.03]; for (let j = 0; j < 4; j++) { const y0 = 1.5 + j * 0.42, y1 = y0 + 0.42, f = y => 1.12 - 0.2 * Math.max(0, y - 2.4); G.qn(q(-f(y0), y0), q(f(y0), y0), q(f(y1), y1), q(-f(y1), y1)); } G.s('smooth', 0x1b86c8); G.qn(q(-1.2, 1.18), q(1.2, 1.18), q(1.2, 1.34), q(-1.2, 1.34)); G.s('glow', 0xf4f8ff); for (const a of [-0.95, 0.95]) G.qn(q(a - 0.18, 0.82), q(a + 0.18, 0.82), q(a + 0.18, 0.98), q(a - 0.18, 0.98)); } }; cap(1); cap(-1);
+  G.s('dark', 0x23272b); for (const e of [-5.6, 5.6]) { box(G, 0, 0.02, e, 2.1, 0.5, 2.6); for (const a of [-0.8, 0.8]) for (const b of [-0.85, 0.85]) { const o = []; for (let i = 0; i < 2; i++) o.push([a + (i ? 0.08 : -0.08), 0.36, e + b]); tube(G, o, 0.36, 12, 0.36, true); } } box(G, 0, 0.3, 0, 2.3, 0.3, 5.5); G.s('metal', 0xa9b0b4); for (const e of [-4, 4]) box(G, 0, 3.6, e, 1.5, 0.22, 3.2, 0, 'flrkt'); return G;
+}
+// поезда: по два на каждом пути, стоят на станциях
+function trains(D, [s0, s1]) {
+  const n = 5, V = 17, A = 0.9, ST = STA.map(a => a[0]), N0 = s0 + 48, N1 = s1 - 48, stops = [N0, ...ST.filter(s => s > N0 + 60 && s < N1 - 60), N1], hop = L => { const ta = V / A, la = V * V / A; return L > la ? 2 * ta + (L - la) / V : 2 * Math.sqrt(L / A); }, run = (L, t) => { const T = hop(L), la = V * V / A; if (t >= T) return L; if (L > la) { const ta = V / A; return t < ta ? A * t * t / 2 : t > T - ta ? L - A * (T - t) ** 2 / 2 : la / 2 + V * (t - ta); } return t < T / 2 ? A * t * t / 2 : L - A * (T - t) ** 2 / 2; }, W = 14;
+  const Q = []; let T = 0; for (let k = 0; k + 1 < stops.length; k++) { Q.push([T + W, stops[k], stops[k + 1]]); T += W + hop(stops[k + 1] - stops[k]); } const half = T, pos = t => { let q = Q[0]; for (const e of Q) if (t >= e[0] - W) q = e; return q[1] + run(q[2] - q[1], Math.max(0, t - q[0])); };
+  const M = [car(1), car(0)].map((g, i) => { const I = new THREE.InstancedMesh(g.geo(), D.fm, i ? 3 * 2 : 2 * 2); I.frustumCulled = false; I.castShadow = I.receiveShadow = true; I.instanceMatrix.setUsage(THREE.DynamicDrawUsage); I.name = 'поезд'; D.group.add(I); return I; }); D.trains = M; const q4 = new THREE.Matrix4(), Y = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  D.tickers.push((t, night, c) => {
+    let a = 0, b = 0; for (let k = 0; k < 2; k++) { const u = (t + k * half * 0.55) % half, back = k === 1, m = back ? stops[0] + stops[stops.length - 1] - pos(u) : pos(u), lane = OFF + (back ? -2.35 : 2.35); for (let i = 0; i < n; i++) { const o = (i - 2) * 17.6, e = szr(m + o, lane), flip = i === 0; p.set(e[0], DECK + 0.16, e[1]); q.setFromAxisAngle(Y, Math.atan2(e[2], e[3]) + (flip ? Math.PI : 0)); q4.compose(p, q, one); (i === 0 || i === n - 1) ? M[0].setMatrixAt(a++, q4) : M[1].setMatrixAt(b++, q4); } }
+    M[0].count = a; M[1].count = b; for (const I of M) I.instanceMatrix.needsUpdate = true;
+  });
+}
+// ---------- башни вдоль шоссе ----------
+const TW = [ // s, вбок, ширина, глубина, высота, вид
+  [112, -58, 34, 30, 212, { k: 'cur', f: 'g', c: 0xb6c2c9, g: 0x88a8be, cr: 'slope' }], [62, 60, 32, 30, 188, { k: 'stone', f: 'c', c: 0xdccbb0, g: 0x7fa3bd, cr: 'spire' }], [116, 58, 36, 28, 244, { k: 'bal', f: 'w', c: 0xeeeeea, g: 0x9fc0d6, cr: 'frame' }], [172, 60, 30, 30, 301, { k: 'cur', f: 'b', c: 0x8c7356, g: 0x9b8f80, cr: 'deco' }], [226, 60, 34, 30, 226, { k: 'band', f: 'w', c: 0xf0efea, g: 0x9fc0d6, cr: 'fin' }],
+  [812, -56, 32, 28, 204, { k: 'cur', f: 'g', c: 0xc4a05a, g: 0x90a8b6, cr: 'fin' }], [888, -58, 34, 30, 269, { k: 'bal', f: 'c', c: 0xe6dccb, g: 0x7fa3bd, cr: 'step' }], [942, -58, 32, 30, 333, { k: 'cur', f: 'w', c: 0xe4e8ea, g: 0x5d7f99, cr: 'spire' }], [996, -56, 32, 26, 231, { k: 'stone', f: 'c', c: 0xdcc9ab, g: 0x7fa3bd, cr: 'deco' }],
+  [906, 72, 34, 28, 185, { k: 'bal', f: 'g', c: 0xd6dadb, g: 0x9fc0d6, cr: 'slope' }], [1010, 66, 34, 30, 252, { k: 'cur', f: 'd', c: 0x59636a, g: 0x5f7484, cr: 'frame' }], [1066, 62, 34, 30, 214, { k: 'bal', f: 'c', c: 0xe0d2ba, g: 0x7fa3bd, cr: 'fin' }], [1122, 62, 32, 30, 297, { k: 'band', f: 'g', c: 0xcfd6d9, g: 0x7fa3bd, cr: 'step' }],
+  [1290, 62, 34, 30, 238, { k: 'cur', f: 'g', c: 0xb8c2c8, g: 0x7fa3bd, cr: 'fin' }], [1470, 62, 34, 30, 206, { k: 'stone', f: 'c', c: 0xe0d3bd, g: 0x7fa3bd, cr: 'step' }], [1100, -58, 30, 26, 218, { k: 'bal', f: 'w', c: 0xf0f0ed, g: 0x9fc0d6, cr: 'crown' }], [1300, -58, 32, 28, 262, { k: 'cur', f: 'w', c: 0xe4e8ea, g: 0x86a9c2, cr: 'slope' }],
+];
+export const CF = new Map();
+// площадка: плиты на газоне, по ним ходят люди
+export function plaza(D, R) { const g = new Geo(64); void g; if (area(R) < 0) R = R.slice().reverse(); D.fill([R], 4); (D.pads ||= []).push(R); return R; }
+const clear = (D, R, cls = 9) => { const [a, b, c, d] = R; for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) { const u = i / 10, v = j / 10, x = (a[0] * (1 - u) + b[0] * u) * (1 - v) + (d[0] * (1 - u) + c[0] * u) * v, z = (a[1] * (1 - u) + b[1] * u) * (1 - v) + (d[1] * (1 - u) + c[1] * u) * v, k = D.cls(x, z); if (k !== cls && k !== 3 && k !== 4 || D.busy(x, z)) return false; } return true; };
+export { clear };
+// места башен: до постройки зданий, чтобы их строил общий код (towers.js)
+export function szrPlan(D) {
+  D.szrB = []; TW.forEach(([s, d, w, dp, h, cf], i) => { const e = szr(s, d), R0 = quad(e[0], e[1], e[2], e[3], w, dp), R = area(R0) < 0 ? R0.reverse() : R0; const Z = quad(e[0], e[1], e[2], e[3], w + 12, dp + 14); if (!clear(D, Z)) { (D.miss ||= []).push([s, d]); return; } const id = -101 - i; CF.set(id, cf); const b = { id, R, y: 0, h, part: 0, par: 0, name: '', n: Math.round(h / 3.7), H: [], A: area(R), c: cen(R) }; D.B.push(b); plaza(D, quad(e[0], e[1], e[2], e[3], w + 12, dp + 16)); D.fill([R], 8); D.solid([R]); D.szrB.push([b, s, d, w, dp]); });
+}
+// две треугольные башни-близнецы рядом с музеем: серебристая обшивка, косой верх, шпиль
+function twins(D) {
+  for (const [s, d, h, L, a0] of [[176, -74, 309, 50, 0.3], [228, -112, 355, 52, 0.95]]) { const e = szr(s, d), T = Array.from({ length: 3 }, (_, i) => { const a = a0 + i * Math.PI * 2 / 3; return [e[0] + Math.cos(a) * L / Math.sqrt(3), e[1] - Math.sin(a) * L / Math.sqrt(3)]; }), R = area(T) < 0 ? T.reverse() : T; plaza(D, quad(e[0], e[1], e[2], e[3], L + 16, L + 12)); D.fill([R], 8); D.solid([R]); const p = D.part('близнец' + s), G = p.core, y0 = H0, H = [h - 6, h - 62, h - 62], fh = 4.1; p.solo = 1; p.r = 500;
+    // срезанные углы
+    const V = R.flatMap((q, i) => { const a = R[(i + 2) % 3], b = R[(i + 1) % 3], k = 0.09; return [[q[0] + (a[0] - q[0]) * k, q[1] + (a[1] - q[1]) * k, i], [q[0] + (b[0] - q[0]) * k, q[1] + (b[1] - q[1]) * k, i]]; }), top = q => { const m = (q[0] - R[0][0]) * (R[1][0] + R[2][0] - 2 * R[0][0]) + (q[1] - R[0][1]) * (R[1][1] + R[2][1] - 2 * R[0][1]), l = ((R[1][0] + R[2][0]) / 2 - R[0][0]) ** 2 + ((R[1][1] + R[2][1]) / 2 - R[0][1]) ** 2; return H[0] + (H[1] - H[0]) * m / 2 / l; };
+    V.forEach((a, i) => { const b = V[(i + 1) % 6], F = frame(a, b, y0), n = F.n, l = F.len, c = i % 2 ? 'emG' : 'metal'; G.s(i % 2 ? 'emG' : 'metS', i % 2 ? 0x9fb4c3 : 0xc9cfd2, 1.6, fh, 7); void c; const ya = top(a), yb = top(b), i0 = G.v(a[0], y0 + 8, a[1], ...n, 0, 0); G.v(b[0], y0 + 8, b[1], ...n, l / 1.6, 0); G.v(b[0], y0 + yb, b[1], ...n, l / 1.6, (yb - 8) / fh); G.v(a[0], y0 + ya, a[1], ...n, 0, (ya - 8) / fh); G.t(i0, i0 + 1, i0 + 2); G.t(i0, i0 + 2, i0 + 3); G.s('hallG', 0xffffff, 2.4, 8); rect(G, F, 0, l, 0, 8, 0, Math.max(1, Math.round(l / 2.4)), 1); if (i % 2) { G.s('metal', 0xd5dbde); for (const u of [0.33, 0.5, 0.67]) { const q = F.p(l * u, 0, 0), yt = ya + (yb - ya) * u; bar(G, F, l * u - 0.35, l * u + 0.35, 8, yt - 1, 0, 0.45, 'flr'); void q; } G.s('metS', 0xc9cfd2, 2, 2); for (let y = 60; y < h - 70; y += 62) bar(G, F, 0, l, y, y + 5, 0, 0.35, 'ftb'); } });
+    { G.s('metal', 0xbfc7cb); const C = V.map(q => [q[0], y0 + top(q), q[1]]); for (let i = 1; i < 5; i++) G.tri(C[0], C[i], C[i + 1]), G.tri(C[0], C[i + 1], C[i]); const q = R[0], o = [q[0] + (e[0] - q[0]) * 0.16, q[1] + (e[1] - q[1]) * 0.16]; G.s('metal', 0xd8dde0); cyl(G, o[0], o[1], y0 + h - 14, y0 + h + 4, 1.7, 1.1, 12); cyl(G, o[0], o[1], y0 + h + 4, y0 + h + 34, 0.8, 0.12, 10); D.crownL.push([path(V.map(v => [v[0], v[1]])), y0 + 8.4]); }
+    D.light(e[0], e[1], 34, '220,232,255', 0.6); }
+}
+export const ADS = [['CARTIEL', '#f3e2bb', '#7a1120'], ['ROLEN', '#f1d489', '#0b4a34'], ['EMIRATOS AIR', '#ffffff', '#b3121d'], ['OMEGO', '#ffffff', '#1a1c1f'], ['CHANET', '#ffffff', '#0c0c0c'], ['STARBAKS', '#ffffff', '#0b5b40']];
+export function szrRoad(D) {
+  const V = viaduct(D); STA.forEach(([s, n], i) => { station(D, s, n, i); const e = szr(s, OFF); plaza(D, quad(e[0], e[1], e[2], e[3], 118, 26)); }); trains(D, V); twins(D);
+  // галереи: от станций через шоссе и ещё две отдельно
+  skyway(D, STA[0][0] - 30, OFF - 10.6, -21, [ADS[2], ADS[1]], 0); skyway(D, STA[1][0] - 30, OFF - 10.6, -21, [ADS[4], ADS[0]], 1); skyway(D, STA[2][0] - 30, OFF - 10.6, -21, [ADS[3], ADS[5]], 2); skyway(D, 650, 19, -20, [ADS[0], ADS[2]], 3); void inside; void band; void flat; void rng;
+}
+// под виадуком и у самых путей
+export function overLine(x, z) { for (let i = 0; i + 1 < AX.length; i++) { const a = AX[i], b = AX[i + 1], l = SS[i + 1] - SS[i], dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l, u = (x - a[0]) * dx + (z - a[1]) * dz, d = (x - a[0]) * -dz + (z - a[1]) * dx; if (u > -4 && u < l + 4 && Math.abs(d - OFF) < 8.2 && SS[i] + u > 10 && SS[i] + u < LEN - 20) return true; } return false; }

@@ -13,6 +13,7 @@ import { part, seen } from './lod.js';
 import { Fleet } from './fleet.js';
 
 const LANES = { street: [1.8], st4: [1.78, 5.2], bul: [3.95, 7.45, 10.9], avenue: [3.35, 6.85], dbl: [7.1, 10.8], road: [1.88], hwy: [3.475, 7.225, 10.8], dirt: [1.3], drag: [3], pfr: [2.05], pfl: [1.2], amr: [1.78] };
+const inDu = (x, z) => z < -940 && x > -780 && x < 905;
 const VMAX = { street: 12.5, st4: 14, bul: 17, dbl: 15, avenue: 16, road: 18, hwy: 27, dirt: 8, drag: 10, pfr: 9.5, pfl: 6, amr: 10 }, RANK = { dirt: 0, drag: 0, pfl: 0, pfr: 1, amr: 1, street: 1, st4: 2, road: 2, avenue: 3, bul: 3.5, dbl: 3.4, hwy: 4 }, DENS = { drag: 0, pfl: 0, pfr: 1, amr: 1.7, dirt: 0.35, street: 1.5, st4: 1.9, bul: 2.1, dbl: 1.8, road: 1, avenue: 1.8, hwy: 0.75 };
 const ACC = 2.3, DEC = 2.8, NEAR = 190, NREAL = 22, LODD = 74, FLEET = 112, SLOW = 95, CAP = 490, TAU = Math.PI * 2;
 const O = {}, Q = {}, M4 = new THREE.Matrix4(), QT = new THREE.Quaternion(), EU = new THREE.Euler(0, 0, 0, 'YXZ'), V = new THREE.Vector3(), Q2 = new THREE.Quaternion(), S1 = new THREE.Vector3(), C1 = new THREE.Color();
@@ -112,7 +113,12 @@ export class CityTraffic {
   types() { return Object.keys(NPC_SPECS).filter(k => { const [len, cl] = NPC_SPECS[k]; return len <= 7.4 && cl !== 'semi' && (/^[PC]_/.test(k) ? MODELS.has('npc2') : MODELS.has('npc')); }); }
   pick() { const L = this.TY || (this.TY = this.types()); if (!L.length) return null; const w = k => { const q = NPC_SPECS[k]; return (q[3] ?? q[2]) * (/^C_/.test(k) ? 0.35 : q[1] === 'truck' ? 0.6 : 1); }; let s = 0; for (const k of L) s += w(k); let r = Math.random() * s; for (const k of L) if ((r -= w(k)) <= 0) return k; return L[0]; }
   // сколько нужно машин: [обычный город, Ташкент-Сити] — там движение плотное
-  want() { const s = [0, 0]; for (const L of this.lanes) if (L.i === 0 && !L.c.shut) s[L.c.z ? 1 : 0] += L.len * DENS[L.t] * (L.c.dead ? 0.4 : 1); return [Math.round(clamp(s[0] / 210, 0, 150)), Math.round(clamp(s[1] / 75, 0, 330))]; }
+  want() {
+    const s = [0, 0, 0]; for (const L of this.lanes) { if (L.i === 0 && !L.c.shut) s[L.c.z ? 1 : this.dub(L) ? 2 : 0] += L.len * DENS[L.t] * (L.c.dead ? 0.4 : 1); }
+    const a = clamp(s[0] / 210, 0, 150), d = clamp(s[2] / 82, 0, 150); this.dN = Math.round(d); this.dK = a && s[2] ? d / s[2] / (a / s[0]) : 1; return [Math.round(a + d), Math.round(clamp(s[1] / 75, 0, 330))];
+  }
+  // Дубай: улицы и Шейх Зайед Роуд гуще обычных дорог города
+  dub(L) { if (L.du === undefined) { const p = L.p[L.p.length >> 1]; L.du = !!this.ed.hasDu && inDu(p.x, p.z); } return L.du; }
   zone(c) { const s = c.route[0]; return (s?.isT ? s.from : s)?.c.z ? 1 : 0; }
   count() { const C = [0, 0]; for (const c of this.cars) C[this.zone(c)]++; return C; }
   fill() {
@@ -122,8 +128,8 @@ export class CityTraffic {
   free(L, s, len, gap = 12) { return !L.cars.some(o => Math.abs(o.s - s) < (o.len + len) / 2 + gap); }
   // случайное место на случайной дороге (вдали от игрока)
   // hid — только там, где игрок не видит: застрявшая далеко за кадром машина переезжает туда, где свободно
-  drop(c, hid = false, z = -1) {
-    const W = this.lanes.filter(L => L.len > 24 && !L.c.shut && (z < 0 || L.c.z === z)); if (!W.length) return false; const w = L => L.len * DENS[L.t] * (L.c.dead ? 0.4 : 1) / L.n; let sum = 0; for (const L of W) sum += w(L);
+  drop(c, hid = false, z = -1, du = false) {
+    const W = this.lanes.filter(L => L.len > 24 && !L.c.shut && (z < 0 || L.c.z === z) && (!du || this.dub(L))); if (!W.length) return false; const w = L => L.len * DENS[L.t] * (L.c.dead ? 0.4 : 1) / L.n * (L.c.z ? 1 : this.dub(L) ? this.dK || 1 : 1); let sum = 0; for (const L of W) sum += w(L);
     for (let q = 0; q < 40; q++) { let r = Math.random() * sum, L = W[0]; for (const X of W) if ((r -= w(X)) <= 0) { L = X; break; } const s = 8 + Math.random() * (L.len - 20); if (!this.free(L, s, c.len)) continue; if (hid) { L.pos(s, 0, O); if (!this.hid(O.x, O.z) || this.full(L) > 0.4) continue; this.off(c); } this.put(c, L, s); c.v = L.v(s) * 0.6; return true; } return false;
   }
   hid(x, z) { const d = Math.hypot(x - this.eye.x, z - this.eye.z); return d > 230 && !!this.w && !seen(this.w, x, z, 8); }
@@ -185,7 +191,8 @@ export class CityTraffic {
   step(dt, P) {   // nox: люди района вдали спят — ждать их на переходах не надо
     const A = this.cars, Z = this.zones(dt); this.nox = !!this.ed.tc?.far; if (!Z[0].go && !Z[1].go) return; const on = N => N.mix || Z[N.zn].go; for (const N of this.nodes) if (on(N)) N.appr.length = 0; for (const c of A) c.zn = this.zone(c);
     // застрявшая далеко за кадром машина переезжает; если район или город опустел, туда же, тоже за кадром, переезжают лишние из другого
-    if (this.ed.tc) { const i = this.rl = ((this.rl || 0) + 1) % A.length, c = A[i], W = this.need; if (!i) { const C = this.count(); this.ex = W && Math.abs(C[0] - W[0]) > 5 + W[0] * 0.08 ? [C[0] - W[0], C[1] - W[1]] : null; }
+    if (this.ed.tc) { const i = this.rl = ((this.rl || 0) + 1) % A.length, c = A[i], W = this.need; if (!i) { const C = this.count(); this.ex = W && Math.abs(C[0] - W[0]) > 5 + W[0] * 0.08 ? [C[0] - W[0], C[1] - W[1]] : null; this.dX = this.dN ? this.dN - A.reduce((a, q) => a + inDu(q.x, q.z), 0) : 0; }
+      if (this.dX > 6 && !this.zone(c) && !inDu(c.x, c.z) && this.hid(c.x, c.z) && this.drop(c, true, 0, true)) this.dX--;   // уехали из Дубая — их место занимают другие
       const z = this.zone(c), mv = this.ex && this.ex[z] > 0 && this.ex[1 - z] < 0; if ((mv || c.wait > 40) && this.hid(c.x, c.z) && this.drop(c, true, mv ? 1 - z : z) && mv) { this.ex[z]--; this.ex[1 - z]++; } }
     const B = this.obs ||= []; B.length = 0; for (const c of A) if (c.rb || c.ret) { this.loose(c, dt, P); if (c.rb || c.ret) B.push({ c, x: c.rb ? c.rb.R.x : c.x, z: c.rb ? c.rb.R.z : c.z, y: c.y, fx: c.rb ? c.rb.R.fx : Math.sin(c.yaw), fz: c.rb ? c.rb.R.fz : Math.cos(c.yaw), len: c.rb ? c.rb.R.hl * 2 : c.len, wid: c.rb ? c.rb.R.hw * 2 : c.wid, v: c.rb ? 0 : c.vw }); }
     if (this.ph) for (const b of this.ph.B) if (!b.car && b.m > 250) B.push({ x: b.R.x, z: b.R.z, y: b.y0, fx: b.R.fx, fz: b.R.fz, len: b.R.hl * 2, wid: b.R.hw * 2, v: 0 });   // сбитая машина или тяжёлая вещь на дороге — препятствие
