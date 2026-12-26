@@ -32,9 +32,9 @@ export function texWorker() {
     for (let i = 0; i < 6; i++) U[i] = Math.min(255, Math.max(0, Math.round((U[i] - 1) / 2)) * 2 + 1); weigh(15, WB); let s = W[0] > 7; const E = [U[0], U[1], U[2], U[3], U[4], U[5], 255, 255]; if (s) for (let i = 0; i < 6; i += 2) { const t = E[i]; E[i] = E[i + 1]; E[i + 1] = t; }
     for (let i = 0; i < 16; i++) O[o + i] = 0; let p = 0; const put = (v, n) => { for (let i = 0; i < n; i++, p++) if (v >> i & 1) O[o + (p >> 3)] |= 1 << (p & 7); }; put(64, 7); for (let i = 0; i < 8; i++) put(E[i] >> 1, 7); put(3, 2); for (let i = 0; i < 16; i++) put(s ? 15 - W[i] : W[i], i ? 4 : 3);
   }
-  function level(D, w, h, f) {
+  async function level(D, w, h, f) {
     const bw = Math.max(1, w + 3 >> 2), bh = Math.max(1, h + 3 >> 2), O = new Uint8Array(bw * bh * 16); let o = 0;
-    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++, o += 16) { let k = 0; for (let j = 0; j < 4; j++) { const r = Math.min(h - 1, y * 4 + j) * w; for (let i = 0; i < 4; i++) { const q = (r + Math.min(w - 1, x * 4 + i)) * 4; B[k++] = D[q]; B[k++] = D[q + 1]; B[k++] = D[q + 2]; } } f(O, o); }
+    for (let y = 0; y < bh; y++) { if (rest && !(y & 3)) await nap(); for (let x = 0; x < bw; x++, o += 16) { let k = 0; for (let j = 0; j < 4; j++) { const r = Math.min(h - 1, y * 4 + j) * w; for (let i = 0; i < 4; i++) { const q = (r + Math.min(w - 1, x * 4 + i)) * 4; B[k++] = D[q]; B[k++] = D[q + 1]; B[k++] = D[q + 2]; } } f(O, o); } }
     return O;
   }
   // уменьшенные копии: цвет усредняется по яркости (как у видеокарты), карты нормалей и шероховатости — как есть
@@ -43,13 +43,17 @@ export function texWorker() {
     const W2 = Math.max(1, w >> 1), H2 = Math.max(1, h >> 1), O = new Uint8Array(W2 * H2 * 4); let o = 0; const dx = w > 1 ? 4 : 0, dy = h > 1 ? w * 4 : 0;
     for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++, o += 4) { const q = (y * 2 * w + x * 2) * 4; for (let c = 0; c < 3; c++) { const a = D[q + c], b = D[q + dx + c], d = D[q + dy + c], e = D[q + dx + dy + c]; O[o + c] = srgb ? L2S[(S2L[a] + S2L[b] + S2L[d] + S2L[e]) * 1023.75 | 0] : a + b + d + e + 2 >> 2; } O[o + 3] = 255; } return O;
   }
-  self.onmessage = ev => {
-    const { id, bm, kind, srgb, flip, max } = ev.data; try {
+  // пока машина едет, работа идёт порциями по 6 мс с передышкой вдвое длиннее: процессор остаётся игре
+  let rest = false, tq = 0; const nap = () => { const q = performance.now(); if (q - tq < 6) return; return new Promise(r => setTimeout(r, 12)).then(() => { tq = performance.now(); }); }; let line = Promise.resolve();
+  self.onmessage = ev => { if (ev.data.id === undefined) { rest = !!ev.data.rest; return; } line = line.then(() => job(ev.data)); };
+  async function job({ id, bm, url, kind, srgb, flip, max }) {
+    try {
+      if (!bm) { try { bm = await createImageBitmap(await (await fetch(url, { cache: 'force-cache' })).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); } catch { return postMessage({ id, again: 1 }); } }
       const w = bm.width, h = bm.height, c = new OffscreenCanvas(w, h), g = c.getContext('2d', { willReadFrequently: true }); if (flip) { g.translate(0, h); g.scale(1, -1); } g.drawImage(bm, 0, 0); bm.close?.(); let D = g.getImageData(0, 0, w, h).data; c.width = c.height = 1;
       for (let i = 3; i < D.length; i += 4) if (D[i] < 255) return postMessage({ id, no: 'alpha' });
-      const f = kind === 'astc' ? astc : bc7, M = []; sq = bad = 0; let a = w, b = h; M.push({ data: level(D, a, b, f), width: a, height: b }); const rms = Math.sqrt(sq / (w * h * 3)), bp = bad / (w * h / 16); if (rms > max) return postMessage({ id, no: 'err', rms, bp });
-      while (a > 1 || b > 1) { D = half(D, a, b, srgb); a = Math.max(1, a >> 1); b = Math.max(1, b >> 1); M.push({ data: level(D, a, b, f), width: a, height: b }); }
+      const f = kind === 'astc' ? astc : bc7, M = []; sq = bad = 0; let a = w, b = h; M.push({ data: await level(D, a, b, f), width: a, height: b }); const rms = Math.sqrt(sq / (w * h * 3)), bp = bad / (w * h / 16); if (rms > max) return postMessage({ id, no: 'err', rms, bp });
+      while (a > 1 || b > 1) { D = half(D, a, b, srgb); a = Math.max(1, a >> 1); b = Math.max(1, b >> 1); if (rest) await nap(); M.push({ data: await level(D, a, b, f), width: a, height: b }); }
       postMessage({ id, M, rms, bp }, M.map(m => m.data.buffer));
     } catch (e) { postMessage({ id, no: String(e) }); }
-  };
+  }
 }

@@ -811,7 +811,7 @@ async function startCity(slot, at) {
     const back = !!resume; resume = null; goText(); $('btn-edit').hidden = m.locked;
     playing = true; paused = false; if (!back) lastBiome = ''; scene.add(car);
     hideModes(); $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
-    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); m.tc?.prime(o => compileFor(o, scene)); setTimeout(() => $('fade').classList.remove('on'), 250);
+    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); m.tc?.prime(o => compileFor(o, scene)); { const q = performance.now(); try { await m.traffic.warmUp(); window.__warm1 = performance.now() - q | 0; await m.tc?.crowd?.warmUp(WM); } catch (e) { console.warn('warm', e); } window.__warm = performance.now() - q | 0; } setTimeout(() => $('fade').classList.remove('on'), 250);
   } catch (e) { console.error('city', e); if ($('modes').hidden) $('menu').hidden = false; $('fade').classList.remove('on'); note('Не получилось открыть город: ' + e.message); } finally { cityBusy = false; }
 }
 // видеокарту могли отобрать (не хватило памяти, планшет долго лежал свёрнутым): вместо чёрного экрана страница открывается заново
@@ -2701,7 +2701,7 @@ function frame() {
   if (car && !car.userData.slim === !inGarage) slimShadow(!inGarage); if (inGarage) garHot = true; else if (garHot && playing && garage && car?.parent === scene) { garHot = false; garage.free(); } inGarage = false; tvNow = false; medNow = false;
   const mir = drawMirrors(renderer, scene, camera, car, SC === scene && playing && !cine && !!CAMS[save.cam]?.seat); if (mir) scene.matrixWorldAutoUpdate = false;   // матрицы уже посчитаны для зеркала
   if (playing && WM?.isCity && SC === scene) (gate ||= new Gate(renderer, o => compileFor(o, scene))).tick([WM.ed.objs.props.group, WM.ed.traffic.group, WM.ed.objs.trees.group, WM.ed.roads.group, WM.ed.tc?.group]);
-  composer.render(); scene.matrixWorldAutoUpdate = true; squeezeTick(renderer); memTick(performance.now() / 1000, playing && !!WM, renderer);
+  composer.render(); scene.matrixWorldAutoUpdate = true; squeezeTick(renderer, playing && !$('fade').classList.contains('on')); memTick(performance.now() / 1000, playing && !!WM, renderer);
 }
 
 // дальние горы: настоящий рельеф Западного Тянь-Шаня (полярная сетка вокруг игрока, см. js/dem.js)

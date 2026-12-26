@@ -303,10 +303,13 @@ export class Crowd {
   // ---------- связь с машинами: на каждой полосе — где зебра ----------
   attach(T) { this.lr = T.lanes; for (const L of T.lanes) L.xw = null; for (const X of this.xs) for (const e of X.E || []) for (const L of T.lanes) { if (L.c !== X.c) continue; const u = L.dir * L.off; if ((u - e.ua) * (u - e.ub) > 0) continue; (L.xw ||= []).push({ s: L.dir > 0 ? X.s : L.len - X.s, e, u }); } }
 
+  begin(city) { if (city === this.gc) return; this.gc = city; this.all.length = 0; this.xs = []; this.gen = (function* (c) { yield* c.net(city); c.attach(c.D.ed.traffic); while (!c.ready) yield 1; yield* c.seed(city); })(this); }
+  // люди расставляются заранее, пока закрыт экран загрузки
+  async warmUp(city, stop = 2500) { if (this.gone || this.on) return; const t0 = performance.now(); this.C = city; this.begin(city); while (!this.on && performance.now() - t0 < stop) { const t = performance.now(); while (performance.now() - t < 50) { const r = this.gen.next(); if (r.done || r.value === 1 && performance.now() - t0 > 900) return; if (r.value === 1) break; } await new Promise(r => setTimeout(r)); } }
   // ---------- кадр ----------
   // E — где игрок, w — клин обзора, P — машина игрока { x, z, fx, fz, v, len, wid } или null
   update(dt, city, cam, w, E, P) {
-    if (!this.ready || this.gone || this.D.far && !(this.D.pf && this.D.pf.far === false)) return; this.C = city; this.now += dt; if (!this.on) { const t = performance.now(); if (city !== this.gc) { this.gc = city; this.all.length = 0; this.xs = []; this.gen = (function* (c) { yield* c.net(city); c.attach(c.D.ed.traffic); yield* c.seed(city); })(this); } while (performance.now() - t < 5) if (this.gen.next().done) break; if (!this.on) return; this.vis = 0; }
+    if (!this.ready || this.gone || this.D.far && !(this.D.pf && this.D.pf.far === false)) return; this.C = city; this.now += dt; if (!this.on) { const t = performance.now(); this.begin(city); while (performance.now() - t < 2) if (this.gen.next().done) break; if (!this.on) return; this.vis = 0; }
     if (this.D.ed.traffic.lanes !== this.lr) this.attach(this.D.ed.traffic); const c = cam.position, A = this.all, act = this.act, k = Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1) / 0.4663; if (P) { P.len ??= 4.7; P.wid ??= 1.95; }
     // вдали люди двигаются по очереди, рядом — каждый кадр
     const jump = !this.ec || Math.hypot(c.x - this.ec[0], c.z - this.ec[1]) > 30, R2 = FAR * FAR; if (jump) for (const p of act) p.near = false, p.wt = 0, p.tl = this.now; if (jump) { act.length = 0; for (const p of A) if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 < R2) { p.near = true; act.push(p); } } this.ec = [c.x, c.z];

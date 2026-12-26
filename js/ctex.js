@@ -12,7 +12,7 @@ export function plain(t) { const o = t._cz; if (!o) return; t.dispose(); t.isCom
 export function init(r) {
   if (rd) return; rd = r; const gl = r.getContext(), ast = gl.getExtension('WEBGL_compressed_texture_astc'), bp = gl.getExtension('EXT_texture_compression_bptc'); CZ.kind = ast ? 'astc' : bp ? 'bc7' : null; CZ.force ??= globalThis.__czF; if (CZ.force && (CZ.force === 'astc' ? ast : bp)) CZ.kind = CZ.force;
   if (!CZ.kind || typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') { CZ.on = false; return; }
-  try { const u = URL.createObjectURL(new Blob([`(${texWorker})()`], { type: 'application/javascript' })), n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2)); for (let i = 0; i < n; i++) { const w = new Worker(u); w.n = 0; w.onmessage = e => { w.n--; got(e.data); }; w.onerror = e => { e.preventDefault?.(); CZ.on = false; CZ.err = e.message; for (const j of J.values()) j.done?.(); J.clear(); }; WK.push(w); } } catch (e) { CZ.on = false; CZ.err = String(e); }
+  try { const u = URL.createObjectURL(new Blob([`(${texWorker})()`], { type: 'application/javascript' })), n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2)); for (let i = 0; i < n; i++) { const w = new Worker(u); w.n = 0; w.onmessage = e => { const j = e.data.again && J.get(e.data.id); if (j) { j.main(); return; } w.n--; got(e.data); }; w.onerror = e => { e.preventDefault?.(); CZ.on = false; CZ.err = e.message; for (const j of J.values()) j.done?.(); J.clear(); }; WK.push(w); } } catch (e) { CZ.on = false; CZ.err = String(e); }
 }
 // годится ли картинка: обычная, цвет по 8 бит, не мельче 256×256, стороны кратны 4
 export function fits(t) {
@@ -22,10 +22,14 @@ export function fits(t) {
 }
 const drop = (t, why) => { t._czNo = why; CZ.no[why] = (CZ.no[why] || 0) + 1; };
 export const busy = () => fly;
-export const room = () => CZ.on && fly < WK.length * 3;
+export const room = () => CZ.on && fly < (calm ? 1 : WK.length * 3);
+// едем — один поток, с передышками; экран загрузки — все и в полную силу
+let calm = false; export const soft = v => { if (v === calm) return; calm = v; for (const w of WK) w.postMessage({ rest: v }); };
 export function squeeze(t, done) {
   if (t._czJ || !fits(t)) return false; const w = WK.reduce((a, b) => b.n < a.n ? b : a), k = ++id, img = t.image; t._czJ = k; fly++; w.n++; const j = { t, img, v: t._czV, done, y: t.flipY, c: t.colorSpace, t0: performance.now() }; J.set(k, j);
-  createImageBitmap(img, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).then(bm => w.postMessage({ id: k, bm, kind: CZ.kind, srgb: t.colorSpace === THREE.SRGBColorSpace, flip: t.flipY, max: CZ.max ?? (t.colorSpace === THREE.SRGBColorSpace ? 5 : 4) }, [bm])).catch(e => { w.n--; got({ id: k, no: 'bitmap' }); });
+  const q = { id: k, kind: CZ.kind, srgb: t.colorSpace === THREE.SRGBColorSpace, flip: t.flipY, max: CZ.max ?? (t.colorSpace === THREE.SRGBColorSpace ? 5 : 4) }; j.main = () => createImageBitmap(img, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).then(bm => w.postMessage({ ...q, bm }, [bm])).catch(() => { w.n--; got({ id: k, no: 'bitmap' }); });
+  // картинка из файла раскодируется в самом потоке — главный поток её не трогает
+  const H = HTM(); if (H && img instanceof H && /^(https?|blob):/.test(img.src)) { j.url = 1; w.postMessage({ ...q, url: img.src }); } else j.main();
   return true;
 }
 function got(r) { const j = J.get(r.id); if (!j) return; J.delete(r.id); fly--; const t = j.t; t._czJ = 0; if (CZ.log) CZ.log.push([t.name || '', j.img.width, j.img.height, j.c, r.no || 'ok', r.rms, r.bp, performance.now() - j.t0 | 0]); if (r.no) { drop(t, r.no); j.done?.(); return; } if (t.image !== j.img || t._czV !== j.v || t.flipY !== j.y || t.colorSpace !== j.c) { j.done?.(); return; } Q.push([j, r.M]); }

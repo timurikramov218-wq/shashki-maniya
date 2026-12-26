@@ -319,9 +319,15 @@ export class CityTraffic {
   unmesh(c) { if (!c.mesh) return; this.lo(c.mesh, false); const T = this.ed.o.traffic; this.group.remove(c.mesh); c.mesh.visible = false; T.pool.push(c.mesh); c.mesh = null; }
   // дальше LODD у машины остаются только огни, а кузов рисует общая для всего вида лёгкая сетка
   lo(m, on) { const U = m.userData; if (!!U.lo === on) return; U.lo = on; if (U.body) U.body.visible = !on; for (const w of U.wheels || []) w.m.visible = !on; for (const o of m.children) if (o.userData.hull) o.userData.on = !on; }
+  kind(k) { this.mk = 1; const L = farCar(k), t = { n: 0, M: (L || []).map(([g, m]) => { const i = new THREE.InstancedMesh(g, m, CAP); i.count = 0; i.visible = false; i.frustumCulled = false; i.receiveShadow = true; i.matrixAutoUpdate = false; this.group.add(i); return i; }) }; this.T.set(k, t); return t; }
   inst(c) {
-    let t = this.T.get(c.type); if (!t) { if (this.mk) return false; this.mk = 1; const L = farCar(c.type); this.T.set(c.type, t = { n: 0, M: (L || []).map(([g, m]) => { const i = new THREE.InstancedMesh(g, m, CAP); i.count = 0; i.visible = false; i.frustumCulled = false; i.receiveShadow = true; i.matrixAutoUpdate = false; this.group.add(i); return i; }) }); }
+    let t = this.T.get(c.type); if (!t) { if (this.mk) return false; t = this.kind(c.type); }
     if (!t.M.length) return false; if (!c.vis) return true; if (c.d > FLEET && this.fl?.mesh && this.fl.K.has(c.type)) { this.fl.put(c); return true; } this.qt(c); M4.compose(V.set(c.x, c.y + 0.02, c.z), QT, S1.set(1, 1, 1)); if (t.n < CAP) { for (const i of t.M) i.setMatrixAt(t.n, M4); t.n++; } return true;
+  }
+  // всё, что собиралось бы на ходу (лёгкие копии и общая таблица машин), собирается заранее, пока закрыт экран загрузки
+  async warmUp(stop = 3500) {
+    const t0 = performance.now(); let q = t0; const rest = async () => { if (performance.now() - q < 60) return; await new Promise(r => setTimeout(r)); q = performance.now(); }, late = () => performance.now() - t0 > stop; if (!this.F) { this.far(); this.T = new Map(); } for (const k of this.types()) { if (late()) return; if (!this.T.has(k)) { this.kind(k); await rest(); } }
+    for (let i = 0; i < 80 && !this.fl?.mesh && !late(); i++) { this.mk = 0; const n = this.fl?.K.size, b = this.bad?.size; this.fleet(); await rest(); if (this.fl && n === this.fl.K.size && b === this.bad?.size) break; }
   }
   // таблица всех видов собирается по одному виду за кадр, когда лёгкие сетки готовы
   fleet() {
