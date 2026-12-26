@@ -1,7 +1,8 @@
-// Белая вилла внутри: комнаты и мебель (models/home.glb, собирает tools/prep_home.mjs, свет считает tools/bake_home.py) и прогулка по дому пешком.
-// Модель одна на все такие виллы: она стоит в той, что ближе к камере. Свет по вершинам: _bake = лампы r, g, b и небо из окон (корень, лампы — от 0 до 4)
+// Дома внутри: комнаты и мебель (models/home.glb — белая вилла, home2.glb — дом с одним гаражом; собирает tools/prep_home.mjs, свет считает tools/bake_home.py) и прогулка пешком.
+// Модель одна на все дома этого вида: она стоит в том, что ближе к камере. Свет по вершинам: _bake = лампы r, g, b и небо из окон (корень, лампы — от 0 до 4)
 import * as THREE from 'three';
 import { MODELS, prefetchModel, loadModels } from '../cars.js';
+import { INNER } from './villa.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const U = { uDay: { value: new THREE.Color(1, 1, 1) }, uLamp: { value: 1 }, uEnvK: { value: 1 }, uEx: { value: 1 } };
@@ -29,18 +30,24 @@ const ENV = { t: null };
 // отражения комнаты: снимок зала лежит в модели картинкой (корень яркости, до 4)
 function envOf(tex, R) { const i = tex.image, c = document.createElement('canvas'), w = c.width = i.width, h = c.height = i.height, x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0); const d = x.getImageData(0, 0, w, h).data, f = new Uint16Array(w * h * 4); for (let j = 0; j < w * h; j++) for (let k = 0; k < 4; k++) f[j * 4 + k] = THREE.DataUtils.toHalfFloat(k === 3 ? 1 : (d[((h - 1 - (j / w | 0)) * w + j % w) * 4 + k] / 255) ** 2 * 4); const t = new THREE.DataTexture(f, w, h, THREE.RGBAFormat, THREE.HalfFloatType); t.mapping = THREE.EquirectangularReflectionMapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; const P = new THREE.PMREMGenerator(R), r = P.fromEquirectangular(t).texture; t.dispose(); P.dispose(); return r; }
 
+// какой дом — какая модель
+export const KIND = { vila6: 'home', vila2: 'home2' };
+const TEX = new Map();   // одинаковые картинки двух домов — один раз в видеопамяти
+const wrap = a => a - Math.PI * 2 * Math.round(a / (Math.PI * 2)), ease = t => t * t * (3 - 2 * t);
 export class Home {
-  constructor(renderer) { this.R = renderer; this.group = new THREE.Group(); this.group.visible = false; this.on = false; this.e = null; this.yaw = this.pitch = 0; this.p = new THREE.Vector3(); this.mv = [0, 0]; this.bob = 0; }
-  build() {
-    const o = MODELS.get('home'); if (!o || this.ready) return; let env = null; o.updateMatrixWorld(true);
-    o.traverse(q => { if (q.userData.plan) this.plan = JSON.parse(q.userData.plan); if (!q.isMesh) return; const m = q.material, uv = m.userData.uv; if (m.emissiveMap) { env = m.emissiveMap; m.emissiveMap = null; m.emissive.setHex(0); } if (uv && !m.userData.k) { m.userData.k = 1; for (const t of ['map', 'normalMap']) if (m[t]) { const c = m[t] = m[t].clone(); c.repeat.set(uv, uv); c.wrapS = c.wrapT = THREE.RepeatWrapping; } } finish(m, q.geometry); q.castShadow = false; q.receiveShadow = !m.transparent; q.matrixAutoUpdate = false; if (m.transparent) q.renderOrder = 2; });
-    if (env) { ENV.t = envOf(env, this.R); o.traverse(q => { if (q.isMesh) q.material.envMap = ENV.t; }); } this.group.add(o); this.ready = true;
+  constructor(renderer) { this.R = renderer; this.group = new THREE.Group(); this.group.visible = false; this.on = false; this.e = null; this.yaw = this.pitch = 0; this.p = new THREE.Vector3(); this.mv = [0, 0]; this.bob = 0; this.K = {}; this.busy = {}; this.seat = null; }
+  build(id = 'vila6') {
+    const o = MODELS.get(KIND[id]); if (!o || this.K[id]) return; let env = null; const k = { o }; o.updateMatrixWorld(true);
+    o.traverse(q => { if (q.userData.plan) k.plan = JSON.parse(q.userData.plan); if (!q.isMesh) return; const m = q.material, uv = m.userData.uv; if (m.emissiveMap) { env = m.emissiveMap; m.emissiveMap = null; m.emissive.setHex(0); } if (!m.userData.k) { m.userData.k = 1; for (const t of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) if (m[t]) { const n = m.name + t, a = TEX.get(n); if (a) { if (a !== m[t].source) { m[t].source.data?.close?.(); m[t].source = a; m[t].needsUpdate = true; } } else TEX.set(n, m[t].source); if (uv && !/ness/.test(t)) { const c = m[t] = m[t].clone(); c.repeat.set(uv, uv); c.wrapS = c.wrapT = THREE.RepeatWrapping; } } } finish(m, q.geometry); q.castShadow = false; q.receiveShadow = !m.transparent; q.matrixAutoUpdate = false; if (m.transparent) q.renderOrder = 2; });
+    if (env) { const t = envOf(env, this.R); o.traverse(q => { if (q.isMesh) q.material.envMap = t; }); } o.visible = false; this.group.add(o); this.K[id] = k; this.po = null;
   }
-  // камера x, y, z и дома карты: ближайшая белая вилла получает комнаты
+  get ready() { return !!(this.e && this.K[this.e.id]); }
+  get plan() { return this.K[this.e.id].plan; }
+  // камера x, y, z и дома карты: ближайший дом получает комнаты
   sync(L, x, y, z, night) {
-    let b = null, d = 1e9; for (const e of L) if (e.id === 'vila6') { const q = Math.hypot(e.o.x - x, e.o.z - z); if (q < d) { d = q; b = e; } }
-    if (b && d < 260 && !this.ready && !this.busy) { this.busy = true; (async () => { try { await loadModels([['home', 'models/home.glb']]); this.build(); } catch (e) { console.warn('home', e); } if (!this.ready) setTimeout(() => { this.busy = false; }, 15000); })(); }
-    if (!this.on && b) this.e = b; const e = this.e; this.d = d; const v = !!(this.ready && e && (this.on || (d < (this.group.visible ? 60 : 54) && Math.abs(y - e.o.y) < 40))); this.group.visible = v; if (!v) return;
+    let b = null, d = 1e9; for (const e of L) if (KIND[e.id]) { const q = Math.hypot(e.o.x - x, e.o.z - z); if (q < d) { d = q; b = e; } }
+    if (b && d < 260 && !this.K[b.id] && !this.busy[b.id]) { const k = b.id, n = KIND[k]; this.busy[k] = true; (async () => { try { await loadModels([[n, 'models/' + n + '.glb']]); this.build(k); } catch (e) { console.warn('home', e); } if (!this.K[k]) setTimeout(() => { this.busy[k] = false; }, 15000); })(); }
+    if (!this.on && b) this.e = b; const e = this.e; this.d = d; const v = !!(this.ready && e && (this.on || (d < (this.group.visible ? 60 : 54) && Math.abs(y - e.o.y) < 40))); this.group.visible = v; INNER.value.set(0, -1e6, 0); if (!v) return; for (const k in this.K) this.K[k].o.visible = k === e.id; INNER.value.set(e.o.x, e.o.y, e.o.z);
     this.group.position.set(e.o.x, e.o.y, e.o.z); this.group.rotation.y = e.o.r; this.light(night);
   }
   // ночью камера «открыта» сильнее и свечение ярче — в комнатах держим дневные, иначе всё белое
@@ -51,23 +58,33 @@ export class Home {
   toWorld(u, v, e = this.e) { return [e.o.x + u * e.c + v * e.s, e.o.z - u * e.s + v * e.c]; }
   // машина стоит в гараже этой виллы
   parked(x, z, v) { if (!this.ready || !this.e || this.on || Math.abs(v) > 0.6 || this.d > 60) return false; const [a, b] = this.toLot(x, z), r = this.e.W.room; return a > r[0] && a < r[2] && b > r[1] && b < r[3]; }
-  height(u, v) { const S = this.plan.steps, F = this.plan.F, G = 0.066; if (u > S.x0 && v > S.z0 - 0.3 && v < S.z1 + 0.3 && u < S.x1) return F + (G - F) * clamp((u - S.x0) / (S.x1 - S.x0), 0, 1); return u >= S.x1 && v > 4.3 ? G : F; }
+  height(u, v) { const S = this.plan.steps, F = this.plan.F, G = 0.066, r = this.e.W.room; if (u > S.x0 && v > S.z0 - 0.3 && v < S.z1 + 0.3 && u < S.x1) return F + (G - F) * clamp((u - S.x0) / (S.x1 - S.x0), 0, 1); return u >= S.x1 - 0.01 && v > r[1] ? G : u > r[0] && v > r[1] && !(v > S.z0 && v < S.z1) ? G : F; }
   can(u, v) {
     const r = 0.22, P = this.plan, G = this.garage; const inn = (a, b) => P.free.some(q => a >= q[0] && a <= q[2] && b >= q[1] && b <= q[3]) || (a >= G[0] && a <= G[2] && b >= G[1] && b <= G[3]);
     if (!inn(u, v)) return false; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; if (!inn(u + Math.cos(a) * r, v + Math.sin(a) * r)) return false; }
     const hit = q => u > q[0] - r && u < q[2] + r && v > q[1] - r && v < q[3] + r; return !P.solid.some(hit) && !this.cars.some(hit);
   }
   // выйти из машины: встаём у ступеней в дом, лицом к гостиной
-  enter(x, z) { const [a, b] = this.toLot(x, z), r = this.e.W.room; this.garage = [r[0] + 0.02, r[1] + 0.65, r[2] - 0.75, r[3] - 0.05]; this.cars = [[a - 1.0, b - 2.35, a + 1.0, b + 2.35]]; this.u = 4.5; this.v = 7.1; if (!this.can(this.u, this.v)) for (let i = 0; i < 60; i++) { const v = 6 + i * 0.12; if (this.can(4.35, v)) { this.u = 4.35; this.v = v; break; } } this.yaw = Math.PI / 2; this.pitch = -0.03; this.vu = this.vv = 0; this.y = this.height(this.u, this.v); this.bob = 0; this.on = true; }
-  leave() { this.on = false; this.mv[0] = this.mv[1] = 0; }
-  look(dx, dy) { this.yaw -= dx; this.pitch = clamp(this.pitch - dy, -1.2, 1.2); }
+  enter(x, z) { const [a, b] = this.toLot(x, z), r = this.e.W.room; this.garage = [r[0] + 0.02, r[1] + 0.65, r[2] - 0.75, r[3] - 0.05]; this.cars = [[a - 1.0, b - 2.35, a + 1.0, b + 2.35]]; const S = this.plan.start || [4.5, 7.1, Math.PI / 2], st = this.plan.steps; [this.u, this.v] = S; if (!this.can(this.u, this.v)) for (let i = 0, m = 1e9; i < 900; i++) { const u = S[0] - 1.2 + (i % 30) * 0.1, v = S[1] - 1.5 + (i / 30 | 0) * 0.1, d = Math.hypot(u - S[0], v - S[1]); if (d < m && u > r[0] && v > r[1] && this.can(u, v)) { m = d; this.u = u; this.v = v; } } this.seat = null; this.up = false; this.yaw = S[2]; this.pitch = -0.03; this.vu = this.vv = 0; this.y = this.height(this.u, this.v); this.bob = 0; this.on = true; }
+  leave() { this.on = false; this.seat = null; this.up = false; this.mv[0] = this.mv[1] = 0; }
+  // палец вправо — голова вправо (лёжа и сидя — тоже, но не дальше плеча)
+  look(dx, dy) { this.yaw -= dx; this.pitch = clamp(this.pitch - dy, -1.2, 1.2); const s = this.seat; if (s) this.yaw = s[4] + clamp(wrap(this.yaw - s[4]), -2.1, 2.1); }
+  turn(a) { this.look(a, 0); }
+  // место рядом, где можно сесть или лечь: [вид, x, y, z, поворот]
+  near() { if (this.seat || !this.on) return null; let b = null, m = 1.35; for (const q of this.plan.seats || []) { const x = q[1] - this.u, z = q[3] - this.v, d = Math.hypot(x, z); if (d > 1.7) continue; const a = Math.abs(wrap(Math.atan2(-x, -z) - this.yaw)), k = d + (d < 0.7 ? 0.2 : 0.55) * a; if (k < m) { m = k; b = q; } } return b; }
+  // сесть, лечь; встать — туда, где стоял
+  take(q) { if (!q || this.seat) return; this.back = [this.u, this.v, this.yaw]; this.seat = q; this.t = 0; this.from = [this.u, this.y + 1.66, this.v, this.yaw, this.pitch]; this.vu = this.vv = 0; const l = q[0] !== 's', S = Math.sin(q[4]), C = Math.cos(q[4]), b = q[0] === 'l' ? 0 : l ? 0.1 : 0.06; this.to = [q[1] + S * b, q[2] + (q[0] === 'l' ? 0.3 : l ? 0.62 : 0.74), q[3] + C * b, q[4], q[0] === 'l' ? 0.12 : l ? -0.12 : -0.04]; }
+  rise() { if (!this.seat) return; const c = this.pos(); this.from = [...c, this.yaw, this.pitch]; [this.u, this.v] = this.back; const y = this.height(this.u, this.v); this.y = y; this.to = [this.u, y + 1.66, this.v, this.yaw, -0.03]; this.t = 0; this.seat = null; this.up = true; }
+  // глаза, пока садимся, сидим и встаём
+  pos() { const k = ease(clamp(this.t, 0, 1)), a = this.from, b = this.to; return [0, 1, 2].map(i => a[i] + (b[i] - a[i]) * k); }
   // f — вперёд, s — вправо (−1…1)
   step(dt, f, s, run) {
+    if (this.seat || this.up) { const t0 = this.t; this.t = Math.min(1, t0 + dt / 0.85); if (t0 < 1) { const g = (ease(this.t) - ease(t0)) / (1 - ease(t0) || 1); this.yaw += wrap(this.to[3] - this.yaw) * g; this.pitch += (this.to[4] - this.pitch) * g; } else if (this.up) this.up = false; else if (Math.max(Math.abs(f), Math.abs(s)) > 0.6) { this.hold = (this.hold || 0) + dt; if (this.hold > 0.25) { this.hold = 0; this.rise(); } } else this.hold = 0; return; }
     const l = Math.hypot(f, s); if (l > 1) { f /= l; s /= l; } const sp = run ? 4.2 : 2.5, S = Math.sin(this.yaw), C = Math.cos(this.yaw), tu = (-S * f + C * s) * sp, tv = (-C * f - S * s) * sp, k = 1 - Math.exp(-dt * 11); this.vu += (tu - this.vu) * k; this.vv += (tv - this.vv) * k;
     const n = Math.max(1, Math.ceil(Math.hypot(this.vu, this.vv) * dt / 0.06)), a = this.vu * dt / n, b = this.vv * dt / n; for (let i = 0; i < n; i++) { if (this.can(this.u + a, this.v + b)) { this.u += a; this.v += b; } else if (this.can(this.u + a, this.v)) { this.u += a; this.vv *= 0.5; } else if (this.can(this.u, this.v + b)) { this.v += b; this.vu *= 0.5; } else { this.vu = this.vv = 0; break; } }
     const v = Math.hypot(this.vu, this.vv); this.bob += v * dt; this.y += (this.height(this.u, this.v) - this.y) * (1 - Math.exp(-dt * 14)); this.amp = (this.amp || 0) + (Math.min(1, v / 2) - (this.amp || 0)) * Math.min(1, dt * 6);
   }
-  camera(cam) { const e = this.e, [x, z] = this.toWorld(this.u, this.v), y = e.o.y + this.y + 1.66 + Math.sin(this.bob * 4.6) * 0.018 * (this.amp || 0); cam.position.set(x, y, z); cam.rotation.set(this.pitch, this.yaw + e.o.r, 0, 'YXZ'); const f = innerWidth > innerHeight ? 66 : 80; if (cam.fov !== f || cam.near !== 0.08) { cam.fov = f; this.nr ??= cam.near; cam.near = 0.08; cam.updateProjectionMatrix(); } cam.updateMatrixWorld(); }
+  camera(cam) { const e = this.e, q = this.seat || this.up ? this.pos() : [this.u, this.y + 1.66 + Math.sin(this.bob * 4.6) * 0.018 * (this.amp || 0), this.v], [x, z] = this.toWorld(q[0], q[2]), y = e.o.y + q[1]; cam.position.set(x, y, z); cam.rotation.set(this.pitch, this.yaw + e.o.r, 0, 'YXZ'); const f = innerWidth > innerHeight ? 66 : 80; if (cam.fov !== f || cam.near !== 0.08) { cam.fov = f; this.nr ??= cam.near; cam.near = 0.08; cam.updateProjectionMatrix(); } cam.updateMatrixWorld(); }
   restore(cam) { if (this.nr != null) { cam.near = this.nr; this.nr = null; cam.updateProjectionMatrix(); } }
 }
 export { prefetchModel };

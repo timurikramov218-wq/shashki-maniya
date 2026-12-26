@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 const V = new THREE.Vector3(), N = new THREE.Vector3(), Q = new THREE.Color();
 export const hash = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
-export const PARTS = new Map(), LAMPS = [], SOLID = [], PUT = [];
+export const PARTS = new Map(), LAMPS = [], SOLID = [], PUT = [], SEATS = [];
 // длинные рёбра делятся пополам, пока не станут короче max — свет считается по вершинам
 export function tess(g, max) {
   const q = g.index ? g.toNonIndexed() : g, P = q.attributes.position, U = q.attributes.uv, L = [], out = []; for (let i = 0; i < P.count; i += 3) L.push([0, 1, 2].map(k => [P.getX(i + k), P.getY(i + k), P.getZ(i + k), U ? U.getX(i + k) : 0, U ? U.getY(i + k) : 0]));
@@ -49,8 +49,11 @@ export const pic = (w, h, x, y, z, c, o = {}) => { const g = new THREE.PlaneGeom
 export const lamp = (x, y, z, I, c = [1, 0.8, 0.58], down = 0, r = 0.05) => { const p = world(x, y, z); LAMPS.push([p.x, p.y, p.z, I * c[0], I * c[1], I * c[2], down, r]); };
 // преграда для ходьбы: прямоугольник в своих координатах
 export const solid = (x0, z0, x1, z1) => { const L = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([a, b]) => world(a, 0, b)), X = L.map(p => p.x), Z = L.map(p => p.z); SOLID.push([Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z)].map(v => +v.toFixed(2))); };
+// место, где можно сесть ('s') или лечь ('l' — кровать, 'b' — ванна): точка на поверхности, лицом к +z; лёжа — там голова, ноги к +z
+export const seat = (k, x, y, z, r = 0) => { const p = world(x, y, z), q = world(x + Math.sin(r), y, z + Math.cos(r)); SEATS.push([k, ...[p.x, p.y, p.z, Math.atan2(p.x - q.x, p.z - q.z)].map(v => +v.toFixed(3))]); };
+const CH = { modern_arm_chair_01: [0.43, 0.02], mid_century_lounge_chair: [0.38, -0.02], dining_chair_02: [0.47, 0], Ottoman_01: [0.42, 0] };
 // готовая модель: [имя, матрица, поправка цвета]
-export const put = (id, x, y, z, r = 0, s = 1, o = {}) => { PUT.push({ id, m: M().clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r), new THREE.Vector3(s, s, s))).toArray(), ...o }); };
+export const put = (id, x, y, z, r = 0, s = 1, o = {}) => { if (CH[id]) seat('s', x + Math.sin(r) * CH[id][1], y + CH[id][0] * s, z + Math.cos(r) * CH[id][1], r); PUT.push({ id, m: M().clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r), new THREE.Vector3(s, s, s))).toArray(), ...o }); };
 
 // ---------- комната ----------
 // side: N (z0, смотрит в +z), S (z1), W (x0), E (x1); проёмы: { a, b — по стене, y0, y1, t — толщина стены наружу, k: 'win' | 'door' | 'open' }

@@ -80,7 +80,9 @@ if __name__ == '__main__':
     for w in ([1/3, 1/3, 1/3], [.8, .1, .1], [.1, .8, .1], [.1, .1, .8]): q = (G * np.array(w)[None, :, None]).sum(1) + GN * .003; see += par(hid, [(q[s], GN[s]) for s in ch(len(q), 20000)])
     big = np.nonzero((np.linalg.norm(np.cross(e1, e2), axis=1) > .02) & (see <= 1))[0]; rg = np.random.default_rng(1)
     for _ in range(14): w = rg.dirichlet([1, 1, 1], len(big)); q = (G[big] * w[:, :, None]).sum(1) + GN[big] * .003; see[big] += par(hid, [(q[s], GN[big][s]) for s in ch(len(q), 20000)])
-    keep = see > 1
+    keep = see > 0; le = np.linalg.norm(np.roll(G, 1, 1) - G, axis=2).max(1)   # стены, полы и потолки — целиком: узкая полоска сбоку от проёма иначе даёт щель
+    for k, b, nv, nt in PT:
+        if k in ('paint', 'oak', 'marb', 'mark'): m = (I[:, 0] >= b) & (I[:, 0] < b + nv); keep |= m & (le > .2)
     for k, b, nv, nt in PT:
         if any(x in k for x in ('leaves', 'orbifolia', 'plant')) or k in ('pane', 'sheer', 'shade'): m = (I[:, 0] >= b) & (I[:, 0] < b + nv); keep[m] = True
     keep.astype('u1').tofile(W + '/cull.bin'); print('видно', keep.sum(), round(time.time() - T0), 'с', flush=True)

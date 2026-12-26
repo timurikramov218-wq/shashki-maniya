@@ -7,6 +7,8 @@ import { LIVE, live } from './anim.js';
 import { AZS } from './azs.js';
 import { LOOK } from './look.js';
 import { lawnMat } from '../grass.js';
+// центр дома, внутри которого сейчас стоят комнаты (js/me/home.js)
+export const INNER = { value: new THREE.Vector3(0, -1e6, 0) };
 
 const HP = Math.PI / 2, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -23,7 +25,7 @@ export const LOTS = {
     h: (x, z) => (x > 4.6 && x < 11 && z > -1.7 ? 0 : 0.3 * sst(-1.5, -6.5, z)),
     gate: { x: 7.8, w: 6.4, h: 1.35, dir: -1 }, wicket: 1.9,
     doors: [{ x: 7.8, z: 3.93, y: 0, w: 5.06, h: 2.24 }], room: [4.8, -1.5, 10.8, 3.9],
-    clear: [[5.2, -0.9, 10.4, 5.2], [4.7, 5, 10.9, 14]] },
+    clear: [[6.1, -0.9, 10.4, 3.4], [5.2, 3.4, 10.4, 5.2], [4.7, 5, 10.9, 14]] },
 };
 
 export function villa({ Kit, mat, raw, fuse }) {
@@ -65,6 +67,10 @@ export function villa({ Kit, mat, raw, fuse }) {
   // из модели вынимается всё, что внутри гаража: наклонный пол, фермы навеса, стекло — вместо них своя отделка
   // bx — ещё коробки [x0, y0, z0, x1, y1, z1]: проёмы в комнаты (js/me/home.js)
   const HOLES = [[3.5, 1.0, 8.75, 4.05, 3.45, 13.25], [1.66, 0.03, 6.3, 4.05, 3.86, 8.02], [-9.95, 1.07, 4.75, -9.4, 3.0, 7.45], [1.66, 1.04, -1.22, 2.3, 3.42, 0.62], [-9.516, 1.05, 8.184, 3.676, 3.845, 13.576], [-9.516, 1.05, -1.516, -3.834, 3.845, 8.176], [-3.666, 1.05, -1.596, 1.676, 4.935, 8.016], [-3.666, 1.05, -9.196, 3.696, 4.935, -1.604], [3.704, 1.05, -9.116, 6.336, 4.935, -1.644], [-3.666, 1.05, -11.716, 3.696, 4.935, -9.204], [-5.646, 1.05, -11.716, -3.674, 3.845, -9.284], [-9.516, 1.05, -11.716, -5.784, 3.845, -9.284], [-9.516, 1.05, -9.116, -3.834, 3.845, -1.684], [-9.516, 1.05, -17.516, -3.054, 3.845, -11.884], [-2.796, 1.05, -20.756, 3.576, 3.845, -11.884], [1.95, 1.05, -11.89, 3.35, 3.32, -11.71], [-5.1, 1.05, -11.89, -3.95, 3.32, -11.71], [-5.1, 1.05, -9.29, -3.95, 3.32, -9.11], [-5.79, 1.05, -11.0, -5.64, 3.32, -9.95], [-3.84, 1.05, -1.615, -3.66, 3.845, 0.935], [-2.95, 1.05, 8.01, 1.68, 3.3, 8.19], [-3.666, 1.05, -9.21, 3.696, 4.935, -9.19], [-3.666, 1.05, -1.61, 1.676, 4.935, -1.59], [3.69, 1.05, -11.716, 3.71, 4.93, -1.644], [-9.516, 1.05, 8.17, -3.834, 3.845, 8.19], [-3.68, 1.05, -11.716, -3.66, 3.845, -9.284], [-3.69, 3.845, -11.716, -3.65, 4.935, -9.284], [-2.93, 1.07, -19.1, -2.83, 3.0, -17.72]];
+  // то же для дома с одним гаражом: первые восемь — стёкла окон, дальше комнаты и проёмы (tools/home_rooms2.mjs, CUTS)
+  const HOLES2 = [ [-1.86, 0.67, -7.385, -1.04, 2.82, -7.345], [-0.89, 0.66, -7.385, -0.07, 2.81, -7.345], [1.28, 0.59, -7.69, 3.18, 2.83, -7.63], [-2.77, 0.69, -6.38, -2.7, 2.83, -5.59], [-2.77, 0.69, -5.41, -2.7, 2.83, -4.62], [-3.07, 0.67, -3.21, -3.0, 2.89, -1.34], [-1.64, 1.53, 2.735, -0.26, 2.62, 2.785], [11.02, 1.4, -2.34, 11.08, 2.17, -1.87], [-2.546, 0.61, -7.156, 3.546, 3.115, -1.024], [3.884, 0.61, -7.156, 7.016, 3.115, -4.124], [1.864, 0.61, -0.696, 4.506, 3.115, 2.796], [0.514, 0.61, -0.696, 1.876, 3.115, 0.576], [3.884, 0.61, -3.926, 7.156, 3.115, -1.844], [-2.546, 0.61, -0.626, 0.336, 3.115, 2.536], [7.344, 0.61, -3.766, 10.836, 3.115, -1.854], [0.514, 0.61, 0.744, 1.686, 3.115, 2.786], [3.53, 0.59, -7.1, 3.9, 3.1, -4.35], [3.53, 0.59, -2.95, 3.9, 2.7, -2.0], [1.95, 0.59, -1.04, 3.35, 2.9, -0.68], [7.13, 0.59, -3.15, 7.36, 2.7, -2.25], [0.3, 0.59, -0.35, 0.54, 2.7, 0.45], [0.75, 0.59, 0.55, 1.5, 2.7, 0.78], [4.48, 0.0, 0.15, 4.9, 2.62, 1.15], [1.87, 0.59, 2.78, 2.82, 2.65, 2.93]];
+  // стекло на месте вынутого: у дома, где сейчас видны комнаты (INNER), его нет — там окна свои
+  const panes = () => { const g = mergeGeometries(HOLES2.slice(0, 8).map(b => new THREE.BoxGeometry(b[3] - b[0], b[4] - b[1], b[5] - b[2]).translate((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2))), m = mat('lotpane', { color: 0x20282d, roughness: 0.07, metalness: 0.55, envMapIntensity: 1.25 }); if (!m.userData.pane) { m.userData.pane = 1; m.onBeforeCompile = q => { q.uniforms.uInner = INNER; q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uInner; varying float vHide;').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\nvHide = distance((modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz, uInner);\n#else\nvHide = distance((modelMatrix * vec4(0., 0., 0., 1.)).xyz, uInner);\n#endif'); q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHide;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vHide < 2.) discard;'); }; m.customProgramCacheKey = () => 'lotpane'; } return [g, m]; };
   const hollow = (L, R) => [[R[0] - 0.1, null, R[1] - 0.1, R[2] + 0.1, 4.2, R[3] + 0.2], ...HOLES].reduce(carve, L);
   const carve = (L, bx) => L.map(([g, m]) => {
     const q = g.index ? g.toNonIndexed() : g, N = Object.entries(q.attributes), G = ['getX', 'getY', 'getZ', 'getW'], pi = N.findIndex(([k]) => k === 'position'), po = N.slice(0, pi).reduce((n, [, a]) => n + a.itemSize, 0), out = [], c = q.attributes.position.count; let cut = false;
@@ -96,7 +102,7 @@ export function villa({ Kit, mat, raw, fuse }) {
     if (!inM.userData.nl) { inM.userData.nl = 1; inM.onBeforeCompile = h => { h.fragmentShader = h.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= vColor;'); }; inM.customProgramCacheKey = () => 'garwall'; LIVE.push((t, n) => { inM.emissiveIntensity = 0.28 + n * 0.1; flM.emissiveIntensity = 0.12 + n * 0.16; }); }
     return [[fl, flM], [mergeGeometries(I.L), inM], [mergeGeometries(E), led]]; };
 
-  const base = (id, W, extra) => { let H = raw('r_' + id, id); if (!H) return null; if (id === 'vila6') H = hollow(H, W.room); const K = new Kit(), I = new Kit(), T = [], G = []; K.B = []; const X = extra(K, T, G, I) || []; return [...fuse(H, id), [lawn({ flat: id === 'vila6' }, W), grass()], [mergeGeometries(T), tile()], K.out(), ...(I.L.length ? [[mergeGeometries(I.L), inner()]] : []), [mergeGeometries(K.B), leaves()], [mergeGeometries(G.map(g => g.index ? g.toNonIndexed() : g)), night('lotlamp', 0xffe2ae, 2.6)], ...X]; };
+  const base = (id, W, extra) => { let H = raw('r_' + id, id); if (!H) return null; if (id === 'vila6') H = hollow(H, W.room); else if (id === 'vila2') H = HOLES2.reduce(carve, H); const K = new Kit(), I = new Kit(), T = [], G = []; K.B = []; const X = extra(K, T, G, I) || []; return [...fuse(H, id), [lawn({ flat: id === 'vila6' }, W), grass()], [mergeGeometries(T), tile()], K.out(), ...(I.L.length ? [[mergeGeometries(I.L), inner()]] : []), [mergeGeometries(K.B), leaves()], [mergeGeometries(G.map(g => g.index ? g.toNonIndexed() : g)), night('lotlamp', 0xffe2ae, 2.6)], ...X]; };
   const MAKE = {
     vila6: () => base('vila6', LOTS.vila6, (K, T, G, I) => { const W = LOTS.vila6, w = 0xf1efea; fence(K, G, W, 1.75);
       pave(T, K, 3.6, 14.25, 13.4, 24.3); pave(T, K, -4.1, 7.8, -2.3, 24.3); pave(T, K, -2.3, 7.8, 3.6, 9.6);
@@ -111,10 +117,10 @@ export function villa({ Kit, mat, raw, fuse }) {
       for (const [a, b] of [[-4.6, 22], [-4.6, 17.5], [-4.6, 13], [3.1, 21.5], [3.1, 16.5], [13.9, 21.5], [13.9, 16.5]]) lampPost(K, G, a, b); for (const a of [3.4, 13.4]) G.push(new THREE.BoxGeometry(0.12, 0.3, 0.12).translate(a, 2.6, 14.62)); return [wt, pool(W), ...GR]; }),
     vila2: () => base('vila2', LOTS.vila2, (K, T, G, I) => { const W = LOTS.vila2, w = 0xf1efe9; fence(K, G, W, 1.35);
       pave(T, K, 4.6, 4.05, 11, 13.8); pave(T, K, 1.05, 7.1, 2.75, 13.8);
-      I.box(6.2, 0.1, 5.5, 7.8, 2.72, 1.15, w); I.box(6.1, 0.06, 5.6, 7.8, 0.045, 1.22, 0x8b8d8f); I.box(6.1, 2.7, 0.06, 7.8, 1.35, -1.5, w); I.box(0.05, 2.7, 5.4, 4.8, 1.35, 1.2, w); I.box(0.05, 2.7, 5.4, 10.8, 1.35, 1.2, w); I.box(6, 0.32, 0.08, 7.8, 2.42, 3.8, w); for (const q of [-1, 1]) I.box(0.42, 2.7, 0.08, 7.8 + q * 2.8, 1.35, 3.8, w); shop(K, G, 4.95, 10.7, -1.45, 0.02, 2.68);
+      I.box(6.2, 0.1, 5.5, 7.8, 2.72, 1.15, w); I.box(6.1, 0.06, 5.6, 7.8, 0.045, 1.22, 0x8b8d8f); I.box(6.1, 2.7, 0.06, 7.8, 1.35, -1.5, w); I.box(0.05, 2.7, 1.65, 4.8, 1.35, -0.675, w); I.box(0.05, 2.7, 2.75, 4.8, 1.35, 2.525, w); I.box(0.05, 0.08, 1, 4.8, 2.66, 0.65, w); I.box(0.05, 2.7, 5.4, 10.8, 1.35, 1.2, w); I.box(6, 0.32, 0.08, 7.8, 2.42, 3.8, w); for (const q of [-1, 1]) I.box(0.42, 2.7, 0.08, 7.8 + q * 2.8, 1.35, 3.8, w); shop(K, G, 4.95, 10.7, -1.45, 0.02, 2.68);
       for (let i = 0; i < 10; i++) bush(K, 13.7, 0.05 + W.h(13.7, -12.6 + i * 2.6), -12.6 + i * 2.6, 0.62, 2.5 + (i * 0.37 % 1) * 0.6, GREEN[i % 3], i); for (let i = 0; i < 12; i++) bush(K, -13.2 + i * 2.35, 0.3, -12.8, 0.6, 2.4 + (i * 0.53 % 1) * 0.6, GREEN[(i + 1) % 3], i + 20); for (let i = 0; i < 6; i++) bush(K, -13.7, W.h(0, -10 + i * 3.6), -10 + i * 3.6, 0.62, 2.5 + (i * 0.41 % 1) * 0.6, GREEN[i % 3], i + 40);
       bed(K, -7.6, 12.3, 9.6, 0.8, 0.04, [0xe0405a, 0xf6d04a, 0xf4f1ee], 3); bed(K, -1, 5, 3, 0.9, 0.04, [0xb767d6, 0xf4f1ee, 0xf6d04a], 5); bed(K, 3.6, 5.8, 1.1, 2.6, 0.04, [0xf4f1ee, 0xe0405a], 7); for (const [a, b, r] of [[-11.2, 6.2, 0.9], [-9.4, 7.6, 0.6], [-6.4, 6.4, 0.7], [12.3, 10.4, 0.6], [12.3, 6.6, 0.6]]) bush(K, a, 0, b, r, r * 1.7, GREEN[1], a);
-      for (const [a, b] of [[0.6, 12.4], [0.6, 9.2], [3.4, 12.4], [11.5, 12.4], [11.5, 8.5], [-11.6, -3]]) lampPost(K, G, a, b, W.h(a, b)); for (const a of [4.95, 10.65]) G.push(new THREE.BoxGeometry(0.12, 0.28, 0.12).translate(a, 1.9, 4.28)); return [pool(W)]; }),
+      for (const [a, b] of [[0.6, 12.4], [0.6, 9.2], [3.4, 12.4], [11.5, 12.4], [11.5, 8.5], [-11.6, -3]]) lampPost(K, G, a, b, W.h(a, b)); for (const a of [4.95, 10.65]) G.push(new THREE.BoxGeometry(0.12, 0.28, 0.12).translate(a, 1.9, 4.28)); return [pool(W), panes()]; }),
   };
   const PROPS = {
     e_vila6: { n: 'Белая вилла, гараж', c: 'lot', make: 'vila6', kit: 'r_vila6', lot: 'vila6', bld: true, full: true },

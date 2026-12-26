@@ -10,7 +10,7 @@ const ID = { modern_arm_chair_01: { t: 2600, x: 512 }, mid_century_lounge_chair:
   pachira: { src: 'pachira_aquatica_01', only: /_[c]$/, t: 4600, x: 512, h: 1.45 }, calathea: { src: 'calathea_orbifolia_01', only: /_a$/, t: 2400, x: 512, h: 0.42 } };
 
 if (MODE === 'geo') {
-  const K = await import('./home_kit.mjs'), R = await import('./home_rooms.mjs'); R.build(); K.PARTS.delete('skip');
+  const K = await import('./home_kit.mjs'), R = await import(process.env.HOUSE === '2' ? './home_rooms2.mjs' : './home_rooms.mjs'); R.build(); K.PARTS.delete('skip');
   const used = [...new Set(K.PUT.map(p => p.id))], M = {}, TX = {};
   for (const id of used) { const o = ID[id], n = o.src || id, d = await io.read(`${PH}/${n}/${n}.gltf`); const G = {}; let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
     for (const nd of d.getRoot().listNodes()) { const me = nd.getMesh(); if (!me || (o.only && !o.only.test(nd.getName()))) continue; const mw = new THREE.Matrix4().fromArray(nd.getWorldMatrix()), nm = new THREE.Matrix3().getNormalMatrix(mw);
@@ -25,7 +25,7 @@ if (MODE === 'geo') {
   for (const p of K.PUT) { const m = new THREE.Matrix4().fromArray(p.m), q = M[p.id]; if (p.hang) m.multiply(new THREE.Matrix4().makeTranslation(0, -q.h - q.y0, 0)); else if (p.id !== 'ornate_mirror_01' && p.id !== 'wall_clock') m.multiply(new THREE.Matrix4().makeTranslation(0, -q.y0, 0)); const nm = new THREE.Matrix3().getNormalMatrix(m), v = new THREE.Vector3();
     for (const g of q.parts) { let L = K.PARTS.get(g.mt); if (!L) K.PARTS.set(g.mt, L = []); for (const i of g.ix) { v.fromArray(g.pos, i * 3).applyMatrix4(m); L.push(v.x, v.y, v.z); v.fromArray(g.at, i * 5).applyMatrix3(nm).normalize(); L.push(v.x, v.y, v.z, g.at[i * 5 + 3], g.at[i * 5 + 4], 1, 1, 1); } } }
   // общие вершины — один раз
-  const J = { parts: [], lamps: K.LAMPS, mt: MT, plan: { cuts: R.CUTS, F: R.F, free: R.FREE, solid: K.SOLID, steps: R.STEPS } }; const bufs = []; let off = 0, tv = 0, tt = 0;
+  const J = { parts: [], lamps: K.LAMPS, mt: MT, plan: { cuts: R.CUTS, F: R.F, free: R.FREE, solid: K.SOLID, steps: R.STEPS, seats: K.SEATS, start: R.START } }; const bufs = []; let off = 0, tv = 0, tt = 0;
   for (const [k, L] of K.PARTS) { const map = new Map(), V = [], I = []; for (let i = 0; i < L.length; i += 11) { const s = `${Math.round(L[i] * 2e3)},${Math.round(L[i + 1] * 2e3)},${Math.round(L[i + 2] * 2e3)},${Math.round(L[i + 3] * 40)},${Math.round(L[i + 4] * 40)},${Math.round(L[i + 5] * 40)},${Math.round(L[i + 6] * 400)},${Math.round(L[i + 7] * 400)},${Math.round(L[i + 8] * 99)},${Math.round(L[i + 9] * 99)}`; let q = map.get(s); if (q === undefined) { map.set(s, q = V.length / 11); for (let e = 0; e < 11; e++) V.push(L[i + e]); } I.push(q); }
     const a = Buffer.from(new Float32Array(V).buffer), b = Buffer.from(new Uint32Array(I).buffer); J.parts.push({ k, nv: V.length / 11, ni: I.length, v: off, i: off + a.length }); off += a.length + b.length; bufs.push(a, b); tv += V.length / 11; tt += I.length / 3; }
   fs.writeFileSync(WORK + '/geo.bin', Buffer.concat(bufs)); fs.writeFileSync(WORK + '/geo.json', JSON.stringify(J)); console.log('вершин', tv, 'треугольников', tt, 'материалов', J.parts.length, 'ламп', K.LAMPS.length); console.log(J.parts.map(p => p.k + ' ' + p.nv + '/' + p.ni / 3).join('  '));

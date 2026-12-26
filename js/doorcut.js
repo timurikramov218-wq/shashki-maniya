@@ -69,15 +69,27 @@ function band(P, sx, a, b, use) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(v.length / 3 * 2), 2)); g.setAttribute('uv1', g.attributes.uv); g.setIndex(ix); g.computeVertexNormals(); return g;
 }
 
+// стойка между дверями: плоскость чуть глубже дверей и бока внутрь салона
+function pillar(P, sx, use) {
+  const v = [], ix = []; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; if (!use(p, q)) return; const [a, b] = p[1] < q[1] ? [p, q] : [q, p], w = 0.05; let k = v.length / 3;
+    for (const [z0, z1, d0, d1] of [[-w, w, 0.075, 0.075], [-w, -w, 0.075, 0.17], [w, w, 0.075, 0.17]]) { for (const [r, z, d] of [[a, z0, d0], [a, z1, d1], [b, z1, d1], [b, z0, d0]]) v.push(sx * (r[2] - d), r[1], r[0] + z); ix.push(k, k + 1, k + 2, k, k + 2, k + 3); k += 4; } });
+  if (!ix.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(v.length / 3 * 2), 2)); g.setAttribute('uv1', g.attributes.uv); g.setIndex(ix); g.computeVertexNormals(); return g;
+}
+
 // торцы двери и проёма, внутренняя обшивка
-export function doorShells(d, paint) {
+// nb — соседняя дверь того же борта: на общем шве вместо торца рисуем стойку кузова
+export function doorShells(d, paint, nb) {
   const k = mats(), sx = d.sx, [a, b] = d.belt, hi = p => p[1] - (a + b * p[0]), P = d.P, own = [], low = (p, q) => hi(p) + hi(q) < 0.02, up = (p, q) => !low(p, q);
+  const top = Math.max(...P.map(p => p[1])), open = a > 5, seam = p => !!nb && nb.P.some((q, i) => { const r = nb.P[(i + 1) % nb.P.length], ez = r[0] - q[0], ey = r[1] - q[1], t = Math.max(0, Math.min(1, ((p[0] - q[0]) * ez + (p[1] - q[1]) * ey) / (ez * ez + ey * ey || 1))); return Math.hypot(p[0] - q[0] - ez * t, p[1] - q[1] - ey * t) < 0.03; });
+  // у открытых машин над дверью кузова нет; между дверями — стойка
+  const S = P.map(seam), si = new Map(P.map((p, i) => [p, S[i]])), jam = f => (p, q) => f(p, q) && !(si.get(p) && si.get(q)) && !(open && (p[1] + q[1]) / 2 > top - 0.3 && Math.abs(p[1] - q[1]) < Math.abs(p[0] - q[0]));
   const door = new THREE.Group(), jamb = new THREE.Group(), put = (g, m, to) => { const o = new THREE.Mesh(g, m); o.receiveShadow = true; own.push(g); to.add(o); return o; };
   // дверь чуть меньше проёма
   const cz = P.reduce((s, p) => s + p[0], 0) / P.length, cy = P.reduce((s, p) => s + p[1], 0) / P.length, In = P.map(p => { const l = Math.hypot(p[0] - cz, p[1] - cy); return [p[0] - (p[0] - cz) / l * 0.003, p[1] - (p[1] - cy) / l * 0.003, p[2]]; });
   put(band(In, sx, 0.002, 0.06, low), paint || k.rubber, door); put(band(In, sx, 0.055, 0.075, low), k.rubber, door);
-  put(band(P, sx, 0.002, 0.1, low), paint || k.rubber, jamb); put(band(P, sx, 0.1, 0.16, low), k.rubber, jamb);
-  if (d.frame) { put(band(In, sx, 0.002, 0.03, up), k.rubber, door); put(band(P, sx, 0.002, 0.06, up), k.rubber, jamb); }
+  put(band(P, sx, 0.002, 0.1, jam(low)), paint || k.rubber, jamb); put(band(P, sx, 0.1, 0.16, jam(low)), k.rubber, jamb);
+  for (const [f, m] of [[low, paint || k.rubber], [up, k.rubber]]) { const g = pillar(P, sx, (p, q) => f(p, q) && si.get(p) && si.get(q)); if (g) put(g, m, jamb); }
+  if (d.frame) { put(band(In, sx, 0.002, 0.03, up), k.rubber, door); put(band(P, sx, 0.002, 0.06, jam(up)), k.rubber, jamb); }
   // обшивка изнутри: у моделей со своей она скрыта за родной, у остальных закрывает голый металл
   const L = In.filter(p => hi(p) < 0.0), lz = L.map(p => p[0]), z0 = Math.min(...lz), z1 = Math.max(...lz);
   if (L.length > 4) {

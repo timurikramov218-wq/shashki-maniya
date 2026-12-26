@@ -1,3 +1,4 @@
+import zlib from 'zlib';
 // Сборка в один HTML-файл: модули склеиваются esbuild, three.js — с CDN, модели (если есть) — внутрь base64.
 // Запуск: npm i && node tools/build.mjs dist/shashki-mania.html
 import { build } from 'esbuild';
@@ -5,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 const out = process.argv[2] || 'dist/shashki-mania.html';
 // крупные модели не встраиваются (лимит размера страницы) — грузятся рядом лежащим файлом models/<имя>.glb
-const EXTERNAL = ['home.glb', 'drivers.glb', 'mechanic.glb', 'vantage.glb', 'cayenne.glb', 'rover.glb', 'rrs.glb', 'defender.glb', 'dbx.glb', 'urus.glb', 'sterrato.glb', 'm4csl.glb', 'puro.glb', 'npc.glb', 'trackkit.glb', 'trees.glb', 'savanna.glb', 'nature.glb', 'buildings.glb', 'props.glb', 'npc2.glb', 'people.glb', 'bmw.glb', 'porsche.glb', 'maybach.glb', 'g63.glb', 'b850.glb', 'ghost.glb', 'wraith.glb', 'escalade.glb', 'e63.glb', 'brabus.glb', 'bentayga.glb', 'batur.glb', 'sf90.glb', 'f812.glb', 'dragkit.glb', 'gle.glb', 'm6.glb', 'm5.glb', 'm5cs.glb', 'x7.glb', 'palm.glb', 'flora.glb', ...fs.readdirSync('models').filter(f => /^(eng|[wr])_.*\.glb$/.test(f))];   // все модели — отдельными файлами, HTML открывается быстро
+const EXTERNAL = ['home.glb', 'home2.glb', 'drivers.glb', 'mechanic.glb', 'vantage.glb', 'cayenne.glb', 'rover.glb', 'rrs.glb', 'defender.glb', 'dbx.glb', 'urus.glb', 'sterrato.glb', 'm4csl.glb', 'puro.glb', 'npc.glb', 'trackkit.glb', 'trees.glb', 'savanna.glb', 'nature.glb', 'buildings.glb', 'props.glb', 'npc2.glb', 'people.glb', 'bmw.glb', 'porsche.glb', 'maybach.glb', 'g63.glb', 'b850.glb', 'ghost.glb', 'wraith.glb', 'escalade.glb', 'e63.glb', 'brabus.glb', 'bentayga.glb', 'batur.glb', 'sf90.glb', 'f812.glb', 'dragkit.glb', 'gle.glb', 'm6.glb', 'm5.glb', 'm5cs.glb', 'x7.glb', 'palm.glb', 'flora.glb', ...fs.readdirSync('models').filter(f => /^(eng|[wr])_.*\.glb$/.test(f))];   // все модели — отдельными файлами, HTML открывается быстро
 const res = await build({ entryPoints: ['js/main.js'], bundle: true, format: 'esm', write: false, external: ['three', 'three/addons/*'], minify: true, target: 'es2020' });
 const js = res.outputFiles[0].text;
 // для сайта: тот же бандл в js/app.js с версией в адресе — Safari не берёт старый код из кэша после обновления
@@ -36,7 +37,7 @@ const tdata = Object.fromEntries(texs.map(f => [path.basename(f, '.webp'), fs.re
 const sdata = fs.existsSync('sounds') ? Object.fromEntries(fs.readdirSync('sounds').filter(f => f.endsWith('.wav')).map(f => [path.basename(f, '.wav'), fs.readFileSync(path.join('sounds', f)).toString('base64')])) : {};
 // внешние модели — рядом со страницей как base64-текст (такой тип файла раздаётся везде)
 const ext = {};
-for (const f of EXTERNAL) if (fs.existsSync(path.join('models', f))) { const n = path.basename(f, '.glb'); fs.mkdirSync(path.join(path.dirname(out), 'models'), { recursive: true }); fs.writeFileSync(path.join(path.dirname(out), 'models', n + '.txt'), fs.readFileSync(path.join('models', f)).toString('base64')); ext[n] = 'models/' + n + '.txt'; }
+for (const f of EXTERNAL) if (fs.existsSync(path.join('models', f))) { const n = path.basename(f, '.glb'); fs.mkdirSync(path.join(path.dirname(out), 'models'), { recursive: true }); fs.writeFileSync(path.join(path.dirname(out), 'models', n + '.txt'), zlib.gzipSync(fs.readFileSync(path.join('models', f)), { level: 9 }).toString('base64')); ext[n] = 'models/' + n + '.txt'; }
 { const d = path.join(path.dirname(out), 'models'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'mycity.txt'), fs.readFileSync('maps/my-city.json').toString('base64')); ext.mycity = 'models/mycity.txt'; if (fs.existsSync('maps/tashkent.json')) { fs.writeFileSync(path.join(d, 'tashkent.txt'), fs.readFileSync('maps/tashkent.json').toString('base64')); ext.tashkent = 'models/tashkent.txt'; fs.writeFileSync(path.join(d, 'mirabad.txt'), fs.readFileSync('maps/mirabad.json').toString('base64')); ext.mirabad = 'models/mirabad.txt'; } }   // город игрока
 html = html.replace(/<script type="module" src="js\/app\.js[^"]*"><\/script>/, () => `<script>window.__EXT=${JSON.stringify(ext)};window.__MODELS=${JSON.stringify(data)};window.__TEX=${JSON.stringify(tdata)};window.__SND=${JSON.stringify(sdata)};</script>\n<script type="module">${js}</script>`);
 fs.mkdirSync(path.dirname(out), { recursive: true });

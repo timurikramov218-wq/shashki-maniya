@@ -311,7 +311,8 @@ async function grab(id, u, kind, again) {
 }
 export function prefetchModel(id, url, again = 0) {
   let p = BYTES.get(id); if (p) return p;
-  const un = t => Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, in64 = window.__MODELS?.[id], ext = window.__EXT?.[id];
+  // в странице-архиве модели сжаты (gzip) — распаковывает сам браузер
+  const un = t => { const b = Uint8Array.from(atob(t), c => c.charCodeAt(0)); return b[0] === 31 && b[1] === 139 ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b.buffer; }, in64 = window.__MODELS?.[id], ext = window.__EXT?.[id];
   p = in64 ? Promise.resolve().then(() => un(in64)) : ext ? grab(id, ext, 'text', again).then(t => un(t.trim())) : grab(id, siteFile(url, again), 'arrayBuffer', again);
   p.catch(() => BYTES.delete(id)); BYTES.set(id, p); return p;
 }
@@ -517,7 +518,8 @@ function buildGroupedCar(id, len, paintHex, mat) {
     brake: new THREE.MeshStandardMaterial({ color: 0x5a0306, emissive: 0xff1006, emissiveIntensity: 2, roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
     headM: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf4f8ff, emissiveIntensity: 0.8 }),
     paint: new THREE.MeshPhysicalMaterial({ color: paintHex, metalness: 0.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.35 }),
-    tails: [], heads: [], lights: [],
+    tails: [], heads: [], lights: [], extra: [],
+    tint(m) { let q = this.extra.find(e => e.src === m); if (!q) { q = { src: m, m: m.clone() }; q.m.envMapIntensity = 1.3; q.color = q.m.color; this.extra.push(q); } return q.m; },   // деталь, которая красится вместе с кузовом
   };
   sc.traverse(o => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true; mat(o, o.material.name || '', K); });
   const inner = new THREE.Group(); inner.add(sc);
@@ -549,10 +551,16 @@ function buildGroupedCar(id, len, paintHex, mat) {
     out.push({ m: steer, spin, front: steer.position.z > 0, side: Math.sign(steer.position.x) });
   }
   const blurMat = wheelBlur(out, R, g);
-  g.userData = { paints: [K.paint], len: size.z, wid: size.x * 0.96, wheels: out, brake: K.brake, head: K.headM, lens: K.lens, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox, headBox: headBox.isEmpty() ? null : headBox, blurMat };
+  g.userData = { paints: [K.paint, ...K.extra], len: size.z, wid: size.x * 0.96, wheels: out, brake: K.brake, head: K.headM, lens: K.lens, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox, headBox: headBox.isEmpty() ? null : headBox, blurMat };
   return g;
 }
 
+// цветной ободок диска: синее место картинки колеса берёт цвет кузова (в заводском цвете остаётся синим)
+function rimStripe(m, K) {
+  if (!m.map) return; let q = K.extra.find(e => e.rim); if (!q) K.extra.push(q = { rim: true, color: new THREE.Color(0, 0.216, 1) });
+  m.onBeforeCompile = sh => { fogHook(sh); sh.uniforms.uRim = { value: q.color }; sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, uRim, smoothstep(0.12, 0.4, diffuseColor.b - diffuseColor.r));'); };
+  m.customProgramCacheKey = () => 'car-rim';
+}
 // Porsche 911 GT3 (992)
 export function buildPorsche(id = 'porsche', len = 4.57) {
   return buildGroupedCar(id, len, 0xd9dde2, (o, n, K) => {
@@ -561,7 +569,7 @@ export function buildPorsche(id = 'porsche', len = 4.57) {
     const m = o.material = o.material.clone(); m.envMapIntensity = 1.15;
     if (/Window/.test(n)) { m.color.setRGB(0.02, 0.02, 0.025); m.roughness = 0.03; m.metalness = 0; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
     else if (/LightA/.test(n)) { m.roughness = 0.1; m.metalness = 0.5; K.lights.push(o); }
-    else if (/Wheel1A/.test(n)) { m.envMapIntensity = 1.3; }
+    else if (/Wheel1A/.test(n)) { m.envMapIntensity = 1.3; rimStripe(m, K); }
     else if (/Carbon/.test(n)) { m.roughness = 0.25; }
     else if (/Base_Material/.test(n)) { m.color.setRGB(0.015, 0.015, 0.017); }
   });
@@ -598,6 +606,7 @@ function buildDdiaz(id, len, paintHex, R) {
     if (ovl(o, n, K)) return;
     if (R.paint.test(n)) { o.material = K.paint; return; }
     if (R.red.test(n)) { o.material = K.brake; K.tails.push(o); return; }
+    if (R.tint?.test(n)) { o.material = K.tint(o.material); return; }   // решётка под цвет кузова
     const m = o.material = o.material.clone(); m.envMapIntensity = 1.15;
     if (R.glass.test(n)) { m.color.setRGB(0.02, 0.02, 0.025); m.roughness = 0.03; m.metalness = 0; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
     else if (R.light.test(n)) { m.roughness = 0.1; m.metalness = 0.5; K.lights.push(o); }
@@ -720,7 +729,7 @@ export function buildDefender(id = 'defender', len = 5.36) {
     else if (m.roughness > 0.95) m.roughness = 0.7;
   });
 }
-export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
+export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { paint: /Paint_Material/, tint: /^phong2$/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
 
 // Mercedes-AMG GLE 63 S Coupé (2022, ceron_alex): материалы без имён — по свойствам из исходника
 export function buildGLE(id = 'gle', len = 4.94) {

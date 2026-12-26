@@ -66,7 +66,7 @@ function split(car, id) {
   }
   const jambs = [];
   for (const d of doors) if (d.pivot.children.length) {
-    const s = doorShells(d, u.paints?.[0]); d.pivot.add(s.door); body.add(s.jamb); jambs.push(s.jamb); undo.push(s.dispose); body.add(d.pivot);
+    const s = doorShells(d, u.paints?.[0], doors.find(q => q !== d && q.sx === d.sx)); d.pivot.add(s.door); body.add(s.jamb); jambs.push(s.jamb); undo.push(s.dispose); body.add(d.pivot);
     const z = d.P.map(p => p[0]); parts[d.name] = { name: d.name, door: true, pivot: d.pivot, axis: 'y', ang: (d.back ? 1 : -1) * d.sx * 1.12, sx: d.sx, back: d.back, z: (Math.min(...z) + Math.max(...z)) / 2, z0: Math.min(...z), z1: Math.max(...z), hw: Math.max(...d.P.map(p => p[2])), jamb: s.jamb, inner: s.door, t: 0, tgt: 0 };
   }
   if (!Object.keys(parts).length) { for (const f of undo.reverse()) f(); return null; }
