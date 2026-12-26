@@ -19,6 +19,7 @@ import { live, glow, LIVE } from './anim.js';
 import { HOUSES, regroup } from './houses.js';
 import { villa, Lots } from './villa.js';
 import { azs } from './azs.js';
+import { look } from './look.js';
 import { park } from './park.js';
 import { clamp } from './common.js';
 
@@ -264,7 +265,7 @@ const MAKE = {
 };
 
 // ферма, спорт, стройка, вода и остальное — в more.js; поля — в fields.js
-{ const X = more({ Kit, mat, face, fit }); Object.assign(MAKE, X.MAKE); const Y = sea({ Kit, mat, raw, fuse }); Object.assign(MAKE, Y.MAKE); const Z = villa({ Kit, mat, raw, fuse }); Object.assign(MAKE, Z.MAKE); const AZ = azs({ Kit, mat, raw, H: Z.H }); Object.assign(MAKE, AZ.MAKE); const Q = park({ Kit, mat, raw }); Object.assign(MAKE, Q.MAKE); Object.assign(PROP, X.PROPS, Y.PROPS, HOUSES, Z.PROPS, AZ.PROPS, Q.PROPS, FIELDS); regroup(PROP); PROP.c_hydr = { n: 'Гидрант', c: 'city', src: 'r_hydrant:hydrant', knock: 1, near: 1, side: 'sign' }; PROP.r_cow.c = 'farm'; PROP.c_bike1.pal = BIKE; PROP.a_gard.kit = 'trees'; }
+{ const X = more({ Kit, mat, face, fit }); Object.assign(MAKE, X.MAKE); const Y = sea({ Kit, mat, raw, fuse }); Object.assign(MAKE, Y.MAKE); const Z = villa({ Kit, mat, raw, fuse }); Object.assign(MAKE, Z.MAKE); const AZ = azs({ Kit, mat, raw, H: Z.H }); Object.assign(MAKE, AZ.MAKE); const LK = look({ Kit, mat, H: Z.H }); Object.assign(MAKE, LK.MAKE); const Q = park({ Kit, mat, raw }); Object.assign(MAKE, Q.MAKE); Object.assign(PROP, X.PROPS, Y.PROPS, HOUSES, Z.PROPS, AZ.PROPS, LK.PROPS, Q.PROPS, FIELDS); regroup(PROP); PROP.c_hydr = { n: 'Гидрант', c: 'city', src: 'r_hydrant:hydrant', knock: 1, near: 1, side: 'sign' }; PROP.r_cow.c = 'farm'; PROP.c_bike1.pal = BIKE; PROP.a_gard.kit = 'trees'; }
 for (const P of Object.values(PROP)) if (Array.isArray(P.src)) P.v = P.src.length;
 for (const P of Object.values(PROP)) if (P.src) { const L = [].concat(P.src); if (!L[0].startsWith('wkit:')) continue; const k = 'w_' + L[0].slice(5), S = L.map(q => q.replace('wkit', k)); LATE[k] = 'models/' + k + '.glb'; P.src = Array.isArray(P.src) ? S : S[0]; }
 for (const P of Object.values(PROP)) { const k = P.kit || (typeof P.src === 'string' && P.src.split(':')[0]); if (k && k.startsWith('r_')) { LATE[k] = 'models/' + k + '.glb'; P.kitR = !P.make && !P.full; } }

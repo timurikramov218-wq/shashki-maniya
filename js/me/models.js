@@ -168,7 +168,7 @@ export class EdObjects {
   }
   // площадки под участками: своя карта высот не меняется — убрал дом, и земля прежняя
   pads() {
-    const T = this.ed.ter; this.padC = T.corr; const N = new Map(); for (const o of this.list.values()) { const l = PROP[o.k]?.lot; if (l && !this.hid?.has(o.i)) N.set(o.i, { x: o.x, z: o.z, c: Math.cos(o.r), s: Math.sin(o.r), hw: LOTS[l].hw, hd: LOTS[l].hd, y: this.lotY(o) }); else if (PROP[o.k]?.park && !this.hid?.has(o.i)) { const L = plan(o.t); N.set(o.i, { x: o.x, z: o.z, c: 1, s: 0, hw: L.max, hd: L.max, y: this.parkY0(o), L }); } }
+    const T = this.ed.ter; this.padC = T.corr; const N = new Map(); for (const o of this.list.values()) { const l = PROP[o.k]?.lot; if (l && !this.hid?.has(o.i)) N.set(o.i, { x: o.x, z: o.z, c: Math.cos(o.r), s: Math.sin(o.r), hw: LOTS[l].hw, hd: LOTS[l].hd, y: this.lotY(o), ...(LOTS[l].deck != null ? { dk: LOTS[l].deck, dr: LOTS[l].drop } : {}) }); else if (PROP[o.k]?.park && !this.hid?.has(o.i)) { const L = plan(o.t); N.set(o.i, { x: o.x, z: o.z, c: 1, s: 0, hw: L.max, hd: L.max, y: this.parkY0(o), L }); } }
     const O = this.padM || new Map(); if (!N.size && !O.size) return; const R = [1e9, 1e9, -1e9, -1e9], add = p => { const r = Math.hypot(p.hw, p.hd) + 46; R[0] = Math.min(R[0], p.x - r); R[1] = Math.min(R[1], p.z - r); R[2] = Math.max(R[2], p.x + r); R[3] = Math.max(R[3], p.z + r); }, eq = (a, b) => a && b && Object.keys(a).every(k => a[k] === b[k] || Math.abs(a[k] - b[k]) < 1e-3);
     for (const [i, p] of N) if (!eq(p, O.get(i))) { add(p); if (O.has(i)) add(O.get(i)); } for (const [i, p] of O) if (!N.has(i)) add(p);
     this.padM = N; T.pads = [...N.values()]; this.parks = T.pads.filter(p => p.L); if (R[0] < R[2]) this.ed.terrainChanged(R, true);

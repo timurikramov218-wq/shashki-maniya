@@ -11,6 +11,7 @@ import { BLD, dims } from './models.js';
 import { PROP, kitReady } from './props.js';
 import { tick } from './anim.js';
 import { LOTS } from './villa.js';
+import { BAYS } from './look.js';
 import { Play } from './play.js';
 import { Phys, strike, rectHit, massOf, wakeV, SOFT } from './phys.js';
 import { SPEC } from '../physics.js';
@@ -20,6 +21,7 @@ import { GX, GZ, EX, EZ, NV, RES, clamp, sst, inMap, cel } from './common.js';
 const key = (i, j) => j * 1000 + i;
 const inPoly = (P, x, z) => { let r = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if (a[1] > z !== b[1] > z && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) r = !r; } return r; };
 
+const HOME = [-1276.9, -679.5];   // дом игрока: белая вилла на холме у проспекта
 export class City {
   constructor(ed, scene) {
     this.ed = ed; this.scene = scene; this.isCity = true; this.key = 'sol'; this.noRing = true; this.seaY = 0; this.events = []; this.labels = []; this.lines = [];
@@ -171,6 +173,12 @@ export class City {
     this.spawnPt = best || { x: 0, z: 0, y: undefined, tx: 0, tz: 1 }; this.marina = { x: this.spawnPt.x, z: this.spawnPt.z };
   }
   put(P, p) { P.u = -p.x; P.s = p.z; P.psi = Math.atan2(p.tx, p.tz); P._y = this.lastY = p.y; this.inTun = false; for (const c of this.ed.traffic.cars.slice()) if (Math.hypot(c.x - p.x, c.z - p.z) < 14) { const T = this.ed.traffic; T.kill(c); if (!T.drop(c)) T.cars.splice(T.cars.indexOf(c), 1); } }
+  // место старта: 'view' — смотровая на вершине, 'home' — гараж белой виллы; n — которое место занимает машина (друзья встают рядом)
+  spot(at, n = 0) {
+    const O = [...this.ed.objs.list.values()], near = (k, x, z) => O.filter(o => o.k === k).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0], o = at === 'view' ? near('e_look', 0, 0) : at === 'home' ? near('e_vila6', ...HOME) : null; if (!o) return null;
+    const [a, b, u, v] = at === 'view' ? BAYS[n % BAYS.length] : [n & 1 ? 10.7 : 6.1, n > 1 ? 19.6 : 9.7, 0, 1], c = Math.cos(o.r), s = Math.sin(o.r); return { o, x: o.x + a * c + b * s, z: o.z - a * s + b * c, y: o.y + 0.06, tx: u * c + v * s, tz: -u * s + v * c, inn: at === 'home' && n < 2 };
+  }
+  startAt(P, at, n) { const q = this.spot(at, n); if (!q) return this.spawn(P); this.lastOK = null; this.spawnPt = q; this.marina = { x: q.x, z: q.z }; this.put(P, q); if (q.inn) this.ed.objs.props.lots.wake(q.o); }
   // в начале — на старт, после падения в воду — туда, где последний раз ехал по дороге
   spawn(P) { this.put(P, this.lastOK || this.spawnPt); }
   travel(P, p) { this.put(P, p); Object.assign(P, { vx: 0, vy: 0, v: 0, r: 0, sink: 0 }); }

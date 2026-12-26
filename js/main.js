@@ -777,7 +777,9 @@ function byFriend() {
   const R = friends().find(o => o.w === wkey()), n = [mp.uid, ...remotes.keys()].sort().indexOf(mp.uid), h = R ? R.h : P.psi, d = R ? 9 : n * 8, x = -(R ? R.u : P.u) - Math.sin(h) * d, z = (R ? R.s : P.s) - Math.cos(h) * d, q = WM.surf(x, z, R?.y || P._y, {});
   if (d) WM.travel(P, q.road ? { x, z, y: q.y, tx: Math.sin(h), tz: Math.cos(h) } : WM.nearestSample(x, z));
 }
-async function startCity(slot) {
+let startPt = null;   // откуда поехали в последний раз: 'view' — смотровая, 'home' — гараж дома
+async function startCity(slot, at) {
+  if (at) startPt = at; else if (slot) startPt = null;
   if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; }
   cityBusy = true; tuneSnap(); audio.init(); dragClear(); const fromEd = !!med?.on; $('fade').classList.add('on'); note(med ? 'Готовлю поездку…' : 'Строю город…');
   try {
@@ -787,7 +789,7 @@ async function startCity(slot) {
     for (let i = 0; i < 24 && m.kitsLeft(); i++) await new Promise(r => setTimeout(r, 250));   // докачиваются модели предметов
     if (!city) { city = new City(m, scene); city.camera = camera; city.sigT = t => mp.live ? (srvNow() / 1000) % 28 : t; city.mates = () => mp.live ? friends().filter(R => R.w === wkey()).map(R => ({ x: -R.u, y: R.y || 0, z: R.s, fx: Math.sin(R.h), fz: Math.cos(R.h), v: R.v, len: 4.7, wid: 1.95 })) : null; } if (!m.traffic.on) m.traffic.set(true); city.enter(); traffic.reset(); WM = city; track?.show(false); zone = null; $('score').parentElement.hidden = true; setRoadVis(false);
     wreck = 0; slowT = 0; timeScale = 1; picking = false; $('pick').hidden = true;
-    Object.assign(P, newState(), { vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, sink: 0 }); WM.spawn(P); if (resume) backTo(resume); else if (mp.live) byFriend();
+    Object.assign(P, newState(), { vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, sink: 0 }); if (resume) { WM.spawn(P); backTo(resume); } else { const R = mp.live && friends().some(o => o.w === wkey()); if (startPt && m.slot === 'city' && !R) WM.startAt(P, startPt, mp.live ? Math.max(0, [mp.uid, ...remotes.keys()].sort().indexOf(mp.uid)) : 0); else { WM.spawn(P); if (mp.live) byFriend(); } }
     skids.reset(); smoke.reset(); resetOrbit(); placePlayer.g = placePlayer.r = undefined;
     run = { s0: P.s, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0, odo: 0 };
     runAt = performance.now(); if (resume) { run = resume.run; run.s0 += P.s - resume.z; runAt = resume.at + performance.now() - resume.t; }
@@ -886,26 +888,33 @@ setInterval(updSnd, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && audio.ctx) audio.unlock(); });
 // ---------- режимы: «Старт» открывает четыре окна; сцены в них — короткие ролики, снятые в самой игре ----------
 let duo = null;   // что выбрано «с другом»: 'run' — шашки, 'city' — открытый мир
-const MTL = document.querySelectorAll('.mt');
+const MTL = document.querySelectorAll('#modes .mt');
 // ролики качаются, когда меню уже открылось; пока их нет (или планшет не даёт их включить) — стоит кадр
 function modeSrc(video) { for (const e of MTL) { const i = e.querySelector('img'), v = e.querySelector('video'), u = n => window.__MODES?.[n] || assetUrl('modes/' + n); if (!i.getAttribute('src')) i.src = u(e.dataset.v + '.jpg'); if (video && !v.getAttribute('src')) { v.onplaying = () => v.classList.add('on'); v.muted = true; v.src = u(e.dataset.v + '.mp4'); } } }
 function openModes() {
   if (!garage || !worldReady || document.getElementById('boot')) return;
   tuneSnap(); audio.init(); $('menu').hidden = true; $('modes').hidden = false; modeSrc(true); for (const e of MTL) e.querySelector('video').play()?.catch(() => {});
 }
-function hideModes() { if ($('modes').hidden) return; $('modes').hidden = true; for (const e of MTL) e.querySelector('video').pause(); }
+function hideModes() { hideSpots(); if ($('modes').hidden) return; $('modes').hidden = true; for (const e of MTL) e.querySelector('video').pause(); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('modes').hidden) for (const e of MTL) e.querySelector('video').play()?.catch(() => {}); });
+// откуда начать в открытом мире: смотровая на горе или свой дом с гаражом
+let spotGo = null; const SPL = document.querySelectorAll('.sp');
+function spotSrc() { for (const e of SPL) { const i = e.querySelector('img'), n = e.dataset.s + '.jpg'; if (!i.getAttribute('src')) i.src = window.__MODES?.[n] || assetUrl('modes/' + n); } }
+function openSpots(go) { if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; } spotGo = go; spotSrc(); $('spots').hidden = false; }
+function hideSpots() { $('spots').hidden = true; spotGo = null; }
+for (const e of SPL) e.onclick = () => { const go = spotGo; if (!go || cityBusy) return; hideSpots(); go(e.dataset.s); };
+$('sp-back').onclick = hideSpots; addEventListener('keydown', e => { if (e.key === 'Escape' && !$('spots').hidden) { e.stopImmediatePropagation(); hideSpots(); } }, true);
 // в одиночку — значит, без комнаты
 function solo() { duo = null; if (mp.role) { mp.close(); remoteGone(); mpUI(''); note('Ты вышел из комнаты'); } }
 function openDuo(k) { duo = k; $('mpm').hidden = false; mpUI(''); }
 const friendInCity = () => friends().find(R => !R.crashed && R.w === 'c');
 // «Поехали» в комнате: шашки — выбор локации, открытый мир — сразу в город; кто-то уже едет — к нему
 function duoGo() {
-  const C = friendInCity(), F = friendOnRoad(); if (F ? C && duo === 'city' : C || duo === 'city') { $('mpm').hidden = true; if (!C) mp.send({ t: 'go', b: 'open' }); startCity('city'); } else openPicker();
+  const C = friendInCity(), F = friendOnRoad(); if (F ? C && duo === 'city' : C || duo === 'city') { if (C) { $('mpm').hidden = true; startCity('city'); } else openSpots(at => { $('mpm').hidden = true; mp.send({ t: 'go', b: 'open', p: at }); startCity('city', at); }); } else openPicker();
 }
 $('btn-run').onclick = openModes; $('md-back').onclick = () => { hideModes(); $('menu').hidden = false; showroom.idle = 0; };
-$('md-run').onclick = () => { solo(); openPicker(); }; $('md-run2').onclick = () => openDuo('run'); $('btn-city').onclick = () => { solo(); startCity('city'); }; $('md-city2').onclick = () => openDuo('city');
-$('btn-world').onclick = () => { hideModes(); openMapEditor(); }; setTimeout(() => modeSrc(false), 5000);   // кадры — заранее, ролики — при открытии
+$('md-run').onclick = () => { solo(); openPicker(); }; $('md-run2').onclick = () => openDuo('run'); $('btn-city').onclick = () => { solo(); openSpots(at => startCity('city', at)); }; $('md-city2').onclick = () => openDuo('city');
+$('btn-world').onclick = () => { hideModes(); openMapEditor(); }; setTimeout(() => { modeSrc(false); spotSrc(); }, 5000);   // кадры — заранее, ролики — при открытии
 isAuthor().then(a => { if (location.hash.includes('author=')) { history.replaceState(null, '', location.pathname + location.search); note(a ? 'Готово: на этом устройстве город можно менять' : 'Код не подошёл'); } author = a; $('btn-world').hidden = !a; });
  $('btn-again').onclick = () => drag ? startDrag() : startRun(); $('btn-restart').onclick = () => drag ? startDrag() : WM && WM === track ? startTrack(track.def, lap?.mode === 'race' ? 'hot' : lap?.mode, { test: lap?.test }) : WM?.isCity ? startCity() : WM ? startWorld() : startRun();
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
@@ -1785,7 +1794,7 @@ function netMsg(m, from) {
     case 'go':
       if (m.b === 'open') {   // открытый мир; 'city' — это локация шашек
         if (WM?.isCity && playing) return; if (playing || wreck > 0 || !$('over').hidden || med?.on) { note('Друзья поехали в открытый мир — выйди в меню и догоняй'); return; }
-        if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { goLater(m, from); return; } if (tuning) closeTune(); if (picking) closePicker(); $('mpm').hidden = $('dragm').hidden = true; duo = 'city'; note('Друзья едут в открытый мир — поехали!'); startCity('city'); return; }
+        if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { goLater(m, from); return; } if (tuning) closeTune(); if (picking) closePicker(); $('mpm').hidden = $('dragm').hidden = true; duo = 'city'; note('Друзья едут в открытый мир — поехали!'); hideSpots(); startCity('city', m.p === 'home' || m.p === 'view' ? m.p : undefined); return; }
       if (!BIOMES[m.b] || WM) return;
       if (playing) { if (mp.role === 'guest' && performance.now() - runAt < 2500) { save.start = m.b; startRun(true); } return; }
       if (!$('over').hidden || wreck > 0) { note('Друзья поехали — жми «Ещё заезд», окажешься рядом'); return; }

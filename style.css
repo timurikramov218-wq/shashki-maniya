@@ -657,3 +657,5 @@ a.me-chip { display: inline-flex; align-items: center; text-decoration: none; }
 .cdrag.go b { color: #7dffa0; } .cdrag.bad b { color: #ff7a5c; } .cdrag.rec b { color: #ffd257; }
 .cflash { position: absolute; inset: 0; background: #fff; pointer-events: none; animation: cflash 0.4s ease-out forwards; }
 @keyframes cflash { from { opacity: 0.75; } to { opacity: 0; } }
+.sp-h { margin: 0 auto 0 18px; font: 600 clamp(16px, 2vw, 26px)/1 var(--body); color: #fff; }
+.sp .mt-v img { object-position: 50% 60%; }

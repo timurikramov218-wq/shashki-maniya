@@ -3,6 +3,7 @@
 import { Tufts } from '../grass.js';
 import { BLD, dims } from './models.js';
 import { PROP } from './props.js';
+import { LOTS } from './villa.js';
 import { RT } from './roads.js';
 import { GX, GZ, GS, RES, NV, clamp, lerp } from './common.js';
 
@@ -49,7 +50,8 @@ export class CityGrass {
     const pit = (roads.tun.pits || []).filter(p => over(p, cx, cz, 4));
     return (x, z, r) => {
       if (pit.length && pit.some(p => over(p, x, z, 0))) return -1;   // над выемкой у въезда в туннель земли нет
-      if (dc && D.has(x, z)) return -1; if (L) for (const e of L) { const dx = x - e.x, dz = z - e.z, a = dx * e.c - dz * e.s, b = dx * e.s + dz * e.c; if (Math.abs(a) > e.hw + 0.3 || Math.abs(b) > e.hd + 0.3 || e.L && !e.L.inside(a, b)) continue; const k = this.ed.objs.props.get(e.o), m = k && mask(k); if (!m) return -1; const h = m(a, b); if (!(h === h && m(a + 0.28, b) === m(a + 0.28, b) && m(a - 0.28, b) === m(a - 0.28, b) && m(a, b + 0.28) === m(a, b + 0.28) && m(a, b - 0.28) === m(a, b - 0.28))) return -1; Y = e.y + h; return lawn(r) & ~8; }
+      if (dc && D.has(x, z)) return -1; if (L) for (const e of L) { const dx = x - e.x, dz = z - e.z, a = dx * e.c - dz * e.s, b = dx * e.s + dz * e.c; if (Math.abs(a) > e.hw + 0.3 || Math.abs(b) > e.hd + 0.3 || e.L && !e.L.inside(a, b)) continue; const rm = LOTS[PROP[e.o.k]?.lot]?.room; if (rm && a > rm[0] - 0.2 && a < rm[2] + 0.2 && b > rm[1] - 0.2 && b < rm[3] + 0.3) return -1;   // в гараже травы нет
+        const k = this.ed.objs.props.get(e.o), m = k && mask(k); if (!m) return -1; const h = m(a, b); if (!(h === h && m(a + 0.28, b) === m(a + 0.28, b) && m(a - 0.28, b) === m(a - 0.28, b) && m(a, b + 0.28) === m(a, b + 0.28) && m(a, b - 0.28) === m(a, b - 0.28))) return -1; Y = e.y + h; return lawn(r) & ~8; }
       if (M) for (const { a, b, md } of M) { const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1e-6, t = ((x - a.x) * dx + (z - a.z) * dz) / l2; if (t < 0 || t > 1 || Math.abs((x - a.x) * -dz + (z - a.z) * dx) > md * Math.sqrt(l2)) continue; Y = a.y + (b.y - a.y) * t + 0.15; return lawn(r) & ~8; }
       const g = city.ground0(x, z); if (g < 0.9) return -1; let d = 1e9; if (near) { d = T.sample(T.Bd, x, z); if (d < 5 && city.road(x, z, undefined, o) && !(o.br && o.y > g + 3)) return -1; }
       if (F) for (const e of F) { const dx = x - e.x, dz = z - e.z; if (Math.abs(dx * e.c - dz * e.s) < e.hw && Math.abs(dx * e.s + dz * e.c) < e.hd) return -1; }
