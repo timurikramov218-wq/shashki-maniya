@@ -228,12 +228,12 @@ export const PHOTO_NAMES = ['grass', 'grassrock', 'leaves', 'rocks', 'rockface',
 // r × c — сетка окон (этажи × пролёты) на одну плитку: по ней строятся комнаты за стёклами
 export const FACADES = [{ t: 28, m: false }, { t: 21, m: true, r: 6, c: 6 }, { t: 21, m: true, r: 6, c: 6 }, { t: 21, m: true, r: 6, c: 6 }, { t: 43, m: true, r: 12, c: 8 }, { t: 43, m: true, r: 12, c: 8 }, { t: 43, m: true, r: 12, c: 12 }, { t: 28, m: true, r: 8, c: 8 }, { t: 43, m: true, r: 12, c: 8 }];
 // материалы стен и крыш: нужны только в городе, поэтому качаются, когда он открывается (tools/btex.py)
-const WALLS = ['wplas', 'wbrick', 'wstone', 'wroof', 'wslate', 'wwood']; let walls = null;
+const WALLS = ['wplas', 'wbrick', 'wstone', 'wroof', 'wslate', 'wwood', 'pfw', 'pfr']; let walls = null;
 // Сами объекты текстур есть сразу (пока картинка едет — ровный цвет), поэтому материалы можно собирать не дожидаясь.
-const WAVG = { wplas: '#b0a89c', wbrick: '#8e6750', wstone: '#af9b84', wroof: '#867461', wslate: '#787a78', wwood: '#604b39' };
-export const loadWalls = (aniso = 8) => walls ||= Promise.all(WALLS.flatMap(n => ['d', 'n'].map(async k => {
+const WAVG = { wplas: '#b0a89c', wbrick: '#8e6750', wstone: '#af9b84', wroof: '#867461', wslate: '#787a78', wwood: '#604b39', pfw: '#808080', pfr: '#908675' };   // pfw — износ штукатурки Портофино (тон, выцветание, пятна), pfr — сланец, в прозрачности — высота
+export const loadWalls = (aniso = 8) => walls ||= Promise.all(WALLS.flatMap(n => (n === 'pfr' ? ['d'] : ['d', 'n']).map(async k => {
   const id = n + '_' + k, b64 = window.__TEX?.[id], c = document.createElement('canvas'); c.width = c.height = 4; const g = c.getContext('2d'); g.fillStyle = k === 'd' ? WAVG[n] : '#8080ff'; g.fillRect(0, 0, 4, 4);
-  const t = PHOTO[id] = new THREE.Texture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, aniso); t.colorSpace = k === 'd' ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true;
+  const t = PHOTO[id] = new THREE.Texture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, aniso); t.colorSpace = k === 'd' && n !== 'pfw' ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true;
   try { const q = await new THREE.ImageLoader().loadAsync(b64 ? 'data:image/webp;base64,' + b64 : 'textures/' + id + '.webp' + (window.__H?.['textures/' + id + '.webp'] ? '?h=' + window.__H['textures/' + id + '.webp'] : '')); t.dispose(); t.image = q; t.needsUpdate = true; } catch (e) { console.warn('tex', id, e); }
 })));
 // картинка не пришла за 20 с или связь оборвалась — ещё две попытки (последняя — с запасного адреса)

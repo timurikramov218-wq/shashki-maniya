@@ -30,7 +30,7 @@ export function pieces(g) {
   for (let i = 0; i < I.length; i += 3) { const a = f(I[i]); p[f(I[i + 1])] = a; p[f(I[i + 2])] = a; } const M = new Map(); for (let i = 0; i < I.length; i += 3) { const k = f(I[i]); let L = M.get(k); if (!L) M.set(k, L = []); L.push(I[i], I[i + 1], I[i + 2]); } return [...M.values()];
 }
 // листва: остаётся часть пучков, но чуть крупнее — крона такая же густая
-function leaves(g, keep) {
+export function leaves(g, keep) {
   const L = pieces(g); if (L.length < 60) return lighter(g, keep, 0.06); const A = g.attributes, src = {}, idx = [], S = Math.min(1.5, 1 / Math.sqrt(keep)); for (const k in A) src[k] = []; let n = 0, acc = 0;
   for (const T of L) { acc += keep; if (acc < 1) continue; acc -= 1; const m = new Map(); let cx = 0, cy = 0, cz = 0; for (const i of T) if (!m.has(i)) { m.set(i, n + m.size); cx += A.position.getX(i); cy += A.position.getY(i); cz += A.position.getZ(i); } cx /= m.size; cy /= m.size; cz /= m.size;
     for (const i of m.keys()) for (const k in A) { const a = A[k]; if (k === 'position') src[k].push(cx + (a.getX(i) - cx) * S, cy + (a.getY(i) - cy) * S, cz + (a.getZ(i) - cz) * S); else for (let c = 0; c < a.itemSize; c++) src[k].push(a.getComponent(i, c)); } for (const i of T) idx.push(m.get(i)); n += m.size; }

@@ -12,8 +12,8 @@ import { PROP, farCar } from './props.js';
 import { part, seen } from './lod.js';
 import { Fleet } from './fleet.js';
 
-const LANES = { street: [1.8], st4: [1.78, 5.2], bul: [3.95, 7.45, 10.9], avenue: [3.35, 6.85], road: [1.88], hwy: [3.475, 7.225, 10.8], dirt: [1.3], drag: [3] };
-const VMAX = { street: 12.5, st4: 14, bul: 17, avenue: 16, road: 18, hwy: 27, dirt: 8, drag: 10 }, RANK = { dirt: 0, drag: 0, street: 1, st4: 2, road: 2, avenue: 3, bul: 3.5, hwy: 4 }, DENS = { drag: 0, dirt: 0.35, street: 1.5, st4: 1.9, bul: 2.1, road: 1, avenue: 1.8, hwy: 0.75 };
+const LANES = { street: [1.8], st4: [1.78, 5.2], bul: [3.95, 7.45, 10.9], avenue: [3.35, 6.85], road: [1.88], hwy: [3.475, 7.225, 10.8], dirt: [1.3], drag: [3], pfr: [1.6], pfl: [1.2] };
+const VMAX = { street: 12.5, st4: 14, bul: 17, avenue: 16, road: 18, hwy: 27, dirt: 8, drag: 10, pfr: 9.5, pfl: 6 }, RANK = { dirt: 0, drag: 0, pfl: 0, pfr: 1, street: 1, st4: 2, road: 2, avenue: 3, bul: 3.5, hwy: 4 }, DENS = { drag: 0, pfl: 0, pfr: 1, dirt: 0.35, street: 1.5, st4: 1.9, bul: 2.1, road: 1, avenue: 1.8, hwy: 0.75 };
 const ACC = 2.3, DEC = 2.8, NEAR = 190, NREAL = 22, LODD = 74, FLEET = 112, SLOW = 95, CAP = 490, TAU = Math.PI * 2;
 const O = {}, Q = {}, M4 = new THREE.Matrix4(), QT = new THREE.Quaternion(), EU = new THREE.Euler(0, 0, 0, 'YXZ'), V = new THREE.Vector3(), Q2 = new THREE.Quaternion(), S1 = new THREE.Vector3(), C1 = new THREE.Color();
 
@@ -98,7 +98,7 @@ export class CityTraffic {
   // заезд, который упирается в дом или занят припаркованной машиной, для потока закрыт
   closed() {
     this.gates = []; const B = []; for (const o of this.ed.objs.list.values()) { if (o.k === 'd_gate') { this.gates.push(o); continue; } if (o.k === 'd_toll' || o.k === 'b_gar') this.gates.push(o); const P = PROP[o.k]; if (P ? P.field || P.sign || P.c === 'nat' || P.side && !P.bld && !/^m_/.test(o.k) : !BLD[o.k] || BLD[o.k].flat || o.k === 'lamp') continue; const [w, d] = dims(o); if (w < 0.5 || d < 0.5) continue; B.push([o, w + 0.6, d + 0.6, Math.cos(o.r), Math.sin(o.r)]); }
-    for (const c of this.ed.roads.CH) { c.shut = c.t === 'drag'; if (c.shut || !c.dead || !c.L) continue; for (const L of [...c.L[1], ...c.L[-1], ...[c.N0, c.N1].filter(N => N?.k === 1).flatMap(N => N.T)]) for (let s = 1; s < L.len && !c.shut; s += L.isT ? 1 : 2) { L.pos(s, 0, O); for (const [o, w, d, a, n] of B) { const x = O.x - o.x, z = O.z - o.z; if (Math.abs(x) + Math.abs(z) > (w + d) * 1.5 || Math.abs(O.y - o.y) > 4) continue; if (Math.abs(x * a - z * n) < w && Math.abs(x * n + z * a) < d) { c.shut = true; break; } } } }
+    for (const c of this.ed.roads.CH) { c.shut = c.t === 'drag' || c.t === 'pfl'; if (c.shut || !c.dead || !c.L) continue; for (const L of [...c.L[1], ...c.L[-1], ...[c.N0, c.N1].filter(N => N?.k === 1).flatMap(N => N.T)]) for (let s = 1; s < L.len && !c.shut; s += L.isT ? 1 : 2) { L.pos(s, 0, O); for (const [o, w, d, a, n] of B) { const x = O.x - o.x, z = O.z - o.z; if (Math.abs(x) + Math.abs(z) > (w + d) * 1.5 || Math.abs(O.y - o.y) > 4) continue; if (Math.abs(x * a - z * n) < w && Math.abs(x * n + z * a) < d) { c.shut = true; break; } } } }
     for (let ch = true; ch;) { ch = false; for (const N of this.nodes) { const op = N.A.filter(a => !a.c.shut); if (N.k > 1 && op.length === 1 && op[0].c.dead) { op[0].c.shut = true; ch = true; } } }
   }
   // шлагбаумы открываются перед машинами и закрываются за ними

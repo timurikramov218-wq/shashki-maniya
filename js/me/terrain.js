@@ -36,7 +36,7 @@ export class EdTerrain {
     g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(N2 * 3), 3, true).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aExt', new THREE.BufferAttribute(new Uint8Array(N2 * 3), 3, true).setUsage(THREE.DynamicDrawUsage));
     g.boundingBox = new THREE.Box3(new THREE.Vector3(GX, -100, GZ), new THREE.Vector3(EX, 700, EZ)); g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
-    this.U = { uGrid: { value: 1 }, uGridC: { value: new THREE.Color(1, 1, 1) }, uBrush: { value: new THREE.Vector4(0, 0, 40, 0) }, uBrushC: { value: new THREE.Color(1, 1, 1) } };
+    this.U = { uFor: { value: 0 }, uGrid: { value: 1 }, uGridC: { value: new THREE.Color(1, 1, 1) }, uBrush: { value: new THREE.Vector4(0, 0, 40, 0) }, uBrushC: { value: new THREE.Color(1, 1, 1) } };
     this.mat = this.groundMat(road);
     this.group = new THREE.Group();
     // земля — 18×18 кусков с общими вершинами: за спиной не рисуется; открытое море — по одному квадрату на кусок (q)
@@ -72,8 +72,9 @@ export class EdTerrain {
             sc *= 1.0 + (gr - 0.5) * 0.5 * nr; sc = mix(sc, sc * vec3(0.5, 0.47, 0.43), smoothstep(0.7, 0.8, pb) * 0.7 * nr);
             float hy = vWP.y + (s2 - 0.5) * 0.35 + (s1 - 0.5) * 0.3; wWet = (1.0 - smoothstep(0.22, 0.6, hy)) * wS; float wr = exp(-pow((hy - 0.62) * 13.0, 2.0)) * smoothstep(0.45, 0.62, pb * 0.5 + gr * 0.5); sc = mix(sc, vec3(0.055, 0.045, 0.028), wr * 0.6); sc *= mix(vec3(1.0), vec3(0.44, 0.4, 0.37), wWet); gc = mix(gc, sc, wS); }`);
       rep('if (wS > 0.004) mapN = mix(mapN, tx(nS, 0.038) * 2.0 - 1.0, wS);', 'if (wS > 0.004) { vec3 sn = tx(nS, 0.038) * 2.0 - 1.0; sn.xy *= 1.25; if (wNr > 0.01) sn.xy += (tx(nS, 0.23).xy * 2.0 - 1.0) * 0.7 * wNr; sn.xy *= 1.0 - 0.75 * wWet; mapN = mix(mapN, sn, wS); }');
-      rep('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.3, wWet);');
-      sh.fragmentShader = 'float wWet = 0.0, wNr = 0.0;\n' + sh.fragmentShader;
+      rep('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.3, wWet);
+        if (uFor > 0.5 && vWP.x < -850.0 && vWP.z > -112.0) { float n = textureLod(macro, vWP.xz * 0.045, 0.0).r, n2 = textureLod(macro, vWP.xz * 0.31 + 0.4, 0.0).r, k = smoothstep(-850.0, -885.0, vWP.x) * smoothstep(-112.0, -90.0, vWP.z) * smoothstep(1.2, 3.0, vWP.y) * (1.0 - wS) * (1.0 - 0.75 * wR) * (1.0 - 0.8 * wC); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.02, 0.036, 0.011), vec3(0.05, 0.05, 0.02), n) * (0.45 + 1.2 * n2), k * 0.86); }`);
+      sh.fragmentShader = 'uniform float uFor; float wWet = 0.0, wNr = 0.0;\n' + sh.fragmentShader;
       sh.fragmentShader = 'uniform float uGrid; uniform vec3 uGridC; uniform vec4 uBrush; uniform vec3 uBrushC;\n' + sh.fragmentShader.replace('#include <fog_fragment>', `{
         vec2 q = vWP.xz / 8.0, fq = max(fwidth(q), vec2(1e-4)), a = abs(fract(q - 0.5) - 0.5) / fq; float l1 = 1.0 - min(min(a.x, a.y), 1.0);
         vec2 q2 = vWP.xz / 64.0, f2 = max(fwidth(q2), vec2(1e-5)), b = abs(fract(q2 - 0.5) - 0.5) / (f2 * 1.6); float l2 = 1.0 - min(min(b.x, b.y), 1.0);
@@ -92,12 +93,12 @@ export class EdTerrain {
   makeWater() {
     const nrm = waveMap();
     const m = new THREE.MeshStandardMaterial({ color: 0x0e4b63, roughness: 0.07, metalness: 0, transparent: true, normalMap: nrm, envMapIntensity: 1.1, depthWrite: false });
-    const U = this.WU = { uDep: { value: this.depT }, uT: { value: 0 }, uShal: { value: new THREE.Color(0x3c8580) }, uDeep: { value: new THREE.Color(0x0a2c3d) } };
+    const U = this.WU = { uDep: { value: this.depT }, uHar: { value: new THREE.Vector3(0, 0, 0) }, uT: { value: 0 }, uShal: { value: new THREE.Color(0x3c8580) }, uDeep: { value: new THREE.Color(0x0a2c3d) } };
     m.onBeforeCompile = sh => {
       fogHook(sh); Object.assign(sh.uniforms, U);
       sh.vertexShader = 'varying vec3 vW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       // волны четырёх размеров бегут в разные стороны; xy — наклон, a — высота
-      sh.fragmentShader = `uniform sampler2D uDep; uniform float uT; uniform vec3 uShal, uDeep; varying vec3 vW; float wDepth, wFoam, wDist; vec4 wA, wB, wC2, wD;\n` + sh.fragmentShader
+      sh.fragmentShader = `uniform sampler2D uDep; uniform float uT; uniform vec3 uShal, uDeep; varying vec3 vW; float wDepth, wFoam, wDist, wCalm = 0.0; uniform vec3 uHar; vec4 wA, wB, wC2, wD;\n` + sh.fragmentShader
         .replace('#include <color_fragment>', `vec2 duv = (vW.xz - vec2(${GX.toFixed(1)}, ${GZ.toFixed(1)})) / ${RES.toFixed(1)}; const float dN = ${(NV - 1).toFixed(1)};
           wDepth = (duv.x < 0.0 || duv.y < 0.0 || duv.x > dN || duv.y > dN) ? ${(DK * 2).toFixed(1)} : texture2D(uDep, (duv + 0.5) / (dN + 1.0)).r * ${DK.toFixed(1)};
           if (wDepth < 0.003) discard;   // под сушей воды нет (видно в выемках туннелей)
@@ -107,17 +108,19 @@ export class EdTerrain {
           // прибой: гребни идут к берегу, у кромки рассыпаются пеной
           float wob = (wC2.a - 0.5) * 2.4 + (wD.a - 0.5) * 3.0, ph = wDepth * 1.15 + uT * 0.085 + wob * 0.4, cr = fract(ph), near = 1.0 - smoothstep(0.7, 2.6, wDepth), br = wA.a * 0.55 + wB.a * 0.45;
           float line = smoothstep(0.55, 0.97, cr) * (1.0 - smoothstep(0.97, 1.0, cr)); wFoam = line * near * smoothstep(0.42, 0.66, br + 0.22 * line);
-          float edge = 0.16 + 0.1 * sin(uT * 0.55 + wob * 3.0); wFoam = max(wFoam, (1.0 - smoothstep(edge * 0.4, edge * 1.9, wDepth + (br - 0.5) * 0.4)) * smoothstep(0.3, 0.6, br + 0.12)); wFoam = max(wFoam, smoothstep(0.78, 0.92, hh) * 0.35 * (1.0 - smoothstep(60.0, 260.0, wDist)) * smoothstep(2.0, 6.0, wDepth));
-          float ab = 1.0 - exp(-wDepth * 0.34); diffuseColor.rgb = mix(uShal, uDeep, ab) * mix(0.82, 1.2, wD.a) * mix(0.9, 1.12, hh);
+          float edge = 0.16 + 0.1 * sin(uT * 0.55 + wob * 3.0); wFoam = max(wFoam, (1.0 - smoothstep(edge * 0.4, edge * 1.9, wDepth + (br - 0.5) * 0.4)) * smoothstep(0.3, 0.6, br + 0.12)); float calm = uHar.z > 0.0 ? 1.0 - smoothstep(uHar.z * 0.55, uHar.z, distance(p, uHar.xy)) : 0.0; wFoam *= 1.0 - calm; wCalm = calm; wFoam = max(wFoam, (1.0 - calm) * smoothstep(0.78, 0.92, hh) * 0.35 * (1.0 - smoothstep(60.0, 260.0, wDist)) * smoothstep(2.0, 6.0, wDepth));
+          float ab = 1.0 - exp(-wDepth * 0.34); diffuseColor.rgb = mix(uShal, uDeep, ab) * mix(0.82, 1.2, wD.a) * mix(0.9, 1.12, hh); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.075, 0.07) * mix(0.85, 1.15, hh), wCalm * 0.75 * smoothstep(1.0, 5.0, wDepth));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.85), wFoam * 0.85);
           diffuseColor.a = min(1.0, mix(0.22, 0.97, 1.0 - exp(-wDepth * 0.62)) + wFoam * 0.7);`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(roughnessFactor, 0.24, smoothstep(40.0, 900.0, wDist)), 0.8, wFoam);')
         .replace('#include <normal_fragment_maps>', `vec2 sl = (wA.xy * 2.0 - 1.0) * 0.42 * (1.0 - smoothstep(25.0, 140.0, wDist)) + (wB.xy * 2.0 - 1.0) * r1 * 0.6 * (1.0 - smoothstep(90.0, 850.0, wDist)) + (wC2.xy * 2.0 - 1.0) * r2 * 0.42 + (wD.xy * 2.0 - 1.0) * r1 * 0.2;
-          sl *= mix(0.45, 1.0, smoothstep(0.0, 3.0, wDepth)) * 0.62; normal = normalize((viewMatrix * vec4(normalize(vec3(-sl.x, 1.0, -sl.y)), 0.0)).xyz);`);
+          sl *= mix(0.45, 1.0, smoothstep(0.0, 3.0, wDepth)) * 0.62 * (1.0 - 0.62 * wCalm); normal = normalize((viewMatrix * vec4(normalize(vec3(-sl.x, 1.0, -sl.y)), 0.0)).xyz);`);
     };
     m.customProgramCacheKey = () => 'med-water';
-    const w = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000, 1, 1).rotateX(-Math.PI / 2), m);
-    w.geometry.attributes.uv.array.forEach((v, i, a) => { a[i] = v * 60000 / 40; });
+    // клетка мельче у карты: у двух огромных треугольников глубина считалась с ошибкой в десятки сантиметров, и днища лодок просвечивали над водой
+    const X = [-30000, -9000, -4000], P = [], I = []; for (let v = -2400; v <= 2000; v += 80) X.push(v); X.push(4000, 9000, 30000); const n = X.length; for (const z of X) for (const x of X) P.push(x, 0, z); for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) { const a = j * n + i; I.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
+    const g = new THREE.BufferGeometry(), k = P.length / 3; g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Float32Array.from({ length: k * 3 }, (_, i) => i % 3 === 1 ? 1 : 0), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(Float32Array.from({ length: k * 2 }, (_, i) => (P[(i >> 1) * 3 + (i & 1 ? 2 : 0)] * (i & 1 ? -1 : 1) + 30000) / 40), 2)); g.setIndex(I);
+    const w = new THREE.Mesh(g, m);
     w.renderOrder = 2; w.frustumCulled = false; return w;
   }
   // ---------- высоты ----------
@@ -167,7 +170,7 @@ export class EdTerrain {
         if (d < 6) v = ty; else if (d < 6 + F) v = lerp(ty, h, sst(6, 6 + F, d));
         if (br) v = Math.min(v, h); if (v > Bc[k]) v = Bc[k]; }   // под мостом землю не поднимаем, но склон, который закрыл бы полотно, срезаем
       if (v < Bt[k]) v = Math.max(v, Math.min(h, Bt[k]));
-      if (this.over && this.over.sunk(GX + i * RES, GZ + j * RES)) v = Math.min(v, h - 1.6);   // район со своей землёй: рельеф под ней ниже
+      if (this.over && this.over.sunk(GX + i * RES, GZ + j * RES)) v = Math.min(v, h - 1.6); else if (this.over?.cap) { const q = this.over.cap(i, j); if (q !== undefined) v = Math.min(v, q); }   // район со своей землёй: рельеф под ней ниже
       D[k] = v;
     }
     // участки домов: ровно на высоте двора, вокруг — плавный откос; полотно дорог не трогаем

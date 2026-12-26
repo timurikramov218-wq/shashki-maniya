@@ -31,7 +31,7 @@ export function mouths(R) {
 // дорога игрока идёт через сам район или вдоль по его улице, а не подходит к ней снаружи
 export function crosses(R, D) {
   let Z = null; for (const e of R.edges.values()) { if (e.z) continue; const A = R.nodes.get(e.a), B = R.nodes.get(e.b), n = Math.ceil(Math.hypot(B.x - A.x, B.z - A.z) / 3) || 1; let run = 0;
-    for (let i = 0; i <= n; i++) { const x = A.x + (B.x - A.x) * i / n, z = A.z + (B.z - A.z) * i / n; if (!D.has(x, z)) continue; Z ||= [...R.edges.values()].filter(q => q.z).map(q => { const a = R.nodes.get(q.a), b = R.nodes.get(q.b); return [a.x, a.z, b.x, b.z, RT[q.t].hwO]; }); if ((run += 3) > 66 || !Z.some(q => seg(x, z, q[0], q[1], q[2], q[3]) < q[4] + 2)) return true; } }
+    for (let i = 0; i <= n; i++) { const x = A.x + (B.x - A.x) * i / n, z = A.z + (B.z - A.z) * i / n; if (!D.has0(x, z)) continue; Z ||= [...R.edges.values()].filter(q => q.z).map(q => { const a = R.nodes.get(q.a), b = R.nodes.get(q.b); return [a.x, a.z, b.x, b.z, RT[q.t].hwO]; }); if ((run += 3) > 66 || !Z.some(q => seg(x, z, q[0], q[1], q[2], q[3]) < q[4] + 2)) return true; } }
   return false;
 }
 

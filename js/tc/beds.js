@@ -21,8 +21,8 @@ const noise = (x, z) => { const i = Math.floor(x), j = Math.floor(z), f = x - i,
 const clip = (R, x0, z0, x1, z1) => { let P = R; for (const [k, v, s] of [[0, x0, 1], [0, x1, -1], [1, z0, 1], [1, z1, -1]]) { const o = []; for (let i = 0, n = P.length, a = P[n - 1]; i < n; a = P[i++]) { const b = P[i], da = (a[k] - v) * s, db = (b[k] - v) * s; if (da >= 0) { if (db >= 0) o.push(b); else { const t = da / (da - db); o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } } else if (db >= 0) { const t = da / (da - db); o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], b); } } P = o; if (P.length < 3) return null; } return P; };
 
 export class Beds {
-  constructor(D, P, X) {
-    this.D = D; this.P = P; this.X = X; this.J = P.J.beds; this.group = new THREE.Group(); this.C = new Map(); this.S = new Map(); this.n = 0; this.x = 1e9; this.w = null; this.geos = []; this.mats = [];
+  constructor(D, P, X, o = {}) {
+    this.o = o; this.LM = o.LM || LM; this.D = D; this.P = P; this.X = X; this.J = P.J.beds; this.group = new THREE.Group(); this.C = new Map(); this.S = new Map(); this.n = 0; this.x = 1e9; this.w = null; this.geos = []; this.mats = [];
     BED.tC.value = P.bedC; BED.tN.value = P.bedN;
   }
   // куст: место, высота низа, поворот, размер, вид, цвет
@@ -65,7 +65,7 @@ export class Beds {
   static PETAL = `vec3 paint(vec3 c, vec3 t, float l, float lm) { if (l > 3.5) return c * t; float mx = max(c.r, c.b), m = lm > 0.0 ? smoothstep(0.03, 0.2, (mx - c.g) / (mx + c.g + 1e-4)) : 0.0; float u = dot(c, vec3(0.3, 0.45, 0.25)); return mix(c, t * clamp(u / max(lm, 1e-3), 0.0, 1.9) * 0.92, m); }\n`;
   get lum() { return ORDER.map(n => this.J.lum[n][0]); }
   slabMat() {
-    const m = new THREE.MeshStandardMaterial({ roughness: 0.82, envMapIntensity: 0.55 }), U = { ...BED, uNt: NT, ...LM, uLum: { value: this.lum } }; this.mats.push(m);
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.82, envMapIntensity: 0.55 }), U = { ...BED, uNt: NT, ...this.LM, uLum: { value: this.lum } }; this.mats.push(m);
     m.onBeforeCompile = sh => { this.X.fogHook(sh); Object.assign(sh.uniforms, U);
       sh.vertexShader = 'attribute vec3 aT; attribute vec2 aL; varying vec3 vT, vWp, vWn; varying vec2 vL;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vT = aT; vL = aL; vWp = position; vWn = normal;');
       sh.fragmentShader = 'precision highp sampler2DArray; uniform sampler2DArray tC, tN; uniform float uNt; \n#define NO_CLM\nuniform sampler2D uLM; uniform vec4 uLMr; uniform float uLum[7]; varying vec3 vT, vWp, vWn; varying vec2 vL;\n' + Beds.PETAL + sh.fragmentShader.replace('#include <map_fragment>', `
@@ -78,7 +78,7 @@ export class Beds {
   }
   // куст: купол с видом сверху и карточки с видом сбоку; ячейки картинки: 2·вид — сверху, 2·вид+1 — два вида сбоку
   clumpMat(far) {
-    const m = new THREE.MeshStandardMaterial({ map: this.P.im2c, roughness: 0.66, side: THREE.DoubleSide, alphaToCoverage: true, envMapIntensity: 0.6 }), d = this.J.dim, dim = [...ORDER.slice(0, 6).map(n => new THREE.Vector4(d[n][0], d[n][1], d[n][1] * 0.8, n === 'gold' || n === 'juniper' ? 0.95 : 0.9)), new THREE.Vector4(d.fountain[0], d.fountain[1], 0, 1)], U = { uNr: { value: this.P.im2n }, uWind: this.X.WIND, uNt: NT, ...LM, uDim: { value: dim }, uLum: { value: this.lum }, uEye: this.uEye ||= { value: new THREE.Vector3() }, uR: { value: far ? new THREE.Vector4(R0 - 3, R0, R1 - 9, R1) : new THREE.Vector4(-2, -1, R0 - 1, R0 + 3) } }; this.mats.push(m);
+    const m = new THREE.MeshStandardMaterial({ map: this.P.im2c, roughness: 0.66, side: THREE.DoubleSide, alphaToCoverage: true, envMapIntensity: 0.6 }), d = this.J.dim, dim = [...ORDER.slice(0, 6).map(n => new THREE.Vector4(d[n][0], d[n][1], d[n][1] * 0.8, n === 'gold' || n === 'juniper' ? 0.95 : 0.9)), new THREE.Vector4(d.fountain[0], d.fountain[1], 0, 1)], U = { uNr: { value: this.P.im2n }, uWind: this.X.WIND, uNt: NT, ...this.LM, uDim: { value: dim }, uLum: { value: this.lum }, uEye: this.uEye ||= { value: new THREE.Vector3() }, uR: { value: far ? new THREE.Vector4(R0 - 3, R0, R1 - 9, R1) : new THREE.Vector4(-2, -1, R0 - 1, R0 + 3) } }; this.mats.push(m);
     m.onBeforeCompile = sh => { this.X.fogHook(sh); Object.assign(sh.uniforms, U);
       sh.vertexShader = 'uniform float uWind; uniform vec4 uDim[7], uR; uniform vec3 uEye; uniform float uLum[7]; attribute vec4 aI, aJ; attribute vec2 aH; varying vec3 vT, vS, vD, vWp; varying vec4 vA; varying vec2 vFade;\n' + sh.vertexShader.replace('#include <uv_vertex>', `
           float kd = aJ.y, part = position.y > 1.5 ? 1.0 : 0.0; int ki = int(kd + 0.5); vec4 dm = uDim[ki]; float cr = cos(aI.w), sr = sin(aI.w), dE = distance(aI.xz, uEye.xz); vec3 lp, ln;
@@ -120,14 +120,14 @@ export class Beds {
   finish() {
     const sm = this.slabMat(); for (const G of this.S.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(G.P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(G.N, 3)); g.setAttribute('aT', new THREE.Float32BufferAttribute(G.C, 3)); g.setAttribute('aL', new THREE.Float32BufferAttribute(G.L, 2)); g.setIndex(G.I); g.computeBoundingBox(); g.computeBoundingSphere(); const m = new THREE.Mesh(g, sm); m.receiveShadow = true; m.castShadow = true; m.matrixAutoUpdate = false; m.name = 'клумбы'; this.group.add(m); this.geos.push(g); this.D.near.push([m, g.boundingBox, 420]); } this.S.clear();
     for (const L of this.C.values()) L.a = new Float32Array(L.a); const J = [['aI', 4], ['aJ', 4], ['aH', 2]], c0 = this.clumpGeo([[0, 1, 1], [0.52, 0.8, 6], [0.98, 0.24, 12]], 3), c1 = this.clumpGeo([[0, 1, 1], [0.92, 0.32, 6]], 2);
-    this.L0 = this.inst(c0, this.clumpMat(0), 2200, J); this.L1 = this.inst(c1, this.clumpMat(1), 6500, J); this.T = this.tufts(); this.group.add(this.T.group);
+    this.L0 = this.inst(c0, this.clumpMat(0), 2200, J); this.L1 = this.inst(c1, this.clumpMat(1), 6500, J); if (!this.o.LM) { this.T = this.tufts(); this.group.add(this.T.group); }
   }
   refresh(cam, w, seen, turned, P) {
-    const p = cam.position; this.uEye.value.copy(p); this.T.refresh(p, p.y - H0, w, P && { x: -P.u, z: P.s, s: Math.sin(P.psi), c: Math.cos(P.psi) }); if (Math.hypot(p.x - this.x, p.z - this.z) < 1.6 && !turned(w, this.w)) return; this.x = p.x; this.z = p.z; this.w = w; const A = this.L0, B = this.L1; A.n = B.n = 0;
-    const put = (L, a) => { const n = a.length / L.st; if (L.n + n > L.cap) return; L.B.array.set(a, L.n * L.st); L.n += n; }, up = p.y - H0, hi = up > R1; if (!hi) for (const L of this.C.values()) { const d = Math.hypot(L.x - p.x, L.z - p.z); if (d > R1 + 6 || (d > 12 && !seen(w, L.x, L.z, 6.5))) continue; if (d < R0 + 9) put(A, L.a); if (d > R0 - 9) put(B, L.a); }
+    const p = cam.position; this.uEye.value.copy(p); this.T?.refresh(p, p.y - H0, w, P && { x: -P.u, z: P.s, s: Math.sin(P.psi), c: Math.cos(P.psi) }); if (Math.hypot(p.x - this.x, p.z - this.z) < 1.6 && !turned(w, this.w)) return; this.x = p.x; this.z = p.z; this.w = w; const A = this.L0, B = this.L1; A.n = B.n = 0;
+    const put = (L, a) => { const n = a.length / L.st; if (L.n + n > L.cap) return; L.B.array.set(a, L.n * L.st); L.n += n; }, up = p.y - (this.o.y0 ?? H0), hi = up > R1; if (!hi) for (const L of this.C.values()) { const d = Math.hypot(L.x - p.x, L.z - p.z); if (d > R1 + 6 || (d > 12 && !seen(w, L.x, L.z, 6.5))) continue; if (d < R0 + 9) put(A, L.a); if (d > R0 - 9) put(B, L.a); }
     for (const L of [A, B]) { L.g.instanceCount = L.n; L.m.visible = L.n > 0; if (L.n) { L.B.clearUpdateRanges?.(); L.B.addUpdateRange?.(0, L.n * L.st); L.B.needsUpdate = true; } }
   }
-  dispose() { this.T?.dispose(); this.group.parent?.remove(this.group); for (const g of this.geos) g.dispose(); for (const m of this.mats) m.dispose(); BED.tC.value = BED.tN.value = null; }
+  dispose() { this.T?.dispose(); this.group.parent?.remove(this.group); for (const g of this.geos) g.dispose(); for (const m of this.mats) m.dispose(); if (!this.o.LM) BED.tC.value = BED.tN.value = null; }
 
   // ---------- что где растёт ----------
   // план посадки для контура R: ленты цветов по краю и куртины кустов внутри, либо одни кусты, либо цветник полосами

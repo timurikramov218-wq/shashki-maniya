@@ -4,11 +4,13 @@
 // по материалам. Природа (кипарис, олива, пальма, сосна, дуб, куст, камень, скала) — экземплярами: вблизи полные
 // модели, вдали — картинки, как в игре.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pieces, lightTree, seen, turned, shadowOnly, setShadow, part } from './lod.js';
 import { KIT, capture } from '../w/build.js';
 import { cypressGeo, cypressMat, tinted, OLIVE } from '../w/flora.js';
 import { fogHook } from '../sky.js';
-import { PROP, PropLayer } from './props.js';
+import { PROP, PropLayer, raw, loadKit } from './props.js';
+import { MODELS } from '../cars.js';
 import { LOTS } from './villa.js';
 import { plan } from './park.js';
 import { FieldLayer } from './fields.js';
@@ -318,7 +320,10 @@ class TreeLayer {
     for (const [n, q] of [['linden', 'oakA'], ['lindenB', 'ash']]) if (!H[n] && TK?.[q]) { const T = TK[q], P = linden([T.bark, T.leaf]), I = R.bakePalm(P); kind(n, [[P, 150, 48]], [I, bakeTop(P, rd)]); }
     if (PK) { const P = PK.map(([g, m]) => { const o = g.clone(), a = o.attributes.position; for (let i = 0; i < a.count; i++) a.setY(i, a.getY(i) + 2.6 * Math.min(1, a.getY(i) / 3)); o.boundingBox = null; o.computeBoundingSphere(); return [o, m]; }); kind('palmhi', [[P, 170, 48]], [R.bakePalm(P), bakeTop(P, rd)]); }
     if (PK) kind('palm', [[PK, 170, 48]], [R.palmImp, bakeTop(PK, rd)]);
-    if (!H.cypress) { const m = cypressMat(); kind('cypress', [[[[cypressGeo(10, 12, 7), m]], 320, 400]], [[cypressGeo(5, 4, 9), m]], { cyp: true }); }
+    // кипарис — скачанная модель (набор pfkit); пока набор грузится, этих деревьев нет, если не загрузился — прежние
+    if (!H.cypress && MODELS.has('pfkit')) { const L = raw('pfkit', 'cyp'), G = new Map(); for (const [g, m] of L || []) { const k = m.map?.uuid || m.name; if (!G.has(k)) G.set(k, [[], m]); G.get(k)[0].push(g.clone().scale(0.1, 0.1, 0.1)); } const P = [...G.values()].map(([a, m]) => { const g = a.length > 1 ? mergeGeometries(a) : a[0]; if (m.alphaTest) { m = m.clone(); m.color.multiply(new THREE.Color(1.05, 0.95, 0.5)); const N = g.attributes.normal, Q = g.attributes.position; for (let i = 0; i < N.count; i++) { V.set(Q.getX(i) * 6, 0.35 + N.getY(i) * 0.4, Q.getZ(i) * 6).normalize(); N.setXYZ(i, V.x, V.y, V.z); } } g.computeBoundingSphere(); return [g, m]; }); if (P.length) kind('cypress', [[P, 150, 48]], [R.bakePalm(P), bakeTop(P, rd)]); }
+    else if (!H.cypress && !this.cypErr) loadKit('pfkit').catch(() => { this.cypErr = true; this.ed.modN = -1; });
+    if (!H.cypress && this.cypErr) { const m = cypressMat(); kind('cypress', [[[[cypressGeo(10, 12, 7), m]], 320, 400]], [[cypressGeo(5, 4, 9), m]], { cyp: true }); }
     if (RK) for (const n of ['namaqualand_boulder_05', 'namaqualand_boulder_02', 'coast_rocks_05', 'rock_moss_set_01', 'rock_face_01', 'mountainside', 'namaqualand_cliff_01', 'rock_face_02']) if (RK[n]) kind(n, [[RK[n].hi, 160, 40], [RK[n].lo, 2600, 400]], [], { rk: RK[n] });
     for (const k of Object.values(this.K)) { if (k.box) continue; const b = new THREE.Box3(); for (const [g] of k.tiers[0][0]) { if (!g.boundingBox) g.computeBoundingBox(); b.union(g.boundingBox); } k.box = b; }
     return Object.keys(this.K).length > n0;

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { fogHook } from '../sky.js';
 import { PHOTO, TEX } from '../textures.js';
 
-export const NT = { value: 0 }, TM = { value: 0 }, LM = { uLM: { value: null }, uLMr: { value: new THREE.Vector4(0, 0, 1, 1) } };   // ночь 0…1, время, карта ночного света
+export const NT = { value: 0 }, TM = { value: 0 }, LM = { uLM: { value: null }, uLMr: { value: new THREE.Vector4(0, 0, 1, 1) }, uLMh: { value: 0 } };   // ночь 0…1, время, карта ночного света
 export const BED = { tC: { value: null }, tN: { value: null } };   // плитки посадок и газона (beds.js): слоями, последним — газон
 const T = { plain: 0, panel: 1, glass: 2, win: 3, lat: 4, roof: 5, led: 6, slat: 7, mos: 8, cut: 9 };
 const lin = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
@@ -46,7 +46,7 @@ def('glow', 'led', { md: 0, e: 2.2, dy: 0.1, da: 0xdadcd8 }); def('glowS', 'led'
 export { def };
 
 const HEAD = /* glsl */`
-uniform highp sampler2D uSty; \n#define NO_CLM\nuniform sampler2D uLM, uDt, uDn; uniform vec4 uLMr; uniform float uNt, uTm;
+uniform highp sampler2D uSty; \n#define NO_CLM\nuniform sampler2D uLM, uDt, uDn; \n#ifdef PF\nuniform sampler2D uRf;\n#endif\nuniform vec4 uLMr; uniform float uNt, uTm, uLMh;   // uLMh: место не плоское — высота земли лежит в прозрачности карты света
 flat varying vec4 vK; varying vec2 vU; varying vec4 vC; varying vec3 vWp; varying vec3 vWn;
 vec4 st(int i){ return texelFetch(uSty, ivec2(i, int(vK.x + 0.5)), 0); }
 float h1(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031 + vK.w * 0.0137); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -95,12 +95,12 @@ float mapSun(vec3 N){ return 1.0; }
 const BODY = /* glsl */`
 vec3 Nw = normalize(vWn), Tw = abs(Nw.y) > 0.995 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(Nw.z, 0.0, -Nw.x)), Bw = cross(Nw, Tw), Vv = normalize(vWp - cameraPosition), Vt = vec3(dot(Vv, Tw), dot(Vv, Bw), max(-dot(Vv, Nw), 0.03));
 vec2 cs = vK.yz * 0.05, dU = vec2(length(vec2(dFdx(vU.x), dFdy(vU.x))), length(vec2(dFdx(vU.y), dFdy(vU.y)))), px = dU * cs; vec2 ce = floor(vU), fr = vU - ce; vec4 S0 = st(0), S1 = st(1), S2 = st(2);
-vec3 cc = pow(vC.rgb, vec3(2.2)), alb = cc, emi = vec3(0.0), nrm = Nw; float rgh = S0.y, mtl = S0.z, occ = 1.0, f0 = 0.0, aoK = vC.a, glz = 0.0, det = S0.w; vec3 Ls = vec3(0.0, 1.0, 0.0);
+vec3 cc = pow(vC.rgb, vec3(2.2)), alb = cc, emi = vec3(0.0), nrm = Nw; float rgh = S0.y, mtl = S0.z, occ = 1.0, f0 = 0.0, aoK = vC.a, glz = 0.0, det = S0.w, pat1 = S2.w > 0.9 ? 1.0 : 0.0; vec3 Ls = vec3(0.0, 1.0, 0.0);
 #if NUM_DIR_LIGHTS > 0
 Ls = inverseTransformDirection(directionalLights[0].direction, viewMatrix);
 #endif
 vec3 Lt = vec3(dot(Ls, Tw), dot(Ls, Bw), dot(Ls, Nw)); vec2 mw = abs(Nw.y) > 0.995 ? vec2(vWp.x, -vWp.z) : vec2(dot(vWp, Tw), abs(Nw.y) > 0.6 ? dot(vWp, Bw) : vWp.y); float far = smoothstep(0.02, 0.12, max(px.x, px.y)); int ty = int(S0.x + 0.5);
-float day = (1.0 - uNt) * 0.9 + 0.02;
+float day = (1.0 - uNt) * 0.9 + 0.02, gY = uLMh > 0.5 ? texture2D(uLM, (vWp.xz + Nw.xz * 1.6 - uLMr.xy) * uLMr.zw).a * 128.0 : 3.0;
 if (ty == 1) {   // плиты, камень, кирпич
   float row = ce.y, x = vU.x + S1.z * mod(row, 2.0), w = S1.x; vec2 id = vec2(floor(x), row); float tv = 1.0 - smoothstep(0.3, 1.2, max(dU.x, dU.y)); if (S2.y > 0.5) { id.x = 0.0; tv = 0.0; }
   float jx = S2.y > 0.5 ? 0.0 : gl(x, w / cs.x, dU.x), jy = gl(vU.y, w / cs.y, dU.y), j = max(jx, jy);
@@ -122,10 +122,23 @@ if (ty == 1) {   // плиты, камень, кирпич
 } else if (ty == 3) {   // стена с окном
   vec4 S3 = st(3), S4 = st(4), S5 = st(5), S6 = st(6); vec2 m = fr * cs; float dm = max(px.x, px.y), x0 = min(S1.x, cs.x * 0.34), x1 = cs.x - x0, y0 = S1.y, y1 = max(cs.y - S1.z, y0 + 0.3), hw = max((x1 - x0) * 0.5, 0.05), cx = cs.x * 0.5, ar = S1.w * hw, dep = S2.x;
   #define SDW(p) (S1.w > 0.0 && (p).y > y1 - ar ? (length(vec2((p).x - cx, ((p).y - (y1 - ar)) / S1.w)) - hw) : max(max(abs((p).x - cx) - hw, y0 - (p).y), (p).y - y1))
-  float sd = SDW(m), ins = clamp(0.5 - sd / max(dm, 1e-4), 0.0, 1.0), avg = smoothstep(0.12, 0.4, max(dU.x, dU.y)); ins = mix(ins, (hw * 2.0 * (y1 - y0) / (cs.x * cs.y)), avg);
+  float wp = 0.0, sd = SDW(m), ins = clamp(0.5 - sd / max(dm, 1e-4), 0.0, 1.0), avg = smoothstep(0.12, 0.4, max(dU.x, dU.y)); ins = mix(ins, (hw * 2.0 * (y1 - y0) / (cs.x * cs.y)), avg);
   vec2 q = m + Vt.xy / Vt.z * dep; float sq = SDW(q); float bh = S5.z;
   vec3 wa = cc; if (bh > 0.0) { float ry = vWp.y / bh, rx = mw.x / S5.w + 0.5 * mod(floor(ry), 2.0); float jj = max(gl(ry, 0.014 / bh, px.y / bh), gl(rx, 0.012 / S5.w, px.x / S5.w)); wa *= 1.0 - jj * 0.4; wa *= 1.0 + (h1(vec2(floor(rx), floor(ry))) - 0.5) * 0.12 * (1.0 - far); }
   float tw = S3.w; if (tw > 0.0) { float tk = clamp(0.5 - (sd - tw) / max(dm, 1e-4), 0.0, 1.0) * (1.0 - avg * 0.6); wa = mix(wa, S4.rgb, tk); float ed = clamp(1.0 - abs(sd - tw) / max(0.025, dm), 0.0, 1.0) * (1.0 - avg); wa *= 1.0 - ed * 0.45; }
+#ifdef PF
+  // роспись по штукатурке: 1 — рамка с тенью, 2 — пояса и филёнки, 3 — нарисованный сандрик над окном
+  float dc = S5.w; vec3 tc = S4.rgb; if (dc > 1.5 && dc < 2.5) { float e = min(m.x, cs.x - m.x), b1 = max(bnd(m.y, -1.0, 0.2, px.y), bnd(m.y, cs.y - 0.12, cs.y + 1.0, px.y)), b2 = bnd(e, -1.0, 0.15, px.x), b = max(b1, b2); wa = mix(mix(wa, mix(cc, S4.rgb, (0.55 + b * 0.0)), b), mix(cc, S4.rgb, (0.35 + b2 * 0.0) / cs.x), avg * 0.0); float ln = max(bnd(m.y, 0.2, 0.225, px.y) * step(0.15, e), bnd(e, 0.15, 0.175, px.x) * step(0.2, m.y) * step(m.y, cs.y - 0.12)); wa *= 1.0 - ln * 0.38 * (1.0 - avg); wa = mix(wa, S4.rgb, clamp(0.5 - (sd - tw) / max(dm, 1e-4), 0.0, 1.0) * (1.0 - avg)); }
+  if (dc > 2.5) { float ax = abs(m.x - cx), w3 = hw + tw + 0.16, y3 = y1 + tw, h3 = bnd(m.y, y3 + 0.06, y3 + 0.24, px.y) * bnd(ax, -1.0, w3, px.x), rs = bnd(m.y, y3 + 0.24, y3 + 0.24 + 0.2 * (1.0 - ax / w3), px.y) * step(ax, w3), sb = bnd(m.y, y0 - 0.42, y0 - 0.12, px.y) * bnd(ax, -1.0, hw, px.x); wa = mix(wa, tc, max(max(h3, rs), sb) * (1.0 - avg)); wa *= 1.0 - (bnd(m.y, y3, y3 + 0.06, px.y) * bnd(ax, -1.0, w3, px.x) * 0.42 + bnd(m.y, y3 + 0.215, y3 + 0.24, px.y) * step(ax, w3) * 0.3 + bnd(abs(max(ax - hw + 0.1, abs(m.y - y0 + 0.27) - 0.07)), -1.0, 0.012, px.x) * sb * 0.35 + bnd(ax, w3, w3 + 0.05, px.x) * bnd(m.y, y3 + 0.02, y3 + 0.2, px.y) * step(m.x, cx) * 0.25) * (1.0 - avg); }
+#endif
+  if (S4.w < -0.5) {   // ставни-жалюзи: закрыты, снизу откинуты, распахнуты или старые выцветшие (номер ячейки от 100 — вид задан снаружи)
+    float r0 = h1(ce + 23.0), st4 = ce.x > 99.5 ? floor(ce.x - 100.0 + 0.5) : r0 < 0.5 ? 0.0 : r0 < 0.62 ? 1.0 : r0 < 0.84 ? 2.0 : 3.0, od = step(1.5, st4) * step(st4, 2.5) * (1.0 - avg), cl = 1.0 - od, ax = abs(m.x - cx), yb = bnd(m.y, y0 - 0.02, y1 + 0.02, px.y), mid = mix(y0, y1, 0.5); if (st4 > 0.5 && st4 < 1.5) yb = mix(bnd(m.y, mid, y1 + 0.02, px.y), yb, avg);
+    float op = bnd(ax, hw + 0.03, hw * 2.0, px.x), pn = yb * mix(bnd(ax, -1.0, hw, px.x), op, od), u = od < 0.5 ? ax / hw : (ax - hw - 0.03) / (hw - 0.03), v = (m.y - y0) / (y1 - y0), lw = hw * u;
+    vec3 sc = (S4.w > -1.5 ? mix(vec3(0.012, 0.098, 0.062), vec3(0.02, 0.075, 0.034), h1(vec2(vK.w, 3.0))) : S4.w > -2.5 ? vec3(0.1, 0.115, 0.12) : vec3(0.1, 0.05, 0.028)) * (0.82 + 0.36 * h1(ce + 2.0)); if (st4 > 2.5) sc = mix(sc, vec3(0.24, 0.27, 0.13), 0.55); sc *= 0.86 + 0.28 * n1(vec2(m.x * 9.0, m.y * 1.7) + ce * 3.0);
+    float bd = step(0.13, u) * step(u, 0.9) * step(0.055, v) * step(v, 0.95) * step(0.028, abs(v - 0.5)), lx = m.y / 0.062, lf = fract(lx), lb = 1.0 - smoothstep(0.35, 0.9, px.y / 0.062); sc *= mix(1.1, mix(0.72, mix(0.28, 1.25, smoothstep(0.0, 0.75, lf)), lb), bd * (1.0 - avg) + avg * 0.5); sc *= 1.0 - (gl(ax, 0.02, px.x) * step(ax, 0.02) * cl + bnd(abs(u - 0.13), -1.0, 0.012, px.x / hw) * 0.4 + bnd(abs(u - 0.9), -1.0, 0.012, px.x / hw) * 0.4) * (1.0 - avg);
+    nrm = normalize(nrm + Bw * (0.45 - lf * 0.35) * bd * lb * pn * (1.0 - avg));
+    if (Lt.z > 0.0) { vec2 so2 = Lt.xy / max(Lt.z, 0.15) * 0.07; float rs = max(bnd(m.y, y1 - max(so2.y, 0.0), y1 + 0.02, px.y), bnd(m.x, so2.x > 0.0 ? x1 - so2.x : x0 - 1.0, so2.x > 0.0 ? x1 : x0 - so2.x, px.x)); sc *= 1.0 - 0.6 * rs * cl * (1.0 - avg); }
+    wa *= 1.0 - 0.4 * yb * bnd(ax, hw * 2.0, hw * 2.0 + 0.05, px.x) * (1.0 - avg) * od; pn = mix(pn, 2.0 * hw * (y1 - y0) / (cs.x * cs.y) * 0.92, avg); wa = mix(wa, sc, pn); wp = pn; ins *= 1.0 - mix(pn * cl, 0.85, avg); }
   if (S4.w > 0.0 && dm < 0.5) { float yb = y1 + tw, ww = hw + tw + 0.12, ax = abs(m.x - cx), pk = S4.w * (1.0 - 0.75 * ax / ww), k = bnd(m.y, yb, yb + 0.1 + pk, px.y) * step(ax, ww) * (1.0 - avg); wa = mix(wa, S4.rgb * (m.y < yb + 0.1 || m.y > yb + pk ? 1.0 : 0.8), k); wa *= 1.0 - bnd(m.y, yb - 0.07, yb, px.y) * step(ax, ww) * 0.45 * (1.0 - avg); }
   if (y0 > 0.3 && dm < 0.15) { float sl = bnd(m.y, y0 - 0.09, y0, px.y) * step(abs(m.x - cx), hw + 0.1); wa = mix(wa, S4.rgb, sl); wa *= 1.0 - bnd(m.y, y0 - 0.16, y0 - 0.09, px.y) * step(abs(m.x - cx), hw + 0.1) * 0.4; }
   float lit = step(1.0 - S5.x, h1(ce + 41.0)); lit = mix(lit, S5.x, avg); float br = uNt * lit * S6.w * (0.55 + 0.8 * h1(ce + 3.7)); vec2 tl = (vec2(h1(ce), h1(ce + 17.0)) - 0.5) * 0.02 * (1.0 - avg); vec3 gn = normalize(Nw + Tw * tl.x + Bw * tl.y); float fre = pow(1.0 - clamp(dot(-Vv, gn), 0.0, 1.0), 5.0), kr = 0.1 + 0.9 * fre;
@@ -134,7 +147,7 @@ if (ty == 1) {   // плиты, камень, кирпич
   float fw = S2.y, fm = clamp(0.5 + (sq + fw) / max(dm, 1e-4), 0.0, 1.0); if (S2.z > 1.5) fm = max(fm, gl((q.x - x0) / (hw * 2.0) * S2.z, fw * 0.8 / (hw * 2.0) * S2.z, px.x / (hw * 2.0) * S2.z) * step(abs(q.x - cx), hw - fw)); if (S2.w > 0.0) { float yt = mix(y0, y1, S2.w); fm = max(fm, bnd(q.y, yt - fw * 0.45, yt + fw * 0.45, px.y)); } fm = mix(fm, 0.22, avg);
   float so = 1.0; if (Lt.z > 0.02) { vec2 qs = q + Lt.xy / Lt.z * dep; float ss = SDW(qs); so = clamp(0.5 - ss / max(dm, 0.02), 0.0, 1.0); } else so = 0.0; so = mix(so, 0.6, avg);
   float rev = clamp(0.5 + sq / max(dm, 1e-4), 0.0, 1.0) * (1.0 - avg); vec3 rn = q.y > y1 - ar * 0.5 ? (S1.w > 0.0 ? normalize(-Bw - Tw * (q.x - cx) / hw) : -Bw) : q.y < y0 ? Bw : Tw * sign(cx - q.x);
-  float ge = clamp((q.y - y0) / 0.5, 0.0, 1.0); vec3 ga = S3.rgb; alb = mix(wa, mix(mix(vec3(0.018, 0.022, 0.026), ga, fm), cc * 0.92, rev), ins); emi = inn * ins * (1.0 - fm) * (1.0 - rev) * (1.0 - kr); f0 = ins * (1.0 - rev) * mix(0.1, 0.04, fm); rgh = mix(rgh, mix(mix(0.05, 0.45, fm), 0.85, rev), ins); glz = ins * (1.0 - rev) * (1.0 - fm); nrm = normalize(mix(Nw, mix(gn, rn, rev), ins)); occ = mix(1.0, mix(so, mix(so, 1.0, 0.35), rev), ins); aoK *= mix(1.0, mix(1.0, 0.62, rev), ins); det *= 1.0 - ins;
+  float ge = clamp((q.y - y0) / 0.5, 0.0, 1.0); vec3 ga = S3.rgb; alb = mix(wa, mix(mix(vec3(0.018, 0.022, 0.026), ga, fm), cc * 0.92, rev), ins); emi = inn * ins * (1.0 - fm) * (1.0 - rev) * (1.0 - kr); f0 = ins * (1.0 - rev) * mix(0.1, 0.04, fm); rgh = mix(rgh, mix(mix(0.05, 0.45, fm), 0.85, rev), ins); glz = ins * (1.0 - rev) * (1.0 - fm); nrm = normalize(mix(Nw, mix(gn, rn, rev), ins)); occ = mix(1.0, mix(so, mix(so, 1.0, 0.35), rev), ins); aoK *= mix(1.0, mix(1.0, 0.62, rev), ins); det *= 1.0 - ins; pat1 = (1.0 - wp * 0.8) * step(0.01, det); rgh = mix(rgh, 0.55, wp);
 } else if (ty == 4) {   // узорная решётка поверх стекла или глухой стены
   vec4 S3 = st(3), S4 = st(4); float w = S1.y * 0.5, k = S1.x, f = max(dU.x, dU.y), avg = smoothstep(0.12, 0.45, f), a0 = clamp(0.5 + (w - pat(vU, k)) / max(f, 1e-4), 0.0, 1.0), side = 0.0; vec2 sh = Vt.xy / Vt.z * S1.z / cs; float ln = length(sh); if (ln > 1.2) sh *= 1.2 / ln; if (avg < 0.98) for (int i = 1; i <= 4; i++) side = max(side, clamp(0.5 + (w - pat(vU + sh * float(i) * 0.25, k)) / max(f, 1e-4), 0.0, 1.0));
   float ac = clamp((k < 1.5 ? 5.2 : k < 2.5 ? 3.46 : k < 3.5 ? 2.83 : 6.4) * S1.y, 0.0, 0.92); a0 = mix(a0, ac, avg); side = mix(side * (1.0 - a0), (1.0 - ac) * min(0.7, S1.z / cs.x * 3.0 * abs(Vt.x) / Vt.z), avg); float bk = clamp(1.0 - a0 - side, 0.0, 1.0), so = 1.0;
@@ -173,15 +186,30 @@ else if (ty == 9) {   // перила
   if (a < 0.12) discard; diffuseColor.a = a;
 }
 #endif
+if (ty == 0 && S2.z > 0.0) emi += alb * S2.z * mix(vec3(day), vec3(1.0, 0.84, 0.62) * 1.15, uNt);
+#ifdef PF
+if (ty > 0 && ty != 3) pat1 = 0.0; if (ty == 0 || ty == 3) if (pat1 > 0.0 && abs(Nw.y) < 0.6) {   // выгоревшая краска: пятна, потёки, сырость у земли, отставшая штукатурка (снимки Poly Haven)
+  vec3 t1 = texture2D(uDt, mw / 2.9).rgb, t2 = texture2D(uDt, mw / 8.3 + vec2(0.37, 0.11)).rgb; float lo = n1(mw * vec2(0.17, 0.12) + 4.0), y = vWp.y - gY, k = pat1; float fd = smoothstep(0.42, 0.95, t1.g * 0.38 + t2.g * 0.5 + lo * 0.42 - 0.02);
+  float lm = dot(alb, vec3(0.3, 0.59, 0.11)); vec3 pl = mix(alb, vec3(lm) * vec3(1.2, 1.0, 0.8), 0.42) * vec3(1.13, 1.06, 1.0) + vec3(0.06, 0.03, 0.015); alb = mix(alb, pl, fd * 0.78 * k); alb *= mix(1.0, clamp(t1.r * 2.0, 0.35, 1.5) * clamp(t2.b * 2.0, 0.6, 1.35), 0.8 * k);
+  float sk = smoothstep(0.52, 0.9, n1(vec2(mw.x * 2.6, vWp.y * 0.1)) * 0.65 + n1(vec2(mw.x * 7.0, vWp.y * 0.3) + 9.0) * 0.35); alb *= 1.0 - sk * vec3(0.26, 0.29, 0.31) * k;
+  float dm2 = exp(-max(y - 0.25 - n1(vec2(mw.x * 0.9, 2.0)) * 0.7, 0.0) * 2.4) * step(-3.0, y); alb = mix(alb, alb * vec3(0.62, 0.6, 0.57) + 0.008, dm2 * 0.75 * k); float pe = smoothstep(0.72, 0.8, t2.g * 0.45 + t1.g * 0.2 + n1(mw * 0.8 + 3.0) * 0.4 + exp(-max(y, 0.0) * 0.7) * 0.16); alb = mix(alb, vec3(0.4, 0.34, 0.27) * (0.6 + t1.r * 0.8), pe * 0.42 * k); nrm = normalize(nrm + (Tw * dFdx(pe) + Bw * dFdy(pe)) * -0.6 * k);
+}
+if (ty == 5 && S1.x < 0.5) {   // сланцевая плитка
+  vec2 ru = vec2(vU.x * cs.x, vU.y * cs.y) / 6.6; vec4 r0 = texture2D(uRf, ru); float e = 0.0025, hx = texture2D(uRf, ru + vec2(e, 0.0)).a - r0.a, hy = texture2D(uRf, ru + vec2(0.0, e)).a - r0.a; float n = n1(mw * 0.5) * 0.6 + n1(mw * 2.3) * 0.4; alb = cc * r0.rgb / vec3(0.285, 0.243, 0.184) * mix(0.5, 0.86, n); alb = mix(alb, vec3(0.5, 0.42, 0.24) * r0.r * 3.0, smoothstep(0.66, 0.9, n1(mw * 1.3 + 20.0)) * 0.3); nrm = normalize(Nw - (Tw * hx + Bw * hy) * 5.0 * (1.0 - far)); det = 0.0; rgh = 0.92; }
+#endif
 if (det > 0.0) { // мелкая фактура, потёки, пыль у земли
-  float up = abs(Nw.y), k = det * (1.0 - glz); vec2 du = mw * 0.5; vec3 d = texture2D(uDt, du).rgb; float l = dot(d, vec3(0.333)) / 0.386; alb *= mix(1.0, l, 0.5 * min(k, 1.0)); vec2 dn = texture2D(uDn, du).xy * 2.0 - 1.0; nrm = normalize(nrm + (Tw * dn.x + Bw * dn.y) * 0.55 * k * (1.0 - far)); if (up < 0.5) { float s = smoothstep(0.55, 0.95, n1(vec2(mw.x * 1.7, vWp.y * 0.09))); alb *= 1.0 - s * 0.1 * min(k, 1.0); float gr = exp(-max(vWp.y - 3.0, 0.0) * 1.9); alb *= 1.0 - gr * 0.28 * min(k, 1.0); } alb *= 0.94 + 0.12 * n1(mw * 0.23); }
+  float up = abs(Nw.y), k = det * (1.0 - glz); vec2 du = mw * 0.5; vec3 d = texture2D(uDt, du).rgb; float l = dot(d, vec3(0.333)) / 0.386; 
+#ifdef PF
+ l = mix(d.r * 2.0, 1.0, pat1);
+#endif
+ alb *= mix(1.0, l, 0.5 * min(k, 1.0)); vec2 dn = texture2D(uDn, du).xy * 2.0 - 1.0; nrm = normalize(nrm + (Tw * dn.x + Bw * dn.y) * 0.55 * k * (1.0 - far)); if (up < 0.5) { float s = smoothstep(0.55, 0.95, n1(vec2(mw.x * 1.7, vWp.y * 0.09))); alb *= 1.0 - s * 0.1 * min(k, 1.0); float gr = exp(-max(vWp.y - gY, 0.0) * 1.9); alb *= 1.0 - gr * 0.28 * min(k, 1.0); } alb *= 0.94 + 0.12 * n1(mw * 0.23); }
 diffuseColor.rgb = alb * mix(0.55, 1.0, aoK);
 `;
 let styT = null;
 // таблица стилей — текстура: 7 точек на стиль
 function styTex() { if (styT && styT.image.height === ROWS.length) return styT; const h = ROWS.length, a = new Float32Array(7 * h * 4); ROWS.forEach((R, j) => R.slice(0, 7).forEach((v, i) => a.set(v, (j * 7 + i) * 4))); styT = new THREE.DataTexture(a, 7, h, THREE.RGBAFormat, THREE.FloatType); styT.needsUpdate = true; return styT; }
-export function facMat(cut = false) {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.8, ...(cut ? { alphaToCoverage: true, side: THREE.DoubleSide } : {}) }), U = { uSty: { value: styTex() }, uDt: { value: PHOTO.wplas_d || TEX.plaster }, uDn: { value: PHOTO.wplas_n || TEX.plasterN }, uNt: NT, uTm: TM, ...LM };
+export function facMat(cut = false, L = LM) {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.8, ...(cut ? { alphaToCoverage: true, side: THREE.DoubleSide } : {}) }), U = { uSty: { value: styTex() }, uDt: { value: PHOTO.wplas_d || TEX.plaster }, uDn: { value: PHOTO.wplas_n || TEX.plasterN }, uNt: NT, uTm: TM, ...L };
   m.onBeforeCompile = sh => {
     fogHook(sh); Object.assign(sh.uniforms, U);
     sh.vertexShader = 'attribute vec2 aU; attribute vec4 aC, aK; flat varying vec4 vK; varying vec2 vU; varying vec4 vC; varying vec3 vWp; varying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -204,9 +232,9 @@ export function facMat(cut = false) {
         #endif`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         reflectedLight.indirectDiffuse *= 1.0 - 0.52 * uNt; reflectedLight.directDiffuse *= 1.0 - 0.45 * uNt; if (uNt > 0.01) reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(mix(40.0, 0.22, min(uNt * 1.6, 1.0))));   // луна в стёклах — мягкий блик, а не прожектор
-        { vec3 lm = texture2D(uLM, (vWp.xz + Nw.xz * 1.6 - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += lm * diffuseColor.rgb * uNt * 1.5 * exp(-max(vWp.y - 3.2, 0.0) * 0.3) * (0.55 + 0.45 * (1.0 - abs(Nw.y))); }`);
+        { vec3 lm = texture2D(uLM, (vWp.xz + Nw.xz * 1.6 - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += lm * diffuseColor.rgb * uNt * 1.5 * exp(-max(vWp.y - gY - 0.2, 0.0) * 0.3) * (0.55 + 0.45 * (1.0 - abs(Nw.y))); }`);
   };
-  if (cut) m.defines = { ...m.defines, CUT: 1 }; m.customProgramCacheKey = () => cut ? 'tc-cut' : 'tc-fac'; return m;
+  const pf = !!L.uRf; if (cut || pf) m.defines = { ...m.defines, ...(cut ? { CUT: 1 } : {}), ...(pf ? { PF: 1 } : {}) }; m.customProgramCacheKey = () => (cut ? 'tc-cut' : 'tc-fac') + (pf ? '-pf' : ''); return m;
 }
 // прозрачное стекло: перила, навесы, козырьки (тот же буфер вершин)
 export function glsMat() {
@@ -220,8 +248,8 @@ const TURF = `vec3 turf(vec2 p) { vec2 w = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6
 export const LAWN = `vec3 lawn(vec2 p, vec3 g) { float mc = texture2D(mac, p * 0.006).r, m2 = texture2D(mac, p * 0.031 + 0.37).r; g *= vec3(1.0, 1.05, 0.95) * mix(0.8, 1.22, mc) * mix(0.82, 1.18, m2) * (0.72 + 0.75 * texture2D(gd, p * 0.11).g) * (0.955 + 0.09 * smoothstep(-0.3, 0.3, sin(dot(p, vec2(0.8, 0.6)) * 2.6))); return mix(g, g * vec3(1.3, 1.08, 0.75), smoothstep(0.55, 0.8, m2) * 0.5); }`;
 // ---------- земля ----------
 // aK: вид (0 газон, 1 цветник, 2 плитка, 3 асфальт, 4 велодорожка, 5 резина площадки, 6 корт, 7 бордюр, 8 разметка), номер рисунка
-export function gndMat() {
-  const P = PHOTO, m = new THREE.MeshStandardMaterial({ roughness: 0.9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), U = { gd: { value: P.grass_d }, gn: { value: P.grass_n }, cd: { value: P.concrete_d }, cn: { value: P.concrete_n }, mac: { value: TEX.macro }, rdT: RD, bC: BED.tC, bN: BED.tN, uNt: NT, uTm: TM, ...LM };
+export function gndMat(L = LM) {
+  const P = PHOTO, m = new THREE.MeshStandardMaterial({ roughness: 0.9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), U = { gd: { value: P.grass_d }, gn: { value: P.grass_n }, cd: { value: P.concrete_d }, cn: { value: P.concrete_n }, mac: { value: TEX.macro }, rdT: RD, bC: BED.tC, bN: BED.tN, uNt: NT, uTm: TM, ...L };
   m.onBeforeCompile = sh => {
     fogHook(sh); Object.assign(sh.uniforms, U);
     sh.vertexShader = 'attribute vec4 aK; flat varying vec4 vK; varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vK = aK; vWp = (modelMatrix * vec4(position, 1.0)).xyz;');
@@ -246,6 +274,9 @@ export function gndMat() {
           else if (z < 3.5) { t = tl(p, vec2(0.8, 0.4), 0.5, f); a = vec3(0.4, 0.4, 0.4); b = vec3(0.32, 0.325, 0.33); }
           else if (z < 4.5) { vec2 r = vec2(p.x * 0.996 + p.y * 0.087, -p.x * 0.087 + p.y * 0.996); t = tl(r, vec2(0.9, 0.9), 0.0, f); a = vec3(0.47, 0.45, 0.42); b = vec3(0.41, 0.395, 0.37); }
           else if (z < 5.5) { t = tl(p, vec2(1.0, 0.5), 0.5, f); a = vec3(0.31, 0.31, 0.315); b = vec3(0.25, 0.25, 0.26); }
+          else if (z > 8.5) { vec2 r = vec2(p.x * 0.86 + p.y * 0.51, -p.x * 0.51 + p.y * 0.86); float w = gl(r.y / 2.6, 0.34, f / 2.6); t = mix(tl(r, vec2(0.16, 0.13), 0.5, f), tl(r, vec2(0.24, 0.055), 0.5, f), step(0.5, w)); a = mix(vec3(0.4, 0.385, 0.355), vec3(0.4, 0.2, 0.125), w); b = a * 0.68; }   // улочки Портофино: булыжник и полоса кирпича на ребро
+          else if (z > 7.5) { t = tl(p.yx, vec2(1.3, 0.62), 0.37, f); a = vec3(0.46, 0.44, 0.405); b = vec3(0.345, 0.335, 0.315); }   // набережная: большие плиты
+          else if (z > 6.5) { vec2 r = vec2(p.x * 0.77 + p.y * 0.64, -p.x * 0.64 + p.y * 0.77); vec2 g = abs(fract(r / vec2(6.4, 4.6)) - 0.5) * vec2(6.4, 4.6); float w = clamp(0.5 + (max(g.x - 2.98, g.y - 2.08)) / max(f, 0.01), 0.0, 1.0) * (1.0 - 0.7 * smoothstep(0.4, 2.5, f)); vec2 c = r * 7.6 + 0.35 * vec2(n1(r * 3.0), n1(r * 3.0 + 9.0)); t = mix(tl(c / 7.6, vec2(0.13, 0.13), 0.5, f), tl(r, vec2(0.5, 0.5), 0.0, f), w); a = mix(vec3(0.42, 0.4, 0.37), vec3(0.5, 0.47, 0.42), w); b = a * mix(0.66, 0.88, w); }   // Пьяцетта: мелкий булыжник в раме из плит
           else { t = tl(p.yx, vec2(0.3, 0.3), 0.0, f); a = mix(vec3(0.44, 0.42, 0.39), vec3(0.42, 0.26, 0.2), step(0.5, fract(p.x / 2.4 + 0.1)) * step(0.5, fract(p.y / 2.4)) * 0.6); b = a * 0.85; }
           alb = mix(b, a, t.x) * (1.0 - t.y * 0.42) * mix(1.0, cl, 0.55) * mix(0.86, 1.1, mc); rgh = 0.72; }
         else if (k < 3.5) { roadA(p, p, vec4(0.0, 0.0, 0.0, 1.0)); alb = rdC * 1.15; rgh = rdR; nt = rdN; }

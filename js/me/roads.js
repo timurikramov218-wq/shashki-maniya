@@ -29,10 +29,12 @@ export const RT = {
   // только для карты Ташкент-Сити (в конструкторе не предлагаются): улица в 4 полосы без разделителя и широкий проспект по 3 полосы в сторону
   st4: { name: 'Улица, 4 полосы', cw: 7, med: 0, sw: 3, sh: 0, R: 8, bend: 22, lamp: 30, lamps: true, city: true, hid: true },
   bul: { name: 'Широкий проспект', cw: 10.5, med: 2.2, sw: 4, sh: 0, R: 12, bend: 46, lamp: 32, lamps: true, city: true, hid: true },
+  pfr: { name: 'Дорога Портофино', cw: 3.1, med: 0, sw: 0, sh: 0.25, R: 7, bend: 20, lamp: 34, lamps: true, hid: true, it: true },
+  pfl: { name: 'Улочка Портофино', cw: 2.4, med: 0, sw: 0, sh: 0.1, R: 6, bend: 12, lamp: 30, lamps: false, hid: true, it: true },   // узкая: поток сюда не заезжает
   drag: { name: 'Драг-полоса', cw: 6, med: 0, sw: 0, sh: 2.4, R: 10, bend: 60, lamp: 44, lamps: true, drag: true },   // прямая для гонок: поток сюда не заезжает
 };
 for (const t of Object.values(RT)) { t.hwC = t.med + t.cw; t.hwO = t.hwC + Math.max(t.sw, t.sh); t.lift = t.sw > 0 ? 0.1 : -0.05; }
-const SMOOTH = { drag: 8, hwy: 10, road: 5, avenue: 4, bul: 4, st4: 3, street: 3, dirt: 3 };
+const SMOOTH = { drag: 8, hwy: 10, road: 5, avenue: 4, bul: 4, st4: 3, street: 3, dirt: 3, pfr: 4, pfl: 3 };
 const SIGNS = new Set(['c_stop', 's_stop', 's_kids', 's_zebra', 's_bump']), WHITE = [255, 255, 255], CURB = [222, 216, 204], POLE = [40, 43, 46];
 
 // светофоры: зелёный 10.5 с, жёлтый 2.7 с, секунда — всем красный; у каждого перекрёстка свой сдвиг. 2 — зелёный, 1 — жёлтый, 0 — красный
@@ -357,7 +359,7 @@ export class EdRoads {
     // геометрия
     const G = { asph: new GB(4), dirt: new GB(), mark: new GB(), pave: new GB(), trim: new GB(), grass: new GB(), gravel: new GB(), conc: new GB(), pole: new GB(), steel: new GB(), stone: new GB() };
     this.medL = []; const corr = new Map(), lamps = []; this.sigL = []; if (this.ed.tc) this.ed.tc.med = [];
-    for (const c of chains) { const cr = [], na = this.isJ(c.na), nb = this.isJ(c.nb), E = c.edges; this.strip(G, c.p, RT[c.t], { lamps, corr: cr, mk: { na, nb, la: na?.L.find(l => l.e === E[0]), lb: nb?.L.find(l => l.e === E[E.length - 1]), yc: !c.z, pk: c.pk, z: c.z } });
+    for (const c of chains) { const cr = [], na = this.isJ(c.na), nb = this.isJ(c.nb), E = c.edges; this.strip(G, c.p, RT[c.t], { lamps, corr: cr, mk: { na, nb, la: na?.L.find(l => l.e === E[0]), lb: nb?.L.find(l => l.e === E[E.length - 1]), yc: !c.z && !RT[c.t].it, pk: c.pk, z: c.z } });
       for (let i = 0; i < cr.length; i += 16) corr.set('c' + c.id + ':' + i, cr.slice(i, i + 16)); }
     for (const n of nodes.values()) {
       if (n.kind === 'none') continue;
@@ -566,7 +568,7 @@ export class EdRoads {
         l.grp = grp; (n.posts ||= []).push([px, pz]); this.sigL.push({ x: px, y: py, z: pz, r: Math.atan2(-l.dx, -l.dz), so });   // модель: стрела — влево по ходу, над полосами
       }
     }
-    if (k >= 3 && !dirt) junctionMarks(G.mark, n, { yc: !L.some(l => l.e.z) });
+    if (k >= 3 && !dirt) junctionMarks(G.mark, n, { yc: !L.some(l => l.e.z || RT[l.e.t].it) });
     // рельеф: круг под асфальтом и «спицы» до начала дорог
     let r = 0; for (const l of L) r = Math.max(r, Math.hypot(l.T, l.w));
     cl.push({ c: 1, x: n.x, z: n.z, y, r: Math.max(r, 2), lift: Math.max(...L.map(l => l.R.lift)) });
