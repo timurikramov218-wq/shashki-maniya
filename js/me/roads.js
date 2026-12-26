@@ -29,7 +29,7 @@ export const RT = {
   // только для карты Ташкент-Сити (в конструкторе не предлагаются): улица в 4 полосы без разделителя и широкий проспект по 3 полосы в сторону
   st4: { name: 'Улица, 4 полосы', cw: 7, med: 0, sw: 3, sh: 0, R: 8, bend: 22, lamp: 30, lamps: true, city: true, hid: true },
   bul: { name: 'Широкий проспект', cw: 10.5, med: 2.2, sw: 4, sh: 0, R: 12, bend: 46, lamp: 32, lamps: true, city: true, hid: true },
-  pfr: { name: 'Дорога Портофино', cw: 3.1, med: 0, sw: 0, sh: 0.25, R: 7, bend: 20, lamp: 34, lamps: true, hid: true, it: true },
+  pfr: { name: 'Дорога Портофино', cw: 4, med: 0, sw: 0, sh: 0.25, R: 7, bend: 20, lamp: 34, lamps: true, hid: true, it: true },
   pfl: { name: 'Улочка Портофино', cw: 2.4, med: 0, sw: 0, sh: 0.1, R: 6, bend: 12, lamp: 30, lamps: false, hid: true, it: true },   // узкая: поток сюда не заезжает
   drag: { name: 'Драг-полоса', cw: 6, med: 0, sw: 0, sh: 2.4, R: 10, bend: 60, lamp: 44, lamps: true, drag: true },   // прямая для гонок: поток сюда не заезжает
 };

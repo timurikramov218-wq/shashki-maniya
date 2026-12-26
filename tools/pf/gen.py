@@ -284,6 +284,13 @@ js = dict(v=1, i0=i0, j0=j0, ni=sh[1], nj=sh[0], h=b64(dh), p=b64(P4), m=b64(msk
 SH = json.load(open('tools/pf/shift.json'))   # дома, что стояли вплотную к дороге, отодвинуты (номер: сдвиг x, z)
 for b in js['pf']['b']:
     if b[0] in SH: b[1] = [[round(q[0] + SH[b[0]][0], 2), round(q[1] + SH[b[0]][1], 2)] for q in b[1]]
+# дорога шире, чем на карте (8 м): плитка отступает от её края
+wide = unary_union([LineString(Tl(ss)), LineString(Tl(fon))]).buffer(4.4); pave = []
+for z, *r in js['pf']['pave']:
+    r = [list(zip(q[::2], q[1::2])) for q in r]; g = Polygon(r[0], r[1:]).buffer(0)
+    if g.intersects(wide): g = g.difference(wide)
+    pave += [[z, *[[round(v, 2) for p in list(q.coords)[:-1] for v in p] for q in [u.exterior, *u.interiors]]] for u in polys(g) if u.area > .5]
+js['pf']['pave'] = pave
 json.dump(js, open('maps/portofino.json', 'w'), separators=(',', ':'), ensure_ascii=False); print('готово', os.path.getsize('maps/portofino.json'), 'узлов', len(nodes))
 if len(sys.argv) > 2:
     from PIL import Image, ImageDraw
