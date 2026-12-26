@@ -33,7 +33,6 @@ import { City } from './me/city.js';
 import { shadowPass, hull, caster, SHM } from './me/lod.js';
 import { fitMirrors, drawMirrors, seatFov, LOOK } from './mirrors.js';
 import { Dirt, dirtRig } from './dirt.js';
-import { Dents, dentsFrom, dentSync } from './dent.js';
 import { tickCab, tickM5 } from './rrscab.js';
 import { rigGauges, tickGauges } from './gauges.js';
 import { tickGle } from './glecab.js';
@@ -554,7 +553,7 @@ function addPlates(c, id) {
   const ray = new THREE.Raycaster(), inv = new THREE.Matrix4().copy(c.matrixWorld).invert(), v = new THREE.Vector3(), mw = new THREE.Matrix4();
   const tex = c.userData.plateTex = plateTex(P.n);
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05, roughness: 0.5, metalness: 0, envMapIntensity: 0.4, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 });
-  const geo = new THREE.PlaneGeometry(0.52, 0.11, 10, 3);   // сетка — чтобы номер гнулся вместе с бампером
+  const geo = new THREE.PlaneGeometry(0.52, 0.11);
   for (let [side, y] of [[1, P.f], [-1, P.r]]) {
     const bx = new THREE.Box3(); for (const o of own) { const pa = o.geometry.attributes.position; mw.multiplyMatrices(inv, o.matrixWorld); for (let k = 0; k < pa.count; k++) { v.fromBufferAttribute(pa, k).applyMatrix4(mw); if (v.z * side > 1 && Math.abs(v.y - y) < 0.35) bx.expandByPoint(v); } }
     if (!bx.isEmpty() && bx.max.x - bx.min.x > 0.2) y = (bx.min.y + bx.max.y) / 2;
@@ -576,7 +575,7 @@ function addPlates(c, id) {
         if (d > off && d < 0.12) off = d;
       }
     }
-    const m = new THREE.Mesh(geo, mat); m.name = 'plate'; m.position.copy(c0).addScaledVector(nrm, off + 0.006); m.position.x = 0; if (side > 0 && P.fz) m.position.z = P.fz;
+    const m = new THREE.Mesh(geo, mat); m.position.copy(c0).addScaledVector(nrm, off + 0.006); m.position.x = 0; if (side > 0 && P.fz) m.position.z = P.fz;
     if (side < 0) m.rotation.y = Math.PI; m.castShadow = false; m.receiveShadow = true; body.add(m);
   }
   for (const o of own) o.visible = false;
@@ -853,7 +852,6 @@ function startWorld() {
   }, 80);
 }
 function startRun(net) {
-  if (car) dents.clear(car);
   tuneSnap();
   if (!garage || !worldReady || document.getElementById('boot')) return;
   leaveWorld(); hideModes();
@@ -887,8 +885,7 @@ function endRun() {
   setTimeout(() => setTimeout(() => { if (!playing) { $('over').hidden = false; $('hud').hidden = true; $('touch').hidden = true; } }, P.fly ? 1300 : 0), 2300);   // после полёта — дать досмотреть
   showBest();
 }
-$('btn-fix').onclick = () => { dents.clear(car); togglePause(); note('Машина как новая'); };
-function togglePause() { if (!playing) return; paused = !paused; $('btn-fix').hidden = !dents.L.length; $('pause').hidden = !paused; }
+function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; }
 function toMenu() { const test = lap?.test; $('rres').hidden = true; leaveWorld(); playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; garage.scene.add(car); pickBiome(BIOMES[save.start] ? save.start : randBiome()); showBest();  if (test) openEditor(null, true); }
 function showBest() { $('best').innerHTML = save.best ? `Рекорд<b>${fmt(save.best)}</b>` : ''; }
 for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, () => audio.unlock(), { capture: true, passive: true });
@@ -1214,7 +1211,6 @@ $('rr-again').onclick = () => { $('rres').hidden = true; if (mp.live && remotes.
 $('rr-tracks').onclick = () => { const id = track.id; toMenu(); openTracks(id); };
 $('rr-x').onclick = () => { $('rres').hidden = true; };
 function startTrack(def = PRESETS[0], mode = 'hot', opt = {}) {
-  if (car) dents.clear(car);
   if (!TRACKS_ON) return;
   tuneSnap();
   if (!garage || !worldReady || document.getElementById('boot')) return;
@@ -1563,7 +1559,6 @@ function dragMesh(id) {
   return c;
 }
 function startDrag() {
-  if (car) dents.clear(car);
   tuneSnap();
   if (!garage || !worldReady || document.getElementById('boot')) return;
   const D = dragOpts(), opp = D.opp;
@@ -1736,7 +1731,7 @@ function remoteCar(R, id, paint, cb, pl) {
     const c = CARS[id].build() || buildCar('coupe', FR_COL[R.col]); c.rotation.order = 'YXZ';
     const u = c.userData; u.orig = (u.paints || []).map(m => m.color.clone());
     if (!u.hgt) u.hgt = new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;
-    addPlates(c, id); dirtRig(c, id); dentsFrom(c, R.dn);
+    addPlates(c, id);
     const sh = groundShade(u);
     sh.position.y = 0.03; sh.renderOrder = 1; c.add(sh);
     const lb = labelSprite(FR_COL[R.col]); lb.position.y = u.hgt + 0.7; c.add(lb); u.label = lb;
@@ -1789,7 +1784,6 @@ function clockSync(rdt) {
 const clockPack = () => { const C = WM.clock, r = x => Math.round(x * 1e3) / 1e3; return [Math.round(C.h * 1e4) / 1e4, C.next, r(C.mix.clouds), r(C.mix.rain), r(C.mix.fog), r(C.wet)]; };
 function netTick(rdt) {
   mp.tick(); if (!mp.live) { cityT0 = WM?.isCity ? cityT0 || Math.round(srvNow()) : 0; return; } clockSync(rdt);
-  if ((dentT -= rdt) <= 0 && dentVer !== dents.ver) { dentT = 0.4; dentVer = dents.ver; mp.send({ t: 'dn', d: dents.pack() }); }
   if ((netT -= rdt) <= 0) {
     netT = 1 / 15; const r = x => Math.round(x * 100) / 100;
     const rc = lap?.mode === 'race' && WM === track;
@@ -1800,8 +1794,7 @@ function netTick(rdt) {
 let goT = 0; function goLater(m, from) { clearTimeout(goT); goT = setTimeout(() => { if (mp.live) netMsg(m, from); }, 400); }
 function netMsg(m, from) {
   switch (m.t) {
-    case 'dn': { const R = remoteOf(from); R.dn = m.d; if (R.mesh) dentsFrom(R.mesh, m.d); break; }
-    case 'hi': dentVer = -1; remoteCar(remoteOf(from), m.car, m.paint, m.cb, m.pl); mpUI(); break;
+    case 'hi': remoteCar(remoteOf(from), m.car, m.paint, m.cb, m.pl); mpUI(); break;
     case 'p': {
       const R = remoteOf(from), was = R.active; R.seen = performance.now();
       R.ts = m.s + m.v * 0.05; R.tu = m.u; R.th = m.h; R.v = m.v; R.active = !!m.a; R.crashed = !!m.c; R.score = m.sc; R.brk = !!m.b; R.tst = m.st || 0; R.trl = m.rl || 0; R.tpt = m.pt || 0; R.hl = m.hl || 0; R.lk = !!m.lk; R.ct = m.ct || 0; R.ck = m.ck ? m.ck.slice() : null; R.fly = m.f || null; R.rid = m.ri || null; R.rp = m.rp || 0; R.rf = m.rf || 0; if (R.w !== (m.w || 0)) { R.w = m.w || 0; R.s = R.ts; R.u = m.u; R.h = m.h; }
@@ -1859,11 +1852,11 @@ function remoteHit(R) {
   if (!R.mesh || !mp.live || !R.active || P.crashed || R.crashed || wkey() !== (R.w || 0)) return;
   if (WM?.isTrack && Math.abs((R.y || 0) - (P._y || 0)) > 3) return;   // один на мосту, другой под ним
   const L = car.userData.len, W = car.userData.wid, u = R.mesh.userData;
-  if (WM?.isCity) { const d = WM.bump2(P, L, W, { x: -R.u, z: R.s, y: R.y || 0, h: R.h, v: R.v, len: u.len, wid: u.wid }); if (d > 0.4) { const h = P._hit; if (h) dentW(h[0], h[1], d, 'car', h[2], h[3]); shake = Math.max(shake, Math.min(0.9, d * 0.08)); const n = performance.now(); if (n > (R.bumpN || 0)) { R.bumpN = n + 220; audio.hit(Math.min(0.9, 0.2 + d * 0.06)); } } return; }
+  if (WM?.isCity) { const d = WM.bump2(P, L, W, { x: -R.u, z: R.s, y: R.y || 0, h: R.h, v: R.v, len: u.len, wid: u.wid }); if (d > 0.4) { shake = Math.max(shake, Math.min(0.9, d * 0.08)); const n = performance.now(); if (n > (R.bumpN || 0)) { R.bumpN = n + 220; audio.hit(Math.min(0.9, 0.2 + d * 0.06)); } } return; }
   const ds = R.s - P.s, du = R.u - P.u, penS = (L + u.len) / 2 - 0.15 - Math.abs(ds), penU = (W + u.wid) / 2 - 0.1 - Math.abs(du);
   if (penS <= 0 || penU <= 0) return;
-  if (penS < penU) { const n = Math.sign(ds) || 1; P.s -= n * penS * 0.5; const rel = (P.vx - R.v) * n; if (rel > 0) { dents.hit(car, 0, 0, n, rel, 'car', [Math.max(-W / 2, Math.min(W / 2, -du / 2)), 0]); P.vx -= n * rel * 0.6; P.v = Math.abs(P.vx); shake = Math.max(shake, Math.min(0.6, rel * 0.05)); audio.hit(Math.min(0.7, 0.2 + rel * 0.04)); } }
-  else { const n = Math.sign(du) || 1; P.u -= n * penU * 0.5; const vl = P.vx * Math.sin(P.psi) + P.vy * Math.cos(P.psi); if (-vl * n > 0) { dents.hit(car, -n, 0, 0, -vl * n, 'car', [0, ds / 2]); P.vy *= 0.3; } shake = Math.max(shake, 0.25); }
+  if (penS < penU) { const n = Math.sign(ds) || 1; P.s -= n * penS * 0.5; const rel = (P.vx - R.v) * n; if (rel > 0) { P.vx -= n * rel * 0.6; P.v = Math.abs(P.vx); shake = Math.max(shake, Math.min(0.6, rel * 0.05)); audio.hit(Math.min(0.7, 0.2 + rel * 0.04)); } }
+  else { const n = Math.sign(du) || 1; P.u -= n * penU * 0.5; const vl = P.vx * Math.sin(P.psi) + P.vy * Math.cos(P.psi); if (-vl * n > 0) { P.vy *= 0.3; } shake = Math.max(shake, 0.25); }
 }
 // точки друзей на карте
 function mapFriends(fn) { if (!mp.live) return; for (const R of friends()) { const q = fn(R); if (!q) continue; const [g, x, y, r] = q; g.fillStyle = FR_COL[R.col]; g.strokeStyle = '#fff'; g.lineWidth = r / 3; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke(); } }
@@ -1907,7 +1900,7 @@ $('mp-share').onclick = async () => {
 };
 
 // ---------- физика игрока: см. physics.js ----------
-let curL = null; const DV = new THREE.Vector3(), DQ = new THREE.Quaternion();
+let curL = null;
 const OPEN = { lock: 1.35, rate: 1.6, lat: 1.6, brake: 2 };   // открытый мир: поворотливее и тормоза вдвое сильнее, чем в шашках
 function physics(dt) {
   if (P.crashed) {
@@ -1918,7 +1911,6 @@ function physics(dt) {
       P.u += (P.fvu || 0) * dt; P.fvu = (P.fvu || 0) * Math.exp(-dt * (g ? 2 : 0.2));
       const lo = ROAD.left + 1.25, hi = ROAD.right - 1.25; if (P.u < lo || P.u > hi) { P.u = Math.max(lo, Math.min(hi, P.u)); P.fvu = -(P.fvu || 0) * 0.3; }
     }
-    if (P.fly?.lastImp > 2.2) { const d = DV.set(0, -1, 0).applyQuaternion(DQ.copy(car.quaternion).invert()); if (d.y > -0.6) dents.hit(car, d.x, d.y, d.z, 2 + P.fly.lastImp * 1.5, 'roof'); P.fly.lastImp = 0; }   // перевернулась — мнёт крышу и углы
     P.v = Math.abs(P.vx); P.s += P.v * dt; return;
   }
   const f = PF(fr), L = curL;
@@ -1932,7 +1924,6 @@ function physics(dt) {
   // отбойники: удар, искры, скрежет; сильный удар — авария
   const hit = rail(P, ROAD.left + 1.25, ROAD.right - 1.25);
   if (P.u <= ROAD.left + 1.26 || P.u >= ROAD.right - 1.26) {
-    { const o = P.u < (ROAD.left + ROAD.right) / 2 ? 1 : -1, nose = Math.sign(-Math.sin(P.psi) * -o) || 1; if (hit > 1.7) dents.hit(car, o, 0, 0, hit * 1.2, 'wall', [0, nose * car.userData.len * 0.33]); else if (P.v > 4) dents.hit(car, o, 0, 0, 2, 'rub', [0, nose * car.userData.len * 0.2]); }
     if (hit > 13) { P.crashed = true; shake = 1.2; audio.hit(1); endRun(); launch(P, Math.min(5, 1 + hit * 0.12), (Math.random() - 0.5) * 1.2, (P.u < (ROAD.left + ROAD.right) / 2 ? 1 : -1) * Math.min(3.5, hit * 0.12), 0); wreck = Math.max(wreck, 3.6); return; }
     if (hit > 1) { shake = Math.max(shake, Math.min(1, hit * 0.08)); audio.hit(Math.min(1, 0.2 + hit * 0.06)); }
     run.scrape += dt; if (run.scrape > 0.2) { run.scrape = 0; shake = Math.max(shake, 0.25); audio.hit(0.2); }
@@ -2014,7 +2005,6 @@ function worldPhys(dt, f) {
   P.sink = !dry && f.y < SY - 1.1 ? (P.sink || 0) + dt : 0;
   if (P.sink > 1.3) { P.sink = 0; $('fade').classList.add('on'); setTimeout(() => { Object.assign(P, { vx: 0, vy: 0, v: 0, r: 0 }); WM?.spawn(P); snapCam = true; $('fade').classList.remove('on'); }, 350); toast('Машина утонула — обратно на старт'); }
   P._dt = dt; const hit = WM.collide(P, car.userData.len || 4.7, car.userData.wid || 1.9);
-  if (WM.hits) { for (const h of WM.hits) dentW(h[0], h[1], h[2], h[3], h[4], h[5]); WM.hits.length = 0; } else if (hit > 2) dents.hit(car, 0, 0, P.vx < 0 ? -1 : 1, hit, 'wall');
   if (hit > 2) { shake = Math.max(shake, Math.min(1, hit * 0.06)); audio.hit(Math.min(1, 0.2 + hit * 0.05)); run.combo = 0; run.mult = 1; run.dr = 0; }
   P.v = Math.abs(P.vx);
 }
@@ -2025,9 +2015,6 @@ const NPC_MASS = { car: 1.4, suv: 2.1, pickup: 2.4, van: 2.6, truck: 7, semi: 16
 const CRASH_V = 14;   // м/с разницы скоростей в момент удара
 const LAUNCH_V = 8;   // с какой разницы скоростей NPC подбрасывает
 let bumpT = 0;
-// вмятина: wx, wz — в какую сторону от машины препятствие (мир), dx, dz — где точка удара относительно центра машины
-const dents = new Dents(); let dentVer = 0, dentT = 0;
-function dentW(wx, wz, v, kind, dx, dz) { const fx = Math.sin(P.psi), fz = Math.cos(P.psi); dents.hit(car, wx * fz - wz * fx, 0, wx * fx + wz * fz, v, kind, dx == null ? null : [dx * fz - dz * fx, dx * fx + dz * fz]); }
 function contacts(dt) {
   bumpT -= dt;
   const L = car.userData.len, W = car.userData.wid, m1 = 1.7, cs = Math.cos(P.psi), sn = Math.sin(P.psi);
@@ -2042,7 +2029,6 @@ function contacts(dt) {
       const n = Math.sign(ds) || 1, closing = (v1 - v2) * n;
       P.s -= n * penS * m2 / M; c.s += n * penS * m1 / M;     // раздвигаем, лёгкий сдвигается больше
       if (closing <= 0.3) continue;
-      { const a = Math.max(-W / 2, du - c.wid / 2), b = Math.min(W / 2, du + c.wid / 2); dents.hit(car, -du * 0.12, 0, n * Math.sign(cs || 1), closing * Math.min(1.15, 0.5 + m2 / 3), 'car', [-(a + b) / 2, 0]); }
       if (!P.crashed && closing > CRASH_V) { P.crashed = true; shake = 1.2; audio.hit(1); endRun(); }
       const e = P.crashed ? 0.15 : 0.35, mv = m1 * v1 + m2 * v2;
       const n1 = (mv - m2 * e * (v1 - v2)) / M, n2 = (mv + m1 * e * (v1 - v2)) / M;
@@ -2076,7 +2062,6 @@ function contacts(dt) {
       const n = Math.sign(du) || 1;
       P.u -= n * penU * m2 / M; c.u += n * penU * m1 / M; if (!c.fly) c.hitT = Math.max(c.hitT || 0, 0.8);
       const vl = P.vx * sn + P.vy * cs, into = -vl * n;              // скорость игрока в сторону NPC
-      { const a = Math.max(-L / 2, ds - c.len / 2), b = Math.min(L / 2, ds + c.len / 2), q = into > 1.7; if (q || Math.abs(v1 - v2) > 3) dents.hit(car, -n, 0, 0, q ? into : 2, q ? 'car' : 'rub', [0, (a + b) / 2]); }
       if (c.fly) { c.fly.vu += n * Math.max(0, into) * m1 / M; continue; }
       if (into > 7) {   // таран в бок: NPC опрокидывается от удара
         const sq = Math.sqrt(1.6 / m2), k = into - 5;
@@ -2668,7 +2653,7 @@ function frame() {
     camera.fov = 42; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(null, false);
   } else if (!playing && $('over').hidden) {
     // меню: машина в гараже на поворотном подиуме; трасса тем временем подгружается у точки старта
-    inGarage = true; if (dents.L.length) dents.clear(car);   // в гараже машину чинят
+    inGarage = true;
     P.v = P.vx = P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; if (worldReady) road.update(P.s); updateBounce(dt); placePlayer(dt);
     showroom.idle += dt; if (!showroom.drag && showroom.idle > 3 && !tuning) showroom.yaw += dt * 0.22;
     tickDriver(dt, false, 0); garage.yaw = showroom.yaw; garage.place(car); updateBounce(dt); car.userData.body.rotation.x = bounce.pitch;
@@ -2694,7 +2679,6 @@ function frame() {
   renderPass.scene = tvNow ? tv.scene : medNow ? med.scene : inGarage ? garage.scene : scene; renderPass.camera = tvNow ? tv.camera : medNow ? med.camera : camera;
   const SC = renderPass.scene; if (SC === scene || medNow) { npcLights(SC, [traffic.group, med?.traffic.group]); for (const c of SC.children) c.matrixWorldAutoUpdate = c.visible; }   // спрятанные миры не пересчитываются
   if (car && !car.userData.slim === !inGarage) slimShadow(!inGarage); inGarage = false; tvNow = false; medNow = false;
-  dentSync(car); for (const R of remotes.values()) if (R.mesh?.visible) dentSync(R.mesh);
   const mir = drawMirrors(renderer, scene, camera, car, SC === scene && playing && !cine && !!CAMS[save.cam]?.seat); if (mir) scene.matrixWorldAutoUpdate = false;   // матрицы уже посчитаны для зеркала
   composer.render(); scene.matrixWorldAutoUpdate = true;
 }
@@ -2954,5 +2938,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { duo = new URLSearchParams(location.search).get('m') === 'city' ? 'city' : 'run'; $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), cont: dt => contacts(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { dents, tune: { look: applyLook, carbon: applyCarbon, plate: setPlate, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, remoteOf, remoteCar, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { tune: { look: applyLook, carbon: applyCarbon, plate: setPlate, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, remoteOf, remoteCar, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })().catch(e => { console.error(e); window.__bootSay?.('Ошибка запуска: ' + (e && e.message || e)); });
