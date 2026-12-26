@@ -1,7 +1,8 @@
 // Амирсой — жизнь на склонах: лыжники и сноубордисты едут по трассам, вешки и таблички трасс, сетки, снежные пушки, ратрак, квадроциклы.
 import * as THREE from 'three';
 import { Geo, bar, box, cyl, frAt, rng, tube } from '../tc/kit.js';
-import { raw } from '../me/props.js';
+import { riders } from './riders.js';
+import { PANO, seated } from './lifts.js';
 import { SNOW, TRIM } from './kit.js';
 
 const COL = [0x2f9e44, 0x1f6fd0, 0xd0202a, 0x17181a, 0xe08a1a], NAME = ['НОВИЧКИ', 'ЛЁГКАЯ', 'СРЕДНЯЯ', 'СЛОЖНАЯ', 'ФРИРАЙД'];
@@ -17,8 +18,11 @@ function banks(D) {
   for (const c of R.CH) { if (c.t !== 'amr') continue; const P = c.p; for (const sd of [1, -1]) { let run = [], last = -9; const end = () => { if (run.length > 2) { const G = D.part('bank' + (no++ >> 3)).core; G.s('amS', SNOW); const n = run.length, V = run.map((q, i) => { const k = Math.min(1, i / 2, (n - 1 - i) / 2), h = (0.42 + q[6] * 0.42) * k + 0.02, a = q[4], b = q[5]; return [[0, 0.02 - 0.3], [0.1, h * 0.62], [0.42, h], [0.95, h * 0.86], [1.9, h * 0.1 - 0.25]].map(([d, y], j) => G.v(q[0] + a * d, (j > 3 ? D.h(q[0] + a * d, q[2] + b * d) - 0.12 : q[1] + y), q[2] + b * d, ...[[-a * 0.95, 0.3, -b * 0.95], [-a * 0.7, 0.7, -b * 0.7], [-a * 0.15, 0.98, -b * 0.15], [a * 0.3, 0.95, b * 0.3], [a * 0.45, 0.89, b * 0.45]][j], i, d)); }); for (let i = 0; i + 1 < n; i++) for (let j = 0; j < 4; j++) { const A = V[i][j], B = V[i][j + 1], C = V[i + 1][j + 1], E = V[i + 1][j]; sd > 0 ? (G.t(A, E, C), G.t(A, C, B)) : (G.t(A, C, E), G.t(A, B, C)); } } run = []; };
     for (const q of P) { if (q.s - last < 3) continue; last = q.s; const nx = -q.dz * sd, nz = q.dx * sd, w = 4.15, x = q.x + nx * w, z = q.z + nz * w; if (q.br || !D.hit(q.x, q.z) || q.y < 4 || near(x + nx * 1.1, z + nz * 1.1) || D.cls(x + nx, z + nz)) { end(); continue; } run.push([x, q.y, z, 0, nx, nz, r()]); } end(); } }
 }
+// спуски под новой канаткой и по большому склону
+const SPARE = [['Panorama', 1, [[1592, -1250], [1540, -1330], [1475, -1430], [1440, -1530], [1500, -1620], [1470, -1740], [1395, -1850], [1330, -1930], [1310, -2060], [1345, -2190], [1350, -2300]]], ['Panorama', 2, [[1580, -1240], [1650, -1340], [1625, -1460], [1560, -1560], [1610, -1690], [1540, -1800], [1450, -1880], [1420, -1990], [1400, -2110], [1385, -2230], [1360, -2310]]], ['Panorama', 1, [[1560, -1270], [1450, -1290], [1370, -1390], [1330, -1500], [1290, -1620], [1270, -1740], [1240, -1840], [1285, -1950], [1290, -2060], [1330, -2180], [1340, -2290]]]];
+const curve = Q => { const o = []; for (let i = 0; i + 1 < Q.length; i++) { const a = Q[Math.max(0, i - 1)], b = Q[i], c = Q[i + 1], d = Q[Math.min(Q.length - 1, i + 2)]; for (let k = 0; k < 6; k++) { const t = k / 6, f = j => 0.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t * t * t); o.push([f(0), f(1)]); } } o.push(Q[Q.length - 1]); return o; };
 export function slopes(D) {
-  banks(D);
+  banks(D); D.j.pis = [...D.j.pis.filter(p => !p.x), ...SPARE.map(([n, c, q]) => ({ n, c, w: 26, q: curve(q), x: 1 }))];
   const J = D.j, r = rng(4242), h = (x, z) => D.h(x, z), inn = (x, z) => x < 2226 && z > -3160, N = [[], [], [], [], []], B = [];
   // трассы сглажены; по краям вешки цвета трассы, наверху — таблица с названием
   J.pis.forEach((p, k) => {
@@ -37,17 +41,11 @@ export function slopes(D) {
   // у проката: стойки с лыжами, квадроциклы, столики
   const F = D.hubF, W = D.hubW, y = J.yP + 0.06, Rk = [], Qd = []; if (F) { for (let i = 0; i < 6; i++) { const q = F.p(W * (0.18 + i * 0.075), 0, 4.2); Rk.push([q[0], y, q[2], Math.atan2(F.nx, F.nz)]); D.circ.push([q[0], q[2], 0.9, y - 1, 2.5]); } for (let i = 0; i < 5; i++) { const q = F.p(W * 0.12 - i * 2.2 - 3, 0, 9.5); Qd.push([q[0], y, q[2], Math.atan2(F.nx, F.nz) + 0.3]); D.solid(q[0], q[2], 1.2, 2.1, Math.atan2(F.nx, F.nz) + 0.3, y, 1.6); } for (let i = 0; i < 7; i++) { const q = F.p(W * 0.6 + (i % 4) * 4.6, 0, 7 + (i >> 2) * 4); D.tab.push([q[0], y, q[2], r() * 0.4 + Math.atan2(F.nx, F.nz)]); } } D.many(rackG(), D.fm, Rk, 170); D.kit('quad', Qd, 220); D.many(tabG(), D.fm, D.tab, 190); for (const t of D.tab) D.circ.push([t[0], t[2], 0.9, t[1] - 0.5, 1.3]);
   // люди на площади
-  for (let i = 0; i < 26 && F; i++) { const q = F.p(W * r(), 0, 5 + r() * 26); if (D.cls(q[0], q[2])) D.stand.push([q[0], y, q[2], r() * 6.28, ['idle0', 'look', 'text', 'photo', 'wait']]); }
-  riders(D, J.pis.filter(p => p.c < 4 && p.L > 150), r);
-}
-// катающиеся: едут по трассе змейкой с наклоном в повороте, внизу — снова наверх
-function riders(D, P, r) {
-  const parts = raw('amkit', 'rider'); if (!parts?.length) return; const L = [], n = 46, tot = P.reduce((q, p) => q + p.L, 0); for (const p of P) for (let k = Math.max(1, Math.round(p.L / tot * n)); k--;) L.push({ p, o: r() * p.L, v: 7 + r() * 5, a: Math.min(p.w * 0.36, 9), w: 26 + r() * 16, f: r() * 6.28 });
-  const mk = (g, m) => { const I = new THREE.InstancedMesh(g, m, L.length); I.frustumCulled = false; I.castShadow = I.receiveShadow = true; I.count = 0; I.instanceMatrix.setUsage(THREE.DynamicDrawUsage); D.moving.add(I); return I; }, bd = new THREE.Box3(); for (const [g] of parts) { g.computeBoundingBox(); bd.union(g.boundingBox); } const M = parts.map(([g, m]) => { const q = g.clone(); q.translate(-(bd.min.x + bd.max.x) / 2, -bd.min.y + 0.04, -(bd.min.z + bd.max.z) / 2); q.rotateY(Math.PI / 2); return mk(q, m); }); M.push(mk(boardG().geo(), D.fm));
-  const C = [0xffffff, 0xff9c8a, 0x9cc4ff, 0xffe08a, 0xa8f0b4, 0xd8b0ff, 0xb9c2cc].map(c => new THREE.Color(c)), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), V = new THREE.Vector3(), O = new THREE.Vector3(1, 1, 1), X = new THREE.Matrix4(); void C;
-  D.tickers.push((t, night, c, w) => {
-    let a = 0; const pos = (u, s) => { const [x, z, dx, dz] = u.p.at(s), k = Math.sin(s / u.w * 6.2832 / 2 + u.f) * u.a; return [x - dz * k, z + dx * k]; };
-    if (night < 0.9) for (const u of L) { const s = (u.o + t * u.v) % (u.p.L - 4), [x, z] = pos(u, s), d2 = (x - c.x) ** 2 + (z - c.z) ** 2; if (d2 > 78400 || x > 2228 || z < -3164 || w && d2 > 400 && (x - c.x) * w.dx + (z - c.z) * w.dz < -4) continue; const [x1, z1] = pos(u, s + 1.5), y = D.h(x, z), y1 = D.h(x1, z1), l = Math.hypot(x1 - x, z1 - z) || 1; e.set(-Math.atan2(y1 - y, l), Math.atan2(x1 - x, z1 - z), Math.cos(s / u.w * 3.1416 + u.f + 1.57) * 0.34); X.compose(V.set(x, y, z), q.setFromEuler(e), O); for (const I of M) X.toArray(I.instanceMatrix.array, a * 16); a++; }
-    for (const I of M) { I.count = a; I.visible = a > 0; if (a) { I.instanceMatrix.clearUpdateRanges(); I.instanceMatrix.addUpdateRange(0, a * 16); I.instanceMatrix.needsUpdate = true; } }
-  });
+  D.waiting = []; const wait1 = (X, Z, a) => D.waiting.push({ x: X, z: Z, a, y: Math.max(h(X, Z), D.y(X, Z) ?? -99) });
+  // у подъёмников: очередь на посадку и те, кто собирается вниз
+  const crowd = (x, z, rx, n, R) => { for (let i = 0, k = 0; k < n && i < n * 6; i++) { const a = r() * 6.28, q = 3.5 + r() * R, X = x + Math.cos(a) * q, Z = z + Math.sin(a) * q; if (!inn(X, Z) || D.box.some(b => Math.hypot(b[0] - X, b[1] - Z) < Math.hypot(b[2], b[3]) + 0.4) || D.waiting.some(s => Math.hypot(s.x - X, s.z - Z) < 1.1)) continue; wait1(X, Z, Math.atan2(x - X, z - Z) + (r() - 0.5) * 2); k++; } };
+  crowd(J.lifts.prima[0] - 6, J.lifts.prima[1] - 16, 0, 20, 9); crowd(J.lifts.chalet[2], J.lifts.chalet[3], 0, 12, 9); crowd(J.lifts.chalet[0], J.lifts.chalet[1], 0, 10, 9); crowd(PANO[0], PANO[1], 0, 16, 10); crowd(PANO[2], PANO[3], 0, 8, 9); for (const [x0, z0, x1, z1] of J.lifts.carpets) { crowd(x0, z0, 0, 9, 7); crowd(x1, z1, 0, 8, 7); }
+  for (let i = 0; i < 95 && F; i++) { const q = F.p(W * r(), 0, 5 + r() * 26); if (!D.cls(q[0], q[2])) continue; if (i % 2) wait1(q[0], q[2], r() * 6.28); else D.stand.push([q[0], y, q[2], r() * 6.28, ['idle0', 'look', 'text', 'photo', 'wait']]); }
+  D.ropes = J.lifts.carpets.map(([x0, z0, x1, z1]) => { const up = h(x1, z1) > h(x0, z0), a = up ? [x0, z0] : [x1, z1], b = up ? [x1, z1] : [x0, z0], L = Math.hypot(x1 - x0, z1 - z0); return { L, w: 1, at: s => [a[0] + (b[0] - a[0]) * s / L, a[1] + (b[1] - a[1]) * s / L, (b[0] - a[0]) / L, (b[1] - a[1]) / L] }; });
+  riders(D, J.pis.filter(p => p.c < 4 && p.L > 90), r, boardG); seated(D);
 }

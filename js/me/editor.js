@@ -808,7 +808,7 @@ export class MapEditor {
   async serialize() {
     const T = this.ter, H = T.packH(), D = new Int16Array(N2);
     for (let j = 0; j < NV; j++) { let prev = 0; for (let i = 0; i < NV; i++) { const k = j * NV + i; D[k] = H[k] - prev; prev = H[k]; } }   // разности по строкам — сжимаются лучше
-    const objs = [...this.objs.list.values()].map(o => [o.i, o.k, Math.round(o.x * 10) / 10, Math.round(o.z * 10) / 10, Math.round(o.r * 1000) / 1000, o.s, o.w, o.d, o.f, Math.round(o.sc * 100) / 100, o.v || 0, ...(o.t != null ? [o.t] : [])]);
+    const objs = [...this.objs.list.values()].filter(o => !o.tmp).map(o => [o.i, o.k, Math.round(o.x * 10) / 10, Math.round(o.z * 10) / 10, Math.round(o.r * 1000) / 1000, o.s, o.w, o.d, o.f, Math.round(o.sc * 100) / 100, o.v || 0, ...(o.t != null ? [o.t] : [])]);
     return { v: 2, app: APP2, name: this.name, saved: new Date().toISOString(), map: { size: (NV - 1) * 4, grid: 4, n: NV, x0: GX, z0: GZ, water: 0, heightUnit: 0.1, h: 'deflate-raw int16, row deltas', p: 'deflate-raw uint8 x4: rock, grassrock, dry, sand' },
       legend: { objs: '[id, kind, x, z, rotY, seed, w, d, floors, scale, variant, text?]; fields (kinds a_*): w, d — full size in units of 4 m', nodes: '[id, x, z, trafficLight]', edges: '[id, nodeA, nodeB, type, lamps, tunnel?, bridgeStyle? (1 beam, 2 arch, 3 suspension, 4 cable-stayed, 5 truss, 6 stone viaduct), bridgeHeight?]', kinds: Object.fromEntries([...Object.entries(BLD).map(([k, b]) => [k, b.name]), ...Object.entries(NAT).map(([k, b]) => [k, b.name]), ...Object.entries(PROP).map(([k, b]) => [k, b.n]), ...Object.entries(RT).map(([k, b]) => [k, b.name])]) },
       stats: this.stats(), cam: [Math.round(this.cam.x), Math.round(this.cam.z), Math.round(this.cam.dist), +this.cam.yaw.toFixed(2), +this.cam.pitch.toFixed(2), this.cam.top ? 1 : 0, +this.cam.p3.toFixed(2)],
@@ -818,12 +818,14 @@ export class MapEditor {
     if (!isMap(d)) throw new Error('не тот файл');
     this.loading = true; try {
       const [q, g] = await this.norm(d); this.tc?.dispose(); this.tc = null; this.hasTc = this.slot === 'city' && !!q.tc; this.hasPf = this.hasTc && !!q.pf; this.hasDu = this.hasTc && !!q.du; this.hasAm = this.hasTc && !!q.am; if (this.hasTc) this.tc = new District(this, (await this.tash()).tc); if (this.hasPf) this.tc.subs.push(new Pf(this, await this.pfd())); if (this.hasDu) this.tc.subs.push(new Du(this, await this.dud())); if (this.hasAm) this.tc.subs.push(new Am(this, await this.amd()));
-      await this.apply0(q, g); if (!!q.tc !== !!d.tc || !!q.mir !== !!d.mir || !!q.pf !== !!d.pf || !!q.du !== !!d.du || !!q.am !== !!d.am) this.tcN = d.tc ? 2 : 1; if (this.hasTc) await this.tc.build(); return q;
+      await this.apply0(q, g); if (!!q.tc !== !!d.tc || !!q.mir !== !!d.mir || !!q.pf !== !!d.pf || !!q.du !== !!d.du || !!q.am !== !!d.am) this.tcN = d.tc ? 2 : 1; if (this.hasTc) { await this.tc.build(); this.zoneSigns(); } return q;
     } finally { this.loading = false; this.graphDirty = true; }
   }
   // данные района Ташкент-Сити: одни и те же для отдельной карты и для города
   tash() { return this.tj ||= (async () => { for (let k = 0; ; k++) try { const [a, b] = await Promise.all([bundled('tashkent'), bundled('mirabad')]); return merge(JSON.parse(a), JSON.parse(b)); } catch (e) { if (k > 1) { this.tj = null; e.net = true; throw e; } await new Promise(r => setTimeout(r, 800)); } })(); }
   // город из прежнего файла: на месте мини-города встаёт Ташкент-Сити, город переезжает на большую карту. Совсем старый файл сначала доводится до последней версии
+  // знаки в районах
+  zoneSigns() { try { const T = this.tc, zone = c => { if (c.z || c.t === 'dbl' || c.t === 'amr') return true; const p = c.p[c.p.length >> 1], s = T.sub(p.x, p.z); return !!s && s.id !== 'pf'; }; signsUp(this, { PROP, NAT, BLD, kitReady, kitOf, dims }, zone); const add = o => { if (PROP[o.k] && !kitReady(PROP[o.k])) this.needKit(kitOf(PROP[o.k])); this.objs.add({ i: this.oid++, tmp: 1, ...o }); }; for (const s of T.subs) s.extra?.(add); } catch (e) { console.warn('знаки', e); } }
   async norm(d) { let [q, g] = await this.norm1(d); if (this.slot !== 'city' || !q.tc) return [q, g]; if (!q.pf) [q, g] = pfUp(q, g || await land(q), await this.pfd()); if (!q.du) [q, g] = duUp(q, g || await land(q), await this.dud()); if (!q.am) [q, g] = amUp(q, g || await land(q), await this.amd()); return [q, g]; }   // на месте двух островов встаёт Портофино, на северо-востоке — Дубай
   pfd() { return this.pj ||= (async () => { for (let k = 0; ; k++) try { return await pfOpen(JSON.parse(await bundled('portofino'))); } catch (e) { if (k > 1) { this.pj = null; e.net = true; throw e; } await new Promise(r => setTimeout(r, 800)); } })(); }
   dud() { return this.dj ||= (async () => { for (let k = 0; ; k++) try { return await duOpen(JSON.parse(await bundled('dubai'))); } catch (e) { if (k > 1) { this.dj = null; e.net = true; throw e; } await new Promise(r => setTimeout(r, 800)); } })(); }

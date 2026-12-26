@@ -27,11 +27,11 @@ function mains(n) { const A = n.L, k = l => RANK[l.e.t] ?? 0, top = Math.max(...
 
 // ---------- вдоль дороги. o: na, nb — перекрёстки на концах (или null), la, lb — их въезды, yc — жёлтая осевая, pk — у обочин стоят машины ----------
 export function chainMarks(M, p, R, o) {
-  const len = p[p.length - 1].s, hw = R.hwC, md = R.med, n = lanesOf(R), lw = R.cw / n, C = o.yc ? Y : W, city = R.city, za = o.na ? 4.9 : 0, zb = o.nb ? 4.9 : 0, s0 = za, s1 = len - zb; if (len < 1) return;
-  const line = (u, a, b, w = 0.15, c = W) => { a = Math.max(a, 0); b = Math.min(b, len); if (b - a > 0.4) rib(M, cutP(p, a, b), u - w / 2, H, u + w / 2, H, { f: 'u', c }); };
+  const len = p[p.length - 1].s, hw = R.hwC, md = R.med, n = lanesOf(R), lw = R.cw / n, C = o.yc ? Y : W, city = R.city, z = o.yc ? 1 : 1.4, za = o.na ? 4.9 : 0, zb = o.nb ? 4.9 : 0, s0 = za, s1 = len - zb; if (len < 1) return;
+  const line = (u, a, b, w = 0.15, c = W) => { a = Math.max(a, 0); b = Math.min(b, len); if (w < 0.3) w *= z; if (b - a > 0.4) rib(M, cutP(p, a, b), u - w / 2, H, u + w / 2, H, { f: 'u', c }); };
   const dash = (u, a, b, d, g, w = 0.15, c = W) => { const m = Math.floor((b - a + g) / (d + g)); if (m < 1) return; const e = (b - a - m * d) / Math.max(1, m), k = m > 1 ? (b - a - d) / (m - 1) : 0; for (let i = 0; i < m; i++) { const s = m > 1 ? a + i * k : a + e / 2; line(u, s, s + d, w, c); } };
   if (R.drag) { line(0, s0, s1, 0.22); for (const e of [-1, 1]) line(e * (hw - 0.25), s0, s1, 0.25); return; }
-  const Z = Math.min(city ? (n > 1 ? 24 : 14) : 34, (s1 - s0) * 0.42), D = R.city ? [3, 6] : n > 1 ? [6, 12] : [4, 8], zA = o.na ? Z : 0, zB = o.nb ? Z : 0;
+  const Z = Math.min(city ? (n > 1 ? 24 : 14) : 34, (s1 - s0) * 0.42), D = R.city ? o.yc ? [3, 6] : [4, 4.5] : n > 1 ? [6, 12] : [4, 8], zA = o.na ? Z : 0, zB = o.nb ? Z : 0;
   // осевая: на прямой прерывистая, у перекрёстков и на крутых поворотах сплошная; четыре полосы без разделителя — двойная сплошная
   if (md === 0) {
     if (n > 1) for (const e of [-0.14, 0.14]) line(e, s0, s1, 0.12, C);
@@ -51,7 +51,7 @@ export function chainMarks(M, p, R, o) {
     // стоп-линия у светофора, «уступи» — треугольники, на главной ничего не нужно
     if (tl) seg(4.35, 4.8, e * (md + 0.12 + (hw - 0.45 - md) / 2), hw - 0.6 - md, W); else if (!main) for (let b = Math.max(md, 0.15) + 0.3; b + 0.55 < hw - 0.2; b += 0.8) poly(M, F(5.1, 0), [[b, 0.7], [b + 0.55, 0.7], [b + 0.275, 0]], W);
     // стрелки по полосам — туда же, куда едет поток
-    const w = ways(J, l), k = city ? 1 : 1.35; if (n > 1 || tl) for (const t of n > 1 ? [15, 43, city ? 0 : 78] : [13]) { if (!t || len < t * k + (city ? 8 : 14)) continue; for (let i = 0; i < m; i++) { let [L, T, Q] = [w[0] && i === 0, w[1], w[2] && i === m - 1]; if (!L && !T && !Q) [L, T, Q] = w; arrow(M, F(t * k, md + lw * (i + 0.5)), T, L, Q, k); } }
+    const w = ways(J, l), k = city ? 1 : 1.35; if (n > 1 || tl) for (const t of n > 1 ? [15, 43, city ? o.yc ? 0 : 92 : 78, o.yc ? 0 : 150, o.yc ? 0 : 230] : [13]) { if (!t || len < t * k + (city ? 8 : 14)) continue; for (let i = 0; i < m; i++) { let [L, T, Q] = [w[0] && i === 0, w[1], w[2] && i === m - 1]; if (!L && !T && !Q) [L, T, Q] = w; arrow(M, F(t * k, md + lw * (i + 0.5)), T, L, Q, k); } }
   }
 }
 

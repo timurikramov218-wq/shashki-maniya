@@ -1,14 +1,14 @@
 // Амирсой — горный курорт в Чаткальских горах: гора, снег, трассы, канатки, шале, гостиницы. Часть района (District.subs).
 // План — OpenStreetMap (ODbL), рельеф — Terrain Tiles (SRTM), данные: maps/amirsoy.json (tools/am/gen.py). Здания — по фотографиям курорта.
 import * as THREE from 'three';
-import { Geo, inside } from '../tc/kit.js';
+import { Geo, inside, rng } from '../tc/kit.js';
 import { facMat, glsMat } from '../tc/mat.js';
 import { District } from '../tc/district.js';
 import { Signs } from '../tc/sign.js';
 import { loadKit, raw } from '../me/props.js';
 import { turned } from '../me/lod.js';
 import { EX, GX, GZ, NV, RES, clamp } from '../me/common.js';
-import { inAm } from './up.js';
+import { bays, inAm } from './up.js';
 import { village } from './houses.js';
 import { lifts } from './lifts.js';
 import { slopes } from './life.js';
@@ -25,7 +25,7 @@ export class Am {
   // мощёные места: площадь, стоянки, посадка на канатку
   pad(x, z) { for (const p of this.polys) if (x > p.b[0] && z > p.b[1] && x < p.b[2] && z < p.b[3] && inside(p.R, x, z)) return p; return null; }
   addPad(R, y) { const X = R.map(p => p[0]), Z = R.map(p => p[1]); this.polys.push({ R, y, b: [Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z)] }); }
-  cls(x, z) { return this.pad(x, z) ? 3 : 0; } y(x, z) { return this.pad(x, z)?.y; } sunk(x, z) { return !!this.pad(x, z) && [[4.5, 0], [-4.5, 0], [0, 4.5], [0, -4.5]].every(([a, b]) => this.pad(x + a, z + b)); }
+  cls(x, z) { return this.pad(x, z) ? 3 : 0; } y(x, z) { return this.pad(x, z)?.y; } sunk(x, z) { return !this.pad(x, z) ? false : [[4.5, 0], [-4.5, 0], [0, 4.5], [0, -4.5]].every(([a, b]) => this.pad(x + a, z + b)) || 2; }
   h(x, z) { return this.ed.ter.h(x, z); }
   // пятно света
   light(x, z, r = 8, c = '255,196,120', k = 0.6) { this.lights.push([x, z, r, c, k]); }
@@ -59,14 +59,17 @@ export class Am {
   async build(step) {
     this.fm = facMat(false, this.L); this.cm = facMat(true, this.L); this.gl = glsMat(); this.fm2 = facMat(false, this.L); this.fm2.side = THREE.DoubleSide; this.mats = [this.fm, this.cm, this.gl, this.fm2]; const go = async () => { this.flush(); await step('Строю Амирсой…'); };
     await loadKit('amkit').catch(() => {}); this.ridges(); await go(); for (const _ of village(this)) await go(); lifts(this); await go(); slopes(this); this.flush(); this.pack();
-    this.ledM = this.mesh(this.led, this.fm, false); this.led = null; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); for (const G of this.signs.C.values()) this.nearMesh(G, this.fm, 170, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); this.rest(); if (sg) this.nearG.add(sg); if (this.moving) this.nearG.add(this.moving); this.D.group.add(this.group); this.group.updateMatrixWorld(true);
+    this.ledM = this.mesh(this.led, this.fm, false); this.led = null; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); for (const G of this.signs.C.values()) this.nearMesh(G, this.fm, 170, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); this.rest(); if (sg) this.nearG.add(sg); if (this.moving) this.group.add(this.moving); this.D.group.add(this.group); this.group.updateMatrixWorld(true);
   }
   get D() { return this.ed.tc; }
   refresh(E, cam, w, night, t) {
     const c = cam.position, far = this.gap(c) > SLEEP; if (far !== this.asleep) { this.asleep = this.far = far; this.nearG.visible = !far; this.ey = null; } if (this.ledM) this.ledM.visible = night > 0.03;
     if (!this.ey || Math.hypot(c.x - this.ey.x, c.y - this.ey.y, c.z - this.ey.z) > (far ? 40 : 3) || !far && turned(w, this.ew)) { this.ey = { x: c.x, y: c.y, z: c.z }; this.ew = w; if (!far) this.sift(c, w); this.thinOut(c); for (const [m, b, r] of far ? this.nearF : this.near) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), d2 = dx * dx + dy * dy + dz * dz, q = m.visible ? r * 1.06 : r; m.visible = d2 < q * q; } }
-    if (!far) for (const f of this.tickers) f(t, night, c, w);
+    if (!far) for (const f of this.tickers) f(t, night, c, w); const mv = this.gap(c) < 1500; if (this.moving.visible !== mv) this.moving.visible = mv; if (mv && (!far || (this.fr = (this.fr || 0) + 1) % 3 === 0)) for (const f of this.movers) f(t, night, c, w);
   }
+  // машины гостей: свободные места на стоянках
+  extra(add) { const r = rng(37), K = ['m_suv', 'm_bmw4', 'm_octa', 'm_golf', 'm_cruze', 'm_ceed', 'm_wagon', 'm_maz3', 'm_free']; for (const [q] of this.j.park) { const O = [...this.ed.objs.list.values()].filter(o => o.k.startsWith('m_') && this.has(o.x, o.z)); for (const [x, z, a] of bays(q)) if (r() < 0.75 && !O.some(o => Math.hypot(o.x - x, o.z - z) < 2.3)) add({ k: K[r() * K.length | 0], x, z, r: a + (r() < 0.4 ? Math.PI : 0), s: 0, w: 0, d: 0, f: 0, sc: 1, v: r() * 5 | 0 }); } }
+  has(x, z) { return this.rings.some(R => inside(R, x, z)); }
   dispose() { if (this.ed.ter.snow === this.sn) this.ed.ter.snow = null; this.ed.ter.U.uAk.value = 0; this.ed.ter.U.uAL.value = null; this.far0?.parent?.remove(this.far0); this.far0?.geometry.dispose(); this.group.parent?.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); for (const m of this.mats || []) m.dispose(); this.signs.dispose(); this.lmT?.dispose(); this.near = []; }
 }
 for (const k of ['mesh', 'nearMesh', 'part', 'flush', 'many', 'hide1', 'sift', 'pack', 'gap', 'rest', 'thinOut']) Am.prototype[k] = District.prototype[k];

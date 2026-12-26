@@ -7,5 +7,7 @@
 {"n":"mast","f":"afd305cd","ax":1,"len":11,"box":[-0.15,-0.44,-1.84,0.15,0.08,-1.56],"tx":512,"nx":512,"mrt":false,"cut":99,"skip":["cable","sige","Attache_Sige","pil_deco","st_bois_haut_bas","Neige","Echelle","goutire","Fenetre_Cote"]},
 {"n":"tucker","f":"d00f2fd4","ax":0,"len":5.4,"box":[-1,-0.93,-1,9,9,9],"tx":1024,"nx":512,"mrt":false,"rough":0.7,"metal":0,"cut":99,"ratio":0.035,"err":0.03},
 {"n":"quad","f":"aa9d4651","ax":2,"len":2.1,"tx":1024,"mrt":false,"cut":99,"ratio":0.5,"err":0.01},
-{"n":"rider","f":"72889fe1","ax":1,"len":1.78,"tx":1024,"nx":512,"mrt":false,"rough":0.9,"metal":0,"cut":99,"ratio":0.014,"err":0.03}
+{"n":"rider","f":"72889fe1","ax":1,"len":1.78,"tx":1024,"nx":512,"mrt":false,"rough":0.9,"metal":0,"cut":99,"ratio":0.014,"err":0.03},
+{"n":"riderM","f":"72889fe1","ax":1,"len":1.78,"tx":512,"nx":64,"mrt":false,"rough":0.9,"metal":0,"cut":99,"ratio":0.0014,"err":0.2,"slop":1500},
+{"n":"riderL","f":"72889fe1","ax":1,"len":1.78,"tx":256,"nx":64,"mrt":false,"rough":0.9,"metal":0,"cut":99,"ratio":0.0003,"err":0.6,"slop":300}
 ]

@@ -184,7 +184,7 @@ export class EdTerrain {
         if (d < 6) v = ty; else if (d < 6 + F) v = lerp(ty, h, sst(6, 6 + F, d));
         if (br) v = Math.min(v, h); if (v > Bc[k]) v = Bc[k]; }   // под мостом землю не поднимаем, но склон, который закрыл бы полотно, срезаем
       if (v < Bt[k]) v = Math.max(v, Math.min(h, Bt[k]));
-      if (this.over && this.over.sunk(GX + i * RES, GZ + j * RES)) v = Math.min(v, h - 1.6); else if (this.over?.cap) { const q = this.over.cap(i, j); if (q !== undefined) v = Math.min(v, q); }   // район со своей землёй: рельеф под ней ниже
+      const sk = this.over ? this.over.sunk(GX + i * RES, GZ + j * RES) : 0; if (sk) v = Math.min(v, h - (sk === 2 ? 0.16 : 1.6)); else if (this.over?.cap) { const q = this.over.cap(i, j); if (q !== undefined) v = Math.min(v, q); }   // район со своей землёй: рельеф под ней ниже
       D[k] = v;
     }
     // участки домов: ровно на высоте двора, вокруг — плавный откос; полотно дорог не трогаем

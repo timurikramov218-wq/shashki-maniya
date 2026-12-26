@@ -134,7 +134,7 @@ function paintMat() {
     sh.vertexShader = 'varying vec2 vWxz;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWxz = (modelMatrix * vec4(position, 1.0)).xz;');
     sh.fragmentShader = 'uniform sampler2D rdM; uniform highp sampler2DArray rdT; varying vec2 vWxz;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         { float a = texture2D(rdM, vWxz * 0.11).r, b = texture2D(rdM, vWxz * 0.73 + 0.4).r, c = texture2D(rdM, vWxz * 0.013 + 0.7).r, g = texture(rdT, vec3(vWxz / 1.9, 0.0)).r - 0.5, k = texture(rdT, vec3(vWxz.yx / 9.0, 1.0)).r;
-          float w = smoothstep(0.42, 0.66, a * 0.5 + b * 0.4 + (c - 0.5) * 0.45 + g * 0.8); w = max(w * 0.8, smoothstep(0.2, 0.6, k) * smoothstep(0.4, 0.6, c) * 0.9); diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.72, 0.98, b) * (1.0 + g * 0.35), vec3(0.066, 0.0665, 0.068) * (1.0 + g), w); }`)
+          float w = smoothstep(0.42, 0.66, a * 0.5 + b * 0.4 + (c - 0.5) * 0.45 + g * 0.8); w = max(w * 0.5, smoothstep(0.2, 0.6, k) * smoothstep(0.4, 0.6, c) * 0.5); diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.86, 1.0, b) * (1.0 + g * 0.35), vec3(0.066, 0.0665, 0.068) * (1.0 + g), w); }`)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.25));');   // разметка не слепит в свете фар
   };
   m.customProgramCacheKey = () => 'med-paint'; return m;

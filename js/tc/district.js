@@ -8,6 +8,7 @@ import { TEX, PHOTO } from '../textures.js';
 import { fogHook } from '../sky.js';
 import { buildAll } from './build.js';
 import { Pole, unlit } from '../me/poles.js';
+import { Loose } from './loose.js';
 import { Signs } from './sign.js';
 import { Beds, plant } from './beds.js';
 import { streetPlant } from './street.js';
@@ -79,7 +80,7 @@ export class District {
   // твёрдое: стены домов — общая сетка, столбики и деревянная мелочь — круги
   solid(R, v = 1) { this.fill(R, v, this.S); }
   cap(i, j) { for (const s of this.subs) { const v = s.cap?.(i, j); if (v !== undefined) return v; } return undefined; }
-  solids(put, circ) { for (const s of this.subs) s.solids(put, circ); put({ x: 0, z: 0, F: { G: this.S, q: Q, nx: NX, nz: NZ, x0: X0, z0: Z0, r: 900, h: 200 }, s: 1, c: 1, n: 0, y0: H0 - 2, y1: H0 + 60 }, 900); for (const [x, z, r, y, h, p] of this.circ) circ(x, z, r, y, h, p); for (const [x, z, r, w, d, h] of this.boxes || []) put({ x, z, hw: w / 2, hd: d / 2, c: Math.cos(r), n: Math.sin(r), y0: H0 - 1, y1: H0 + h }, Math.hypot(w, d) / 2); }
+  solids(put, circ) { for (const s of this.subs) s.solids(put, circ); put({ x: 0, z: 0, F: { G: this.S, q: Q, nx: NX, nz: NZ, x0: X0, z0: Z0, r: 900, h: 200 }, s: 1, c: 1, n: 0, y0: H0 - 2, y1: H0 + 60 }, 900); for (const [x, z, r, y, h, p] of this.circ) circ(x, z, r, y, h, p); for (const [x, z, r, w, d, h, p] of this.boxes || []) put({ x, z, hw: w / 2, hd: d / 2, c: Math.cos(r), n: Math.sin(r), y0: H0 - 1, y1: H0 + h }, Math.hypot(w, d) / 2, p); }
   start = [-70, 214, 1, 0.08];
   light(x, z, r = 9, c = '255,214,150', k = 0.5) { this.lights.push([x, z, r, c, k]); }
 
@@ -118,12 +119,14 @@ export class District {
   mesh(G, m, shadow = true) { const g = G.geo ? G.geo() : G; if (!g) return null; const q = new THREE.Mesh(g, m); q.castShadow = shadow; q.receiveShadow = true; q.matrixAutoUpdate = false; this.group.add(q); return q; }
   nearMesh(G, m, r, shadow = true) { const q = this.mesh(G, m, shadow); if (q) { q.visible = false; this.near.push([q, q.geometry.boundingBox, r]); } return q; }
   part(name) { const p = new Part(name); (this.parts ||= []).push(p); return p; }
-  flush(r = 230) { for (const p of this.parts || []) { const c = this.mesh(p.core, this.fm), n = this.nearMesh(p.near, this.fm, p.r || r), k = this.nearMesh(p.cut, this.cm, p.r || r, false), g = this.nearMesh(p.glass, this.gl, p.rg || 420, false); if (g) g.renderOrder = 1; for (const [o, t, q] of [[c, 'c', 0], [n, 'n', p.r || r], [k, 'k', p.r || r], [g, 'g', p.rg || 420]]) if (o) { o.name = p.name; if (!p.solo) this.fl.push([o, t, q]); } } this.parts = []; }
+  flush(r = 230) { for (const p of this.parts || []) { const c = this.mesh(p.core, this.fm), n = this.nearMesh(p.near, this.fm, p.r || r), k = this.nearMesh(p.cut, this.cm, p.r || r, false), g = this.nearMesh(p.glass, this.gl, p.rg || 420, false); if (g) g.renderOrder = 1; if (p.keep) for (const o of [c, n]) if (o) o.geometry.userData.keep = 1; for (const [o, t, q] of [[c, 'c', 0], [n, 'n', p.r || r], [k, 'k', p.r || r], [g, 'g', p.rg || 420]]) if (o) { o.name = p.name; if (!p.solo) this.fl.push([o, t, q]); } } this.parts = []; }
   // много одинаковых предметов: у каждого вида один список — кто в кадре и ближе r; тень — отдельным списком, только рядом. L — [x, y, z, поворот, масштаб]
   many(geo, m, L, r = 220, shadow = true) {
     const g = geo.geo ? geo.geo() : geo, n = L.length; if (!g || !n) return; const M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), S = new THREE.Vector3(), A = new Float32Array(n * 16); L.forEach((o, i) => M.compose(V.set(o[0], o[1], o[2]), q.setFromAxisAngle(Y, o[3] || 0), S.setScalar(o[4] || 1)).toArray(A, i * 16)); if (!g.boundingSphere) g.computeBoundingSphere(); const b = g.boundingSphere;
     const im = (q = g) => { const I = new THREE.InstancedMesh(q, m, n); I.count = 0; I.visible = false; I.frustumCulled = false; I.matrixAutoUpdate = false; I.receiveShadow = true; I.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(I); return I; }, I = im(), C = shadow ? caster(im()) : null; let F = null; if (g.attributes.aK && g.index) { const T = thinSort(g); if (C) lean(C, T); const e = T[THIN.length], f = T[THIN.length - 1]; if (f > 30 && f < e * 0.8 && e * n > 6e4 && r > FARD) { const q = new THREE.BufferGeometry(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(g.index); q.setDrawRange(0, f); q.boundingSphere = b; F = im(q); } } const s = { I, C, F, A, n, r, R: (b.radius + Math.hypot(b.center.x, b.center.z)) * 1.2, g, m }; this.sets.push(s); return s;
   }
+  // предмет, который можно сбить (loose.js): c — его препятствие из circ или boxes
+  loose(c, o) { const n = o.box ? 6 : 5; while (c.length < n) c.push(undefined); c[n] = new Loose(this, o); return c; }
   // один предмет из списка убрать с места или вернуть
   hide1(s, i, h) { const o = i * 16 + 13; if (h) { s.Y ||= new Map(); if (!s.Y.has(i)) { s.Y.set(i, s.A[o]); s.A[o] = -9999; } } else if (s.Y?.has(i)) { s.A[o] = s.Y.get(i); s.Y.delete(i); } this.ey = null; }
   // столбы списком: их можно сбить машиной. k — вид (poles.js), L — как в many; столб-препятствие берётся из circ или ставится новый
@@ -174,7 +177,7 @@ export class District {
   rim(x, z) { return this.sub(x, z) ? 30 : this.gap({ x, z }) > 30 ? 30 : Math.min(...this.rings.map(R => dist(R, x, z))); }
   async build() {
     this.clip(); this.split(); this.fm = facMat(); this.cm = facMat(true); this.gl = glsMat(); const t0 = performance.now(); let last = t0; const step = async (s) => { if (performance.now() - last > 60) { this.flush(); if (s) this.ed.busy(s); await new Promise(r => setTimeout(r, 0)); last = performance.now(); } };
-    this.groundMeshes(); await step('Строю Ташкент-Сити: улицы и парк…'); this.water(); await buildAll(this, step); this.flush(); this.pack(); this.ed.busy('Сажаю деревья…'); await this.green(); this.ledM = this.mesh(this.led, this.fm, false); if (this.ledM) this.ledM.name = 'led'; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); for (const G of this.signs.C.values()) this.nearMesh(G, this.fm, 170, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.lightMap(); for (const s of this.subs) await s.build(step); this.crowd = new Crowd(this, District.X); this.rest(); if (!this.group.parent) this.ed.scene.add(this.group); this.ms = Math.round(performance.now() - t0);
+    this.groundMeshes(); await step('Строю Ташкент-Сити: улицы и парк…'); this.water(); await buildAll(this, step); this.flush(); this.pack(); this.ed.busy('Сажаю деревья…'); await this.green(); this.ledM = this.mesh(this.led, this.fm, false); if (this.ledM) this.ledM.name = 'led'; if (this.signs.G.m) this.mesh(this.signs.G, this.fm, false); for (const G of this.signs.C.values()) this.nearMesh(G, this.fm, 170, false); const sg = this.signs.build(); if (sg) this.group.add(sg); this.looseM = this.group.children.filter(m => m.isMesh && !m.isInstancedMesh && m.geometry.userData.keep); if (sg) this.looseM.push(sg); if (this.beds) this.looseM.push(...this.beds.group.children.filter(m => m.name === 'клумбы')); this.lightMap(); for (const s of this.subs) await s.build(step); this.crowd = new Crowd(this, District.X); this.rest(); if (!this.group.parent) this.ed.scene.add(this.group); this.ms = Math.round(performance.now() - t0);
   }
   // сколько от точки до края района (внутри — 0)
   gap(p) { const B = this.bb ||= this.rings.map(R => R.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [1e9, 1e9, -1e9, -1e9])); let g = 1e9; for (const b of B) g = Math.min(g, Math.hypot(Math.max(b[0] - p.x, 0, p.x - b[2]), Math.max(b[1] - p.z, 0, p.z - b[3]))); return g; }
@@ -187,7 +190,7 @@ export class District {
   // в фоне), потом картинки, потом сетки. На подъезде рывков нет, а копии сеток в обычной памяти больше не нужны (потеряна видеокарта — страница открывается заново)
   prime(compile) {
     if (this.preQ) return; const off = function () { this.array = null; }, S = new Set([this.fm, this.cm, this.gl, this.gm, ...this.subs.flatMap(s => s.mats || [])]), M = new Set(); this.preQ = []; this.preT = null; this.preC = []; this.preF = compile; this.preN = 40;
-    this.group.traverse(o => { if (!o.isMesh) return; const k = o.material.uuid + (o.isInstancedMesh ? 'i' : ''); if (!M.has(k)) { M.add(k); this.preC.push(o); } if (o.isInstancedMesh || o.name === 'post' || !S.has(o.material)) return; const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); if (!globalThis.__keep) for (const a of [g.index, ...Object.values(g.attributes)]) if (a && !a.isInterleavedBufferAttribute && a.usage === THREE.StaticDrawUsage) a.onUpload(off); this.preQ.push(g); }); this.preM = this.preC.slice();
+    this.group.traverse(o => { if (!o.isMesh) return; const k = o.material.uuid + (o.isInstancedMesh ? 'i' : ''); if (!M.has(k)) { M.add(k); this.preC.push(o); } if (o.isInstancedMesh || o.name === 'post' || !S.has(o.material)) return; const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); if (!globalThis.__keep && !g.userData.keep) for (const a of [g.index, ...Object.values(g.attributes)]) if (a && !a.isInterleavedBufferAttribute && a.usage === THREE.StaticDrawUsage) a.onUpload(off); this.preQ.push(g); }); this.preM = this.preC.slice();
   }
   warm() {
     const rd = this.ed.renderer; if (this.preN-- > 0) return; if (this.preC.length) { this.preN = 2; const o = this.preC.pop(), L = o.children, k = o.visible; o.children = []; try { this.preF(o).catch(() => {}); } finally { o.children = L; o.visible = k; } return; }
