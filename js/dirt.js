@@ -47,7 +47,7 @@ export class Dirt {
   load(id) { this.id = id; const v = this.get(id) || [0, 0]; this.k = v[0]; this.m = v[1]; this.cut = 9; }
   save() { this.put(this.id, this.k > 0.01 ? [+this.k.toFixed(3), +this.m.toFixed(2)] : null); }
   drive(dt, d, off, wet) {   // d — метры за шаг
-    if (d <= 0 || d > 20) return; const lim = off ? 1 : 0.62, len = off ? (wet ? 160 : 420) : wet ? 2000 : 5200; if (this.k < lim) this.k += (lim - this.k) * (1 - Math.exp(-d / len)); this.m += ((off ? 1 : wet ? 0.45 : 0.12) - this.m) * (1 - Math.exp(-d / (off ? 300 : 9000)));
+    if (d <= 0 || d > 20) return; const lim = off ? 1 : 0.62, len = off ? (wet ? 640 : 1700) : wet ? 8000 : 21000; if (this.k < lim) this.k += (lim - this.k) * (1 - Math.exp(-d / len)); this.m += ((off ? 1 : wet ? 0.45 : 0.12) - this.m) * (1 - Math.exp(-d / (off ? 1200 : 36000)));
     if ((this.s += dt) > 5) { this.s = 0; this.save(); }
   }
   rinse(u) { this.cut = 2.3 - u * 2.7; }                       // смывается сверху вниз

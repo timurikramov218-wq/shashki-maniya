@@ -528,11 +528,11 @@ function plateTex(n) {
   const cv = document.createElement('canvas'); cv.width = 1040; cv.height = 220; const g = cv.getContext('2d');
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; let own = null, ready = false;
   const draw = () => { const f = ready ? 'PlateDIN, "Barlow Condensed", Arial, sans-serif' : '"Barlow Condensed", Arial, sans-serif'; own ? drawOwn(g, own, 2, f, drawPlate) : drawPlate(g, n, 2, f); tex.needsUpdate = true; };
-  tex.userData.set = p => { const q = p?.t ? { t: plateText(p.t), s: p.s === 'uz' ? 'uz' : 'eu' } : null; if (JSON.stringify(q) === JSON.stringify(own)) return; own = q?.t ? q : null; draw(); };
+  tex.userData.set = p => { const q = p?.t ? { t: plateText(p.t) } : null; if (JSON.stringify(q) === JSON.stringify(own)) return; own = q?.t ? q : null; draw(); };
   draw(); plateFont().then(ok => { ready = ok; draw(); });
   return tex;
 }
-const setPlate = (c, p) => c?.userData.plateTex?.userData.set(p);   // свой номер: { t: текст, s: 'uz' | 'eu' }, пусто — заводской
+const setPlate = (c, p) => c?.userData.plateTex?.userData.set(p);   // свой номер: { t: текст }, пусто — заводской
 function addPlates(c, id) {
   const P = PLATE[id], body = c.userData.body; if (!P || !body) return;
   c.updateMatrixWorld(true);
@@ -948,14 +948,13 @@ function setCarbon(view) {
   const id = save.car, C = look().cb, kg = carbonKg(C), T = TUNE[id] ||= {}; if (kg) T.cb = kg; else delete T.cb; if (!Object.values(T).some(Boolean)) delete TUNE[id];
   persist(); applyCar(id); applyCarbon(car, id, C); tuneTray(); tuneStats(); tuneMini(); mpHello(); tuner.focus(view);
 }
-// свой номер: до 9 букв и цифр, узбекский или европейский вид
+// свой номер: до 9 букв и цифр
 function numTray(box, L, add) {
-  const cur = L.plate || {}, w = document.createElement('label'), inp = document.createElement('input'); w.className = 'tx-num'; inp.value = cur.t || ''; inp.maxLength = 12; inp.placeholder = '01 A 777 AA'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('autocapitalize', 'characters'); inp.setAttribute('aria-label', 'Свой номер'); inp.enterKeyHint = 'done';
-  const put = (t, s) => { t = plateText(t); if (t) L.plate = { t, s }; else delete L.plate; persist(); setPlate(car, L.plate); mpHello(); };
-  inp.oninput = () => { const t = plateText(inp.value), auto = /^\d\d ?[A-Z]/.test(t) || /^\d\d ?\d{3} ?[A-Z]/.test(t) ? 'uz' : 'eu'; put(inp.value, L.plate?.fix ? L.plate.s : auto); marks(); };
-  for (const e of ['keydown', 'keyup']) inp.addEventListener(e, q => { q.stopPropagation(); if (e === 'keydown' && q.key === 'Enter') inp.blur(); }); inp.onblur = () => { inp.value = L.plate?.t || ''; };
-  w.append(inp); box.append(w); const B = [['uz', 'Узбекистан'], ['eu', 'Европа']].map(([s, n]) => [s, add(n, false, () => { if (!L.plate) { inp.focus(); return; } L.plate = { t: L.plate.t, s, fix: 1 }; persist(); setPlate(car, L.plate); mpHello(); marks(); }, 'tx-o')]), Z = add('Заводской', false, () => { put(''); inp.value = ''; marks(); }, 'tx-o');
-  const marks = () => { for (const [s, b] of B) { b.classList.toggle('on', L.plate?.s === s); b.setAttribute('aria-pressed', L.plate?.s === s); } Z.classList.toggle('on', !L.plate); Z.setAttribute('aria-pressed', !L.plate); }; marks();
+  const w = document.createElement('label'), inp = document.createElement('input'); w.className = 'tx-num'; inp.value = L.plate?.t || ''; inp.maxLength = 12; inp.placeholder = 'Свой номер'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('autocapitalize', 'characters'); inp.setAttribute('aria-label', 'Свой номер'); inp.enterKeyHint = 'done';
+  const put = t => { t = plateText(t); if (t) L.plate = { t }; else delete L.plate; persist(); setPlate(car, L.plate); mpHello(); mark(); };
+  inp.oninput = () => put(inp.value); inp.onblur = () => { inp.value = L.plate?.t || ''; };
+  for (const e of ['keydown', 'keyup']) inp.addEventListener(e, q => { q.stopPropagation(); if (e === 'keydown' && q.key === 'Enter') inp.blur(); });
+  w.append(inp); box.append(w); const Z = add('Заводской', false, () => { put(''); inp.value = ''; }, 'tx-o'), mark = () => { Z.classList.toggle('on', !L.plate); Z.setAttribute('aria-pressed', !L.plate); }; mark();
 }
 // мини-макет: сама машина сверху (снимок настоящей модели), нос вверх, +x машины — слева. Поверх — невидимые зоны нажатия и точки
 const MINI = { w: 168, h: 232 }; let miniT = 0;
@@ -1703,7 +1702,7 @@ function labelSprite(col) {
 }
 function remoteCar(R, id, paint, cb, pl) {
   if (!CARS[id]) id = DEF_CAR;
-  const same = R.car === id && R.mesh; R.car = id; R.paint = paint || '#f2f2ee'; R.cb = Object.fromEntries(CB_PARTS.map(([k], i) => [k, String(cb || '')[i] === '1'])); R.pl = pl && typeof pl === 'object' ? { t: String(pl.t || '').slice(0, 12), s: pl.s } : null;
+  const same = R.car === id && R.mesh; R.car = id; R.paint = paint || '#f2f2ee'; R.cb = Object.fromEntries(CB_PARTS.map(([k], i) => [k, String(cb || '')[i] === '1'])); R.pl = pl && typeof pl === 'object' ? { t: String(pl.t || '').slice(0, 12) } : null;
   if (same) { remotePaint(R); return; }
   const n = ++R.build;
   const make = () => {
