@@ -371,7 +371,7 @@ export class EdRoads {
     this.lampDirty = true;   // сами фонари рисует PropLayer
     for (const m of this.meshes) { this.group.remove(m); m.geometry.dispose(); }
     this.meshes = [];
-    const add = (g0, mat, shadow = true) => { if (!g0) return; for (const g of tiles(g0, 380)) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = shadow; m.matrixAutoUpdate = false; this.group.add(m); this.meshes.push(m); } };
+    const add = (g0, mat, shadow = true) => { if (!g0) return; for (const g of tiles(g0, 380)) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = shadow; m.matrixAutoUpdate = false; if (!shadow) m.renderOrder = 1; this.group.add(m); this.meshes.push(m); } };   // полотно и земля рисуются после домов: закрытое ими не считается зря
     add(G.asph.geo('aLamp'), this.M.asph, false); add(G.dirt.geo(), this.M.dirt, false); add(G.mark.geo(), this.M.mark, false); add(G.pave.geo(), this.bm.pave, false); add(G.trim.geo(), this.bm.trim);   // тень бордюра даёт его вертикальная грань
     add(G.grass.geo(), this.M.grass, false); add(G.gravel.geo(), this.M.gravel, false); add(G.conc.geo(), this.M.conc); add(G.pole.geo(), this.M.pole); add(G.steel.geo(), this.M.steel); add(G.stone.geo(), this.M.stone);
     for (const [g, m, sh] of parts) add(g, m, sh);

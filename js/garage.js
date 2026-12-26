@@ -104,6 +104,8 @@ export function makeGarage(renderer) {
 
   return {
     scene, yaw: 0.6,
+    // во время езды гараж не виден: зеркало пола и картинки уходят из видеопамяти (в меню вернутся сами)
+    free() { mirror.getRenderTarget().dispose(); scene.traverse(o => { for (const m of [].concat(o.material || [])) for (const k of ['map', 'normalMap', 'roughnessMap']) { const t = m[k]; if (t?.isTexture && !t.isRenderTargetTexture) t.dispose(); } }); },
     place(car) {
       car.position.set(0, 0.12, 0); car.rotation.set(0, this.yaw, 0);
       lines.rotation.y = this.yaw; ring.rotation.y = this.yaw;

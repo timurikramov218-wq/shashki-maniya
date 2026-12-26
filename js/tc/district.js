@@ -1,5 +1,6 @@
 // Ташкент-Сити — район целиком: земля (газоны, плитка, дорожки, стоянки), озеро, дома, свет ночью, столкновения.
 // Данные — maps/tashkent.json (контуры из OpenStreetMap, см. tools/tashkent/gen.py), фасады и детали — свои.
+import { decoded, touch, warm } from '../mem.js';
 import * as THREE from 'three';
 import { H0, Geo, Part, clamp, clean, cen, area, path, inside, off } from './kit.js';
 import { facMat, glsMat, gndMat, watMat, NT, TM, LM } from './mat.js';
@@ -25,7 +26,7 @@ export const LV = Object.fromEntries(Object.keys(CL).map(k => [k, H0 + LIFT[CL[k
 export const dec = (r, k = 100) => { const o = []; let x = 0, z = 0; for (let i = 0; i < r.length; i += 2) { x += r[i]; z += r[i + 1]; o.push([x / k, z / k]); } return o; };
 
 // грани по толщине: сначала крупные, в конце — тонкие; T[k] — сколько индексов у граней не тоньше THIN[k − 1] (T[THIN.length] — все)
-const THIN = [0.4, 0.2, 0.12, 0.08, 0.05, 0.035, 0.02], SHT = 5;   // SHT: в тень — грани от 5 см
+const THIN = [0.4, 0.2, 0.12, 0.08, 0.05, 0.035, 0.02], FARD = 36, SHT = 5;   // SHT: в тень — грани от 5 см
 const SLEEP = 480;   // дальше этого от края района ближние вещи и люди не нужны, м
 function thinSort(g) {
   if (g.userData.T) return g.userData.T; const I = g.index.array, P = g.attributes.position.array, n = I.length / 3, C = new Uint8Array(n), N = new Array(THIN.length + 1).fill(0), e = (a, b) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]);
@@ -96,7 +97,7 @@ export class District {
     }
     // разметка стоянок
     const y = LV.asph + 0.012; for (const [x, z, r, per] of this.d.marks) { const b = buf(N, this.tileOf([[x, z]])), s = Math.sin(r), c = Math.cos(r); b.k = [8, 0, 0, 0]; const ln = (u, v, a, e) => { const P = (m, n) => [x + s * n + c * m, y, z + c * n - s * m]; b.q(P(u - a, v - e), P(u - a, v + e), P(u + a, v + e), P(u + a, v - e), [0, 1, 0], 0, 0, 1, 1); }; if (per) { ln(-1.3, 0, 0.05, 2.4); ln(1.3, 0, 0.05, 2.4); } else { ln(-1.05, 0, 0.05, 3.2); ln(0, 3.2, 1.05, 0.05); ln(0, -3.2, 1.05, 0.05); } }
-    const m = this.gm = gndMat(); for (const b of T.values()) this.mesh(b, m, false); for (const b of N.values()) this.nearMesh(b, m, 170, false);
+    const m = this.gm = gndMat(); for (const b of T.values()) { const q = this.mesh(b, m, false); if (q) q.renderOrder = 1; } for (const b of N.values()) this.nearMesh(b, m, 170, false);
   }
   water() {
     const c = this.ed.ter.water.material.normalMap, m = this.wm = watMat(c), V = p => new THREE.Vector2(p[0], p[1]), P = [], N = [], W = [], I = [], add = (R, y, w) => { const F = THREE.ShapeUtils.triangulateShape(R[0].map(V), R.slice(1).map(h => h.map(V))), A = R.flat(), i0 = P.length / 3; A.forEach((p, i) => { P.push(p[0], y, p[1]); N.push(0, 1, 0); W.push(w(i, p), 0); }); for (const [a, b, e] of F) { const s = (A[b][0] - A[a][0]) * (A[e][1] - A[a][1]) - (A[b][1] - A[a][1]) * (A[e][0] - A[a][0]); s < 0 ? I.push(i0 + a, i0 + b, i0 + e) : I.push(i0 + a, i0 + e, i0 + b); } };
@@ -119,7 +120,7 @@ export class District {
   // много одинаковых предметов: у каждого вида один список — кто в кадре и ближе r; тень — отдельным списком, только рядом. L — [x, y, z, поворот, масштаб]
   many(geo, m, L, r = 220, shadow = true) {
     const g = geo.geo ? geo.geo() : geo, n = L.length; if (!g || !n) return; const M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), S = new THREE.Vector3(), A = new Float32Array(n * 16); L.forEach((o, i) => M.compose(V.set(o[0], o[1], o[2]), q.setFromAxisAngle(Y, o[3] || 0), S.setScalar(o[4] || 1)).toArray(A, i * 16)); if (!g.boundingSphere) g.computeBoundingSphere(); const b = g.boundingSphere;
-    const im = () => { const I = new THREE.InstancedMesh(g, m, n); I.count = 0; I.visible = false; I.frustumCulled = false; I.matrixAutoUpdate = false; I.receiveShadow = true; I.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(I); return I; }, I = im(), C = shadow ? caster(im()) : null; if (g.attributes.aK && g.index) { const T = thinSort(g); if (C) lean(C, T); } const s = { I, C, A, n, r, R: (b.radius + Math.hypot(b.center.x, b.center.z)) * 1.2, g, m }; this.sets.push(s); return s;
+    const im = (q = g) => { const I = new THREE.InstancedMesh(q, m, n); I.count = 0; I.visible = false; I.frustumCulled = false; I.matrixAutoUpdate = false; I.receiveShadow = true; I.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(I); return I; }, I = im(), C = shadow ? caster(im()) : null; let F = null; if (g.attributes.aK && g.index) { const T = thinSort(g); if (C) lean(C, T); const e = T[THIN.length], f = T[THIN.length - 1]; if (f > 30 && f < e * 0.8 && e * n > 6e4 && r > FARD) { const q = new THREE.BufferGeometry(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(g.index); q.setDrawRange(0, f); q.boundingSphere = b; F = im(q); } } const s = { I, C, F, A, n, r, R: (b.radius + Math.hypot(b.center.x, b.center.z)) * 1.2, g, m }; this.sets.push(s); return s;
   }
   // один предмет из списка убрать с места или вернуть
   hide1(s, i, h) { const o = i * 16 + 13; if (h) { s.Y ||= new Map(); if (!s.Y.has(i)) { s.Y.set(i, s.A[o]); s.A[o] = -9999; } } else if (s.Y?.has(i)) { s.A[o] = s.Y.get(i); s.Y.delete(i); } this.ey = null; }
@@ -135,8 +136,8 @@ export class District {
   }
   // списки заново, когда камера сдвинулась или повернулась
   sift(p, w) {
-    for (const s of this.sets) { const { A, n, r, R, I, C } = s, M = I.instanceMatrix.array, K = C?.instanceMatrix.array, r2 = r * r, s2 = (68 + R) ** 2; let a = 0, c = 0; for (let i = 0; i < n; i++) { const o = i * 16, x = A[o + 12], z = A[o + 14], d = (x - p.x) ** 2 + (z - p.z) ** 2 + (A[o + 13] - p.y) ** 2; if (d > r2 && d > s2) continue; if (K && d < s2) { for (let k = 0; k < 16; k++) K[c * 16 + k] = A[o + k]; c++; } if (d < r2 && (d < 64 || seen(w, x, z, R + 1.5))) { for (let k = 0; k < 16; k++) M[a * 16 + k] = A[o + k]; a++; } }
-      I.count = a; I.visible = a > 0; if (a) upd(I.instanceMatrix, a * 16); if (C) { C.count = c; C.userData.on = c > 0; if (c) upd(C.instanceMatrix, c * 16); } }
+    for (const s of this.sets) { const { A, n, r, R, I, C, F } = s, M = I.instanceMatrix.array, K = C?.instanceMatrix.array, H = F?.instanceMatrix.array, r2 = r * r, s2 = (68 + R) ** 2, f2 = H ? (FARD + R) ** 2 : 1e12; let a = 0, c = 0, f = 0; for (let i = 0; i < n; i++) { const o = i * 16, x = A[o + 12], z = A[o + 14], d = (x - p.x) ** 2 + (z - p.z) ** 2 + (A[o + 13] - p.y) ** 2; if (d > r2 && d > s2) continue; if (K && d < s2) { for (let k = 0; k < 16; k++) K[c * 16 + k] = A[o + k]; c++; } if (d < r2 && (d < 64 || seen(w, x, z, R + 1.5))) { if (d > f2) { for (let k = 0; k < 16; k++) H[f * 16 + k] = A[o + k]; f++; } else { for (let k = 0; k < 16; k++) M[a * 16 + k] = A[o + k]; a++; } } }
+      I.count = a; I.visible = a > 0; if (a) upd(I.instanceMatrix, a * 16); if (F) { F.count = f; F.visible = f > 0; if (f) upd(F.instanceMatrix, f * 16); } if (C) { C.count = c; C.userData.on = c > 0; if (c) upd(C.instanceMatrix, c * 16); } }
   }
   // небольшие дома одного квартала — одной сеткой: меньше вызовов отрисовки, картинка та же
   pack() {
@@ -177,7 +178,7 @@ export class District {
   gap(p) { const B = this.bb ||= this.rings.map(R => R.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [1e9, 1e9, -1e9, -1e9])); let g = 1e9; for (const b of B) g = Math.min(g, Math.hypot(Math.max(b[0] - p.x, 0, p.x - b[2]), Math.max(b[1] - p.z, 0, p.z - b[3]))); return g; }
   // всё, что видно только вблизи, — одной группой: издалека она выключена целиком. Сетки района стоят на месте — их положение не пересчитывается каждый кадр
   rest() {
-    const G = this.nearG = new THREE.Group(); this.nearF = this.near.filter(e => e[2] >= SLEEP); for (const [m, , r] of this.near) if (r < SLEEP) G.add(m); for (const s of this.sets) { G.add(s.I); if (s.C) G.add(s.C); } if (this.beds) G.add(this.beds.group); this.group.add(G); this.group.updateMatrixWorld(true);
+    const G = this.nearG = new THREE.Group(); this.nearF = this.near.filter(e => e[2] >= SLEEP); for (const [m, , r] of this.near) if (r < SLEEP) G.add(m); for (const s of this.sets) { G.add(s.I); if (s.F) G.add(s.F); if (s.C) G.add(s.C); } if (this.beds) G.add(this.beds.group); this.group.add(G); this.group.updateMatrixWorld(true);
     this.group.traverse(o => { if (o.isMesh && o.name !== 'post' && !o.matrixAutoUpdate) o.matrixWorldAutoUpdate = false; });
   }
   // Всё, что понадобится у района, уходит в видеокарту заранее и по одной вещи за кадр, пока до него ещё ехать: сначала шейдеры (их видеокарта собирает
@@ -188,16 +189,21 @@ export class District {
   }
   warm() {
     const rd = this.ed.renderer; if (this.preN-- > 0) return; if (this.preC.length) { this.preN = 2; const o = this.preC.pop(), L = o.children, k = o.visible; o.children = []; try { this.preF(o).catch(() => {}); } finally { o.children = L; o.visible = k; } return; }
-    if (!this.preT) { const T = new Set(); for (const o of this.preM) { const U = rd.properties.get(o.material).uniforms; if (U) for (const k in U) { const v = U[k]?.value; if (v?.isTexture && !v.isRenderTargetTexture && v.version > 0) T.add(v); } } this.preT = [...T]; this.preM = null; return; }
+    if (!this.preT) { const T = new Set(), F = new Set(), pg = this.pf?.group, inPf = o => { while (o && o !== pg) o = o.parent; return !!o; }; for (const o of this.preM) { const U = rd.properties.get(o.material).uniforms, q = pg && inPf(o) ? F : T; if (U) for (const k in U) { const v = U[k]?.value; if (v?.isTexture && !v.isRenderTargetTexture && v.version > 0) q.add(v); } } for (const v of T) F.delete(v); this.preT = [...T]; this.texL = [[...T], [...F]]; this.preM = null; return; }
     if (this.preT.length) { rd.initTexture(this.preT.pop()); return; }
     const W = this.preS ||= { s: new THREE.Scene(), m: new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ fog: false, toneMapped: false })), c: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), t: new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }) }; if (!W.m.parent) { W.m.frustumCulled = false; W.s.add(W.m); }
     for (let n = 0; this.preQ.length && n < 4e5;) { const g = this.preQ.pop(), p = g.attributes.position; if (!p?.array) continue; n += p.array.byteLength * 3; const { start, count } = g.drawRange, old = rd.getRenderTarget(); g.setDrawRange(0, 3); W.m.geometry = g; rd.setRenderTarget(W.t); rd.render(W.s, W.c); rd.setRenderTarget(old); g.setDrawRange(start, count); }
     if (!this.preQ.length) { W.m.material.dispose(); W.t.dispose(); this.preS = null; this.preF = null; }
   }
+  // картинки района, к которому подъезжаешь, возвращаются в видеокарту заранее, по одной за кадр; у района, что рядом, — не отпускаются (js/mem.js)
+  texNear(E, t) {
+    const q = this.texQ, x = q?.[q.length - 1]; if (x && (warm(x) || decoded(x))) { q.pop(); if (!warm(x)) this.ed.renderer.initTexture(x); } if (!this.texL || t - (this.texT || 0) < 0.5 && t >= this.texT) return; this.texT = t; this.texQ = [];
+    const d = [this.gap(E), this.pf ? this.pf.gap(E) : 1e9]; for (const i of [0, 1]) if (d[i] < 420) for (const x of this.texL[i]) if (warm(x)) touch(x); else this.texQ.push(x);
+  }
   // вдали тонкие грани не рисуются
   thinOut(c) { for (const [m, b, T] of this.thin) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), t = Math.sqrt(dx * dx + dy * dy + dz * dz) * 0.00036; let k = 0; while (k < THIN.length && THIN[k] >= t) k++; m.userData.n = T[k]; m.geometry.setDrawRange(0, T[k]); } }
   refresh(E, cam, w, night, t, P) {
-    if (this.preF) this.warm(); const far = this.gap(cam.position) > SLEEP; if (far !== this.far) { this.far = far; this.nearG.visible = !far; this.ey = null; if (far) this.flora?.refresh(cam, w, seen, turned, true); }
+    if (this.preF) this.warm(); this.texNear(E, t); const far = this.gap(cam.position) > SLEEP; if (far !== this.far) { this.far = far; this.nearG.visible = !far; this.ey = null; if (far) this.flora?.refresh(cam, w, seen, turned, true); }
     this.flora?.frame(cam); if (!far) { this.flora?.refresh(cam, w, seen, turned); this.beds?.refresh(cam, w, seen, turned, P); }
     this.crowd.group.visible = !far || !!this.pf && !this.pf.far; NT.value = night; TM.value = t; this.pf?.refresh(E, cam, w, night, t); if (this.fount) this.fount.material.userData.sun.value = 0.35 + 0.65 * (1 - night); if (this.ledM) this.ledM.visible = night > 0.03; const c = cam.position; if (!this.ey || Math.hypot(c.x - this.ey.x, c.y - this.ey.y, c.z - this.ey.z) > (far ? 40 : 3) || !far && turned(w, this.ew)) { this.ey = { x: c.x, y: c.y, z: c.z }; this.ew = w; if (!far) this.sift(c, w); this.thinOut(c); } for (const [m, b, r] of far ? this.nearF : this.near) { const dx = Math.max(b.min.x - c.x, 0, c.x - b.max.x), dz = Math.max(b.min.z - c.z, 0, c.z - b.max.z), dy = Math.max(b.min.y - c.y, 0, c.y - b.max.y), d2 = dx * dx + dy * dy + dz * dz, q = m.visible ? r * 1.06 : r; m.visible = d2 < q * q; } if (!far) for (const f of this.tickers) f(t, night, E);
   }

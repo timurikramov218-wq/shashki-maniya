@@ -3,6 +3,7 @@
 // отдельно в своей системе координат (фасад — к +z) и кэшируется; на карте здания сливаются в участки 256 × 256 м
 // по материалам. Природа (кипарис, олива, пальма, сосна, дуб, куст, камень, скала) — экземплярами: вблизи полные
 // модели, вдали — картинки, как в игре.
+import { slim } from '../mem.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pieces, lightTree, seen, turned, shadowOnly, setShadow, part } from './lod.js';
@@ -278,7 +279,7 @@ function bakeTop(parts, rd) {
   const rt = new THREE.WebGLRenderTarget(256, 256, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
   const cam = new THREE.OrthographicCamera(-S / 2, S / 2, S / 2, -S / 2, 0.1, 1000); cam.up.set(0, 0, -1); cam.position.set(cx, box.max.y + 40, cz); cam.lookAt(cx, box.min.y, cz);
   const old = rd.getRenderTarget(), oc = rd.getClearColor(new THREE.Color()), oa = rd.getClearAlpha();
-  rd.setRenderTarget(rt); rd.setClearColor(0x34401f, 0); rd.clear(); rd.render(sc, cam); rd.setRenderTarget(old); rd.setClearColor(oc, oa);
+  rd.setRenderTarget(rt); rd.setClearColor(0x34401f, 0); rd.clear(); rd.render(sc, cam); rd.setRenderTarget(old); slim(rd, rt); rd.setClearColor(oc, oa);
   for (const o of sc.children) o.material.dispose();
   const g = new THREE.PlaneGeometry(S, S); g.rotateX(-Math.PI / 2); g.translate(cx, box.min.y + (box.max.y - box.min.y) * 0.74, cz); g.computeBoundingSphere();
   return [g, new THREE.MeshStandardMaterial({ map: rt.texture, alphaTest: 0.5, roughness: 0.9, envMapIntensity: 0.35 })];

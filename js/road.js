@@ -1,3 +1,4 @@
+import { slim } from './mem.js';
 import { lampLod } from './me/lamplod.js';
 import { ROADG, roadU } from './roadtex.js';
 import * as THREE from 'three';
@@ -861,7 +862,7 @@ export class Road {
     const cam = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, 0.1, 200); cam.position.set(cx, cy, cz + 80); cam.lookAt(cx, cy, cz);
     const old = r.getRenderTarget(), oc = r.getClearColor(new THREE.Color()), oa = r.getClearAlpha();
     r.setRenderTarget(rt); r.setClearColor(0x3d4a24, 0); r.clear(); r.render(sc, cam);
-    r.setRenderTarget(old); r.setClearColor(oc, oa);
+    r.setRenderTarget(old); slim(r, rt); r.setClearColor(oc, oa);
     for (const o of sc.children) o.material.dispose();
     // по две плоскости на каждый угол (лицом в обе стороны), нормали вверх — освещение ровное со всех сторон
     const qs = [];

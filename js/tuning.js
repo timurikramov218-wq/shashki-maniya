@@ -272,6 +272,6 @@ export function miniShot(renderer, scene, car, cv, H = 6) {
   const old = renderer.getRenderTarget(), bg = scene.background, cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), sh = renderer.shadowMap.autoUpdate, fog = scene.fog; scene.background = null; renderer.shadowMap.autoUpdate = false;
   renderer.setClearColor(0, 0); renderer.setRenderTarget(MV.a); renderer.clear(); renderer.render(scene, C); MV.q.material.uniforms.t.value = MV.a.texture; renderer.setRenderTarget(MV.b); renderer.clear(); renderer.render(MV.q, MV.c2);
   const px = new Uint8Array(w * h * 4); renderer.readRenderTargetPixels(MV.b, 0, 0, w, h, px); renderer.setRenderTarget(old); renderer.setClearColor(cc, ca); scene.background = bg; scene.fog = fog; renderer.shadowMap.autoUpdate = sh;
-  cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0);
+  cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0); MV.a.dispose(); MV.b.dispose();   // видеопамять — только на время снимка
 }
 export function miniFree() { if (!MV) return; MV.a?.dispose(); MV.b?.dispose(); MV.a = MV.b = null; MV.w = 0; }

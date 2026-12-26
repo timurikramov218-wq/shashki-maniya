@@ -51,7 +51,7 @@ export class Pf {
       const cut = (a, b, c) => { const ab = Math.hypot(a[0] - b[0], a[1] - b[1]), bc = Math.hypot(b[0] - c[0], b[1] - c[1]), ca = Math.hypot(c[0] - a[0], c[1] - a[1]), m = Math.max(ab, bc, ca); if (m < 3) { G.t(get(a), get(b), get(c)); return; } const h = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; if (m === ab) { const e = h(a, b); cut(a, e, c); cut(e, b, c); } else if (m === bc) { const e = h(b, c); cut(a, b, e); cut(a, e, c); } else { const e = h(c, a); cut(a, b, e); cut(e, b, c); } };
       for (const [i, j, m] of T) { const a = A[i], b = A[j], c = A[m], s = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if (Math.abs(s) < 1e-4) continue; const g = Math.floor((a[0] + b[0] + c[0]) / 240) + '_' + Math.floor((a[1] + b[1] + c[1]) / 240); let e = N.get(g); if (!e) N.set(g, e = [new Geo(1024), new Map()]); G = e[0]; const kk = 'k' + k; C = e[1].get(kk); if (!C) e[1].set(kk, C = new Map()); G.k = [2, k, 0, 0]; s < 0 ? cut(a, b, c) : cut(a, c, b); }
     }
-    for (const [G] of N.values()) this.mesh(G, this.gm, false);
+    for (const [G] of N.values()) { const q = this.mesh(G, this.gm, false); if (q) q.renderOrder = 1; }
   }
   // ---------- причалы и подпорные стены ----------
   walls() {

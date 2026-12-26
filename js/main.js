@@ -32,6 +32,7 @@ import { MapEditor } from './me/editor.js';
 import { isAuthor } from './me/vault.js';
 import { City } from './me/city.js';
 import { shadowPass, hull, caster, SHM } from './me/lod.js';
+import { Gate, MEM, memTick } from './mem.js';
 import { fitMirrors, drawMirrors, seatFov, LOOK } from './mirrors.js';
 import { Dirt, dirtRig } from './dirt.js';
 import { tickCab, tickM5 } from './rrscab.js';
@@ -58,7 +59,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadow
 renderer.debug.checkShaderErrors = false;   // не ждать видеокарту после каждого шейдера
 const scene = new THREE.Scene();
 // собрать шейдеры заранее и в фоне — под тот же буфер, в который рисует игра (иначе они собираются второй раз при первом кадре)
-const compileFor = (obj, target) => { const old = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); try { return renderer.compileAsync(obj, camera, target || null); } catch (e) { return Promise.reject(e); } finally { renderer.setRenderTarget(old); } };
+let gate = null; const compileFor = (obj, target) => { const old = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); try { return renderer.compileAsync(obj, camera, target || null); } catch (e) { return Promise.reject(e); } finally { renderer.setRenderTarget(old); } };
 const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 9000); camera.layers.enable(1);   // слой 1 — трава и цветы: видны в кадре, не в отражении озера
 scene.fog = new THREE.Fog(0x000000, 200, 2000);
 const composer = new Post(renderer, scene, camera), renderPass = composer.view, bloom = composer.bloom;
@@ -2188,7 +2189,7 @@ $('btn-bounce').onclick = toggleBounce; $('btn-bounce2').onclick = e => { e.stop
   addEventListener('pointermove', e => { const d = showroom.drag; if (!d || d.id !== e.pointerId) return; showroom.yaw -= (e.clientX - d.x) * 0.008; showroom.pitch = Math.max(-0.1, Math.min(0.9, showroom.pitch + (e.clientY - d.y) * 0.004)); d.x = e.clientX; d.y = e.clientY; showroom.idle = 0; });
   addEventListener('pointerup', e => { if (showroom.drag && showroom.drag.id === e.pointerId) showroom.drag = null; });
 }
-let inGarage = false, garage = null, worldReady = false, want = null;   // мир (трафик, деревья, здания) догружается в фоне, пока открыт гараж
+let garHot = false, inGarage = false, garage = null, worldReady = false, want = null;   // мир (трафик, деревья, здания) догружается в фоне, пока открыт гараж
 const showroom = { yaw: 0, pitch: 0.12, drag: null, idle: 9 };
 let eyeT = 1;   // какая часть пути до камеры свободна от стен
 const nearCam = (v, x, y, z, t) => { const l = Math.hypot(v.x - x, v.z - z), d = l * t; v.x = x + (v.x - x) * t; v.z = z + (v.z - z) * t; v.y = Math.max(y + (v.y - y) * (0.4 + 0.6 * t), y + 1.75 + 0.75 * THREE.MathUtils.clamp((3.4 - d) / 2, 0, 1)); };
@@ -2696,9 +2697,10 @@ function frame() {
   tuner.update(dt);   // петли капота/дверей доезжают и вне гаража; камера — только в режиме тюнинга
   renderPass.scene = tvNow ? tv.scene : medNow ? med.scene : inGarage ? garage.scene : scene; renderPass.camera = tvNow ? tv.camera : medNow ? med.camera : camera;
   const SC = renderPass.scene; if (SC === scene || medNow) { npcLights(SC, [traffic.group, med?.traffic.group]); for (const c of SC.children) c.matrixWorldAutoUpdate = c.visible; }   // спрятанные миры не пересчитываются
-  if (car && !car.userData.slim === !inGarage) slimShadow(!inGarage); inGarage = false; tvNow = false; medNow = false;
+  if (car && !car.userData.slim === !inGarage) slimShadow(!inGarage); if (inGarage) garHot = true; else if (garHot && playing && garage && car?.parent === scene) { garHot = false; garage.free(); } inGarage = false; tvNow = false; medNow = false;
   const mir = drawMirrors(renderer, scene, camera, car, SC === scene && playing && !cine && !!CAMS[save.cam]?.seat); if (mir) scene.matrixWorldAutoUpdate = false;   // матрицы уже посчитаны для зеркала
-  composer.render(); scene.matrixWorldAutoUpdate = true;
+  if (playing && WM?.isCity && SC === scene) (gate ||= new Gate(renderer, o => compileFor(o, scene))).tick([WM.ed.objs.props.group, WM.ed.traffic.group, WM.ed.objs.trees.group, WM.ed.roads.group, WM.ed.tc?.group]);
+  composer.render(); scene.matrixWorldAutoUpdate = true; memTick(performance.now() / 1000, playing && !!WM, renderer);
 }
 
 // дальние горы: настоящий рельеф Западного Тянь-Шаня (полярная сетка вокруг игрока, см. js/dem.js)
@@ -2956,5 +2958,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { duo = new URLSearchParams(location.search).get('m') === 'city' ? 'city' : 'run'; $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { tune: { look: applyLook, carbon: applyCarbon, plate: setPlate, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, remoteOf, remoteCar, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { MEM, gate: () => gate, tune: { look: applyLook, carbon: applyCarbon, plate: setPlate, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, remoteOf, remoteCar, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })().catch(e => { console.error(e); window.__bootSay?.('Ошибка запуска: ' + (e && e.message || e)); });

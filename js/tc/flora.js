@@ -1,6 +1,7 @@
 // Живые деревья и кусты «Ташкент-Сити». Файл models/flora.glb (собирает tools/flora) хранит скелеты деревьев и карточки веток,
 // снятые с отсканированных листьев; здесь из них строятся сетки трёх уровней: вблизи — полная крона, дальше — облегчённая,
 // вдали — картинки, снятые с тех же деревьев с восьми сторон (цвет и нормали, поэтому свет на них настоящий).
+import { slim } from '../mem.js';
 import * as THREE from 'three';
 import { NT, LM } from './mat.js';
 import { Geo } from './kit.js';
@@ -142,7 +143,7 @@ export class Flora {
     for (const v of V) { const e = v.top * 1.02 + 0.05, w = v.r * 2.04; v.fh = Math.max(e, w / A); }
     for (const k of [0, 1]) { md.value = k; const rt = k ? this.rtN : this.rtC; rd.setRenderTarget(rt); rd.setClearColor(0, 0); rd.clear(); for (const v of V) { const g = [new THREE.Mesh(v.L[0][0], mL)]; if (v.B[0][0]) g.push(new THREE.Mesh(v.B[0][0], mB)); for (const q of g) { q.frustumCulled = false; sc.add(q); } cam.left = -v.fh * A / 2; cam.right = v.fh * A / 2; cam.top = v.fh; cam.bottom = 0; cam.updateProjectionMatrix();
         for (let i = 0; i < NAZ; i++) { const a = i / NAZ * 6.2831853, id = v.id * NAZ + i, x = id % this.gx, y = Math.floor(id / this.gx); cam.position.set(Math.sin(a) * 30, 0, Math.cos(a) * 30); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); rt.viewport.set(x * this.tw, y * this.th, this.tw, this.th); rt.scissor.set(x * this.tw + 1, y * this.th + 1, this.tw - 2, this.th - 2); rt.scissorTest = true; rd.setRenderTarget(rt); rd.render(sc, cam); } for (const q of g) sc.remove(q); } rt.scissorTest = false; rt.viewport.set(0, 0, rt.width, rt.height); }
-    rd.setRenderTarget(old); rd.setClearColor(oc, oa); rd.autoClear = ac; rd.toneMapping = tm; mL.dispose(); mB.dispose();
+    rd.setRenderTarget(old); slim(rd, this.rtC); slim(rd, this.rtN); rd.setClearColor(oc, oa); rd.autoClear = ac; rd.toneMapping = tm; mL.dispose(); mB.dispose();
   }
   far() {
     const V = Object.values(this.V), n = V.reduce((a, v) => a + v.items.length, 0), g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0); for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, q.attributes[k]); g.setIndex(q.index); const I = new Float32Array(n * 4), m = this.fm = new THREE.InstancedMesh(g, this.farMat(), n); let i = 0; const b = new THREE.Box3();
