@@ -12,7 +12,7 @@ import { GX, GZ, EX, EZ, RES, NV, N2, HM1, clamp, lerp, sst } from './common.js'
 const DK = 14;   // глубина воды в текстуре: 0…14 м
 export const TEMPLATES = { plain: 'Равнина', island: 'Остров', coast: 'Побережье', valley: 'Долина в горах' };
 
-const VT = new THREE.Vector3(), TC = 18, tEdge = a => Math.round(a * (NV - 1) / TC), tOf = i => { let a = Math.min(TC - 1, Math.floor(i * TC / (NV - 1))); while (tEdge(a) > i) a--; while (tEdge(a + 1) <= i) a++; return a; };
+const VT = new THREE.Vector3(), TC = 23, tEdge = a => Math.round(a * (NV - 1) / TC), tOf = i => { let a = Math.min(TC - 1, Math.floor(i * TC / (NV - 1))); while (tEdge(a) > i) a--; while (tEdge(a + 1) <= i) a++; return a; };
 // карта волн: сумма синусов случайных направлений, чем короче волна, тем она ниже, — рисунок без видимого повтора и прямых полос
 function waveMap() {
   const N = 256, H = new Float32Array(N * N), sx = new Float32Array(N), cx = new Float32Array(N), sy = new Float32Array(N), cy = new Float32Array(N); let r = 7; const R = () => (r = (r * 16807) % 2147483647) / 2147483647, X = new Float32Array(N * N), Y = new Float32Array(N * N);
@@ -39,9 +39,11 @@ export class EdTerrain {
     this.U = { uFor: { value: 0 }, uGrid: { value: 1 }, uGridC: { value: new THREE.Color(1, 1, 1) }, uBrush: { value: new THREE.Vector4(0, 0, 40, 0) }, uBrushC: { value: new THREE.Color(1, 1, 1) } };
     this.mat = this.groundMat(road);
     this.group = new THREE.Group();
-    // земля — 18×18 кусков с общими вершинами: за спиной не рисуется; открытое море — по одному квадрату на кусок (q)
-    this.tl = []; for (let b = 0; b < TC; b++) for (let a = 0; a < TC; a++) { const i0 = tEdge(a), i1 = tEdge(a + 1), j0 = tEdge(b), j1 = tEdge(b + 1), idx = new Uint32Array((i1 - i0) * (j1 - j0) * 6); let q = 0; for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const v = j * NV + i; idx[q++] = v; idx[q++] = v + NV; idx[q++] = v + 1; idx[q++] = v + 1; idx[q++] = v + NV; idx[q++] = v + NV + 1; }
-      const t = new THREE.BufferGeometry(); for (const k in g.attributes) t.setAttribute(k, g.attributes[k]); t.setIndex(new THREE.BufferAttribute(idx, 1)); t.boundingBox = new THREE.Box3(); t.boundingSphere = new THREE.Sphere(); const m = new THREE.Mesh(t, this.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.renderOrder = 2; this.group.add(m); const e = [j0 * NV + i0, j1 * NV + i0, j0 * NV + i1, j1 * NV + i1]; this.tl.push({ i0, i1, j0, j1, idx: t.index, q: new THREE.BufferAttribute(new Uint32Array([e[0], e[1], e[2], e[2], e[1], e[3]]), 1), g: t, m }); }
+    // земля — 23×23 куска с общими вершинами и общим списком треугольников: за спиной не рисуется. Вдали куски рисуются по 3×3 одним вызовом (su), открытое море — всё одним (seaM)
+    this.ix = new THREE.BufferAttribute(new Uint32Array((NV - 1) * (NV - 1) * 6), 1); this.tl = []; for (let b = 0; b < TC; b++) for (let a = 0; a < TC; a++) this.tl.push({ i0: tEdge(a), i1: tEdge(a + 1), j0: tEdge(b), j1: tEdge(b + 1), sea: false, cut: false });
+    const part = () => { const t = new THREE.BufferGeometry(); for (const k in g.attributes) t.setAttribute(k, g.attributes[k]); t.setIndex(this.ix); t.boundingBox = new THREE.Box3(); t.boundingSphere = new THREE.Sphere(); const m = new THREE.Mesh(t, this.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.renderOrder = 2; this.group.add(m); return m; };
+    this.su = []; let s0 = 0; for (let b = 0; b < TC; b += 3) for (let a = 0; a < TC; a += 3) { const u = { m: part(), t: [], s0 }; for (let y = b; y < Math.min(TC, b + 3); y++) for (let x = a; x < Math.min(TC, a + 3); x++) { const t = this.tl[y * TC + x]; t.s0 = s0; t.n = t.max = (t.i1 - t.i0) * (t.j1 - t.j0) * 6; s0 += t.max; t.u = u; t.m = part(); t.g = t.m.geometry; t.g.setDrawRange(t.s0, t.n); this.full(t); u.t.push(t); } const o = u.t[0], e = u.t[u.t.length - 1]; u.i0 = o.i0; u.j0 = o.j0; u.i1 = e.i1; u.j1 = e.j1; this.su.push(u); }
+    { const t = new THREE.BufferGeometry(); for (const k in g.attributes) t.setAttribute(k, g.attributes[k]); t.setIndex([0, 0, 0]); const m = this.seaM = new THREE.Mesh(t, this.mat); m.receiveShadow = true; m.matrixAutoUpdate = m.frustumCulled = m.visible = false; m.renderOrder = 2; this.group.add(m); this.seaDirty = true; }
     // глубина воды — текстура для шейдера воды
     this.dep = new Uint8Array(N2); this.depT = new THREE.DataTexture(this.dep, NV, NV, THREE.RedFormat, THREE.UnsignedByteType);
     this.depT.magFilter = this.depT.minFilter = THREE.LinearFilter; this.depT.needsUpdate = true;
@@ -118,7 +120,7 @@ export class EdTerrain {
     };
     m.customProgramCacheKey = () => 'med-water';
     // клетка мельче у карты: у двух огромных треугольников глубина считалась с ошибкой в десятки сантиметров, и днища лодок просвечивали над водой
-    const X = [-30000, -9000, -4000], P = [], I = []; for (let v = -2400; v <= 2000; v += 80) X.push(v); X.push(4000, 9000, 30000); const n = X.length; for (const z of X) for (const x of X) P.push(x, 0, z); for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) { const a = j * n + i; I.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
+    const X = [-30000, -9000, -4000], P = [], I = []; for (let v = -3360; v <= 2400; v += 80) X.push(v); X.push(4000, 9000, 30000); const n = X.length; for (const z of X) for (const x of X) P.push(x, 0, z); for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) { const a = j * n + i; I.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
     const g = new THREE.BufferGeometry(), k = P.length / 3; g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Float32Array.from({ length: k * 3 }, (_, i) => i % 3 === 1 ? 1 : 0), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(Float32Array.from({ length: k * 2 }, (_, i) => (P[(i >> 1) * 3 + (i & 1 ? 2 : 0)] * (i & 1 ? -1 : 1) + 30000) / 40), 2)); g.setIndex(I);
     const w = new THREE.Mesh(g, m);
     w.renderOrder = 2; w.frustumCulled = false; return w;
@@ -205,27 +207,43 @@ export class EdTerrain {
   }
   // вырезанные клетки (выемки туннелей): ключ — j * NV + i левого верхнего угла; вода в них не рисуется
   setHoles(S) {
-    const D = this.D, cell = (k, on) => { const j = k / NV | 0, i = k - j * NV, t = this.tl[tOf(j) * TC + tOf(i)], I = t.idx, a = I.array, q = ((j - t.j0) * (t.i1 - t.i0) + i - t.i0) * 6; if (on) { const c = k + 1, b = k + NV; a[q] = k; a[q + 1] = b; a[q + 2] = c; a[q + 3] = c; a[q + 4] = b; a[q + 5] = b + 1; } else for (let n = 0; n < 6; n++) a[q + n] = k; I.needsUpdate = true; };
+    const D = this.D, cell = (k, on) => { const j = k / NV | 0, i = k - j * NV, t = this.tl[tOf(j) * TC + tOf(i)], I = this.ix, a = I.array; if (t.cut || t.blank) return; const q = t.s0 + ((j - t.j0) * (t.i1 - t.i0) + i - t.i0) * 6; if (on) { const c = k + 1, b = k + NV; a[q] = k; a[q + 1] = b; a[q + 2] = c; a[q + 3] = c; a[q + 4] = b; a[q + 5] = b + 1; } else for (let n = 0; n < 6; n++) a[q + n] = k; I.needsUpdate = true; t.u.ok = false; };
     let any = false; const old = this.holes; for (const k of old) if (!S.has(k)) { cell(k, true); any = true; } for (const k of S) if (!old.has(k)) { cell(k, false); any = true; }
     this.holes = S; if (!any) return;
     const V = L => { for (const k of L) for (const q of [k, k + 1, k + NV, k + NV + 1]) { this.hv[q] = L === S ? 1 : 0; this.dep[q] = L === S ? 0 : clamp((0.02 - D[q]) / DK, 0, 1) * 255; } }; V(old); V(S); this.depT.needsUpdate = true; if (this.culled) this.cull(true);
   }
-  bounds(t) { const D = this.D; let a = 1e9, b = -1e9; for (let j = t.j0; j <= t.j1; j++) for (let i = t.i0, k = j * NV + i; i <= t.i1; i++, k++) { const h = D[k]; if (h < a) a = h; if (h > b) b = h; } t.g.boundingBox.min.set(GX + t.i0 * RES, a, GZ + t.j0 * RES); t.g.boundingBox.max.set(GX + t.i1 * RES, b, GZ + t.j1 * RES); t.g.boundingBox.getBoundingSphere(t.g.boundingSphere); const w = b < -9.9 && b - a < 0.01; if (t.sea !== w) { t.sea = w; if (t.g.index === t.idx || t.g.index === t.q) t.g.setIndex(w ? t.q : t.idx); } }
+  bounds(t) { const D = this.D; let a = 1e9, b = -1e9; for (let j = t.j0; j <= t.j1; j++) for (let i = t.i0, k = j * NV + i; i <= t.i1; i++, k++) { const h = D[k]; if (h < a) a = h; if (h > b) b = h; } t.g.boundingBox.min.set(GX + t.i0 * RES, a, GZ + t.j0 * RES); t.g.boundingBox.max.set(GX + t.i1 * RES, b, GZ + t.j1 * RES); t.g.boundingBox.getBoundingSphere(t.g.boundingSphere); const w = b < -9.9 && b - a < 0.01; if (t.sea !== w) { t.sea = w; this.seaDirty = true; } t.u.ok = false; }
+  // треугольники куска целиком (без вырезанных клеток)
+  full(t) { const a = this.ix.array; let q = t.s0; for (let j = t.j0; j < t.j1; j++) for (let i = t.i0; i < t.i1; i++) { const v = j * NV + i; if (this.holes.has(v)) { for (let n = 0; n < 6; n++) a[q++] = v; continue; } a[q++] = v; a[q++] = v + NV; a[q++] = v + 1; a[q++] = v + 1; a[q++] = v + NV; a[q++] = v + NV + 1; } t.n = t.max; t.g.setDrawRange(t.s0, t.n); t.blank = t.u.ok = false; this.ix.needsUpdate = true; }
+  // открытое море — одним куском на всю карту; у морских кусков своих треугольников нет
+  seaMerge() {
+    this.seaDirty = false; const o = [], a = this.ix.array; for (const t of this.tl) { const s = t.sea && !t.cut; if (s) { const p = t.j0 * NV + t.i0, b = t.j1 * NV + t.i0, c = t.j0 * NV + t.i1, d = t.j1 * NV + t.i1; o.push(p, b, c, c, b, d); if (!t.blank) { a.fill(0, t.s0, t.s0 + t.max); t.n = 0; t.blank = true; t.u.ok = false; this.ix.needsUpdate = true; } } else if (t.blank) this.full(t); }
+    const g = this.seaM.geometry; g.setIndex(new THREE.BufferAttribute(new Uint32Array(o), 1)); this.seaM.visible = o.length > 0;
+    for (const u of this.su) { const b = u.m.geometry.boundingBox.makeEmpty(); u.n = 0; for (const t of u.t) if (t.n) { b.union(t.g.boundingBox); u.n++; } u.b = b; if (u.n) b.getBoundingSphere(u.m.geometry.boundingSphere); }
+  }
+  // список треугольников для дали: ровные места — веерами 12×12 и 6×6 клеток (по краям все вершины — щелей нет), остальное как есть
+  coarse(u) {
+    u.ok = true; const { D, hv } = this, C = this.geo.attributes.color.array, X = this.geo.attributes.aExt.array, A = this.ix.array, o = [], own = (i, j) => { const t = this.tl[tOf(Math.min(j, NV - 2)) * TC + tOf(Math.min(i, NV - 2))]; return t.cut || t.blank ? null : t; };
+    const flat = (i, j, n) => {
+      if (i + n > u.i1 || j + n > u.j1 || !own(i, j) || !own(i + n - 1, j) || !own(i, j + n - 1) || !own(i + n - 1, j + n - 1)) return false; const a = j * NV + i, h = D[a], g = (D[a + n] - h) / n, f = (D[a + n * NV] - h) / n;
+      for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) { const k = a + y * NV + x; if (hv[k] || Math.abs(D[k] - h - g * x - f * y) > 0.1) return false; for (let q = 0; q < 3; q++) if (Math.abs(C[k * 3 + q] - C[a * 3 + q]) > 26 || Math.abs(X[k * 3 + q] - X[a * 3 + q]) > 26) return false; } return true; };
+    const fan = (i, j, n) => { const c = (j + n / 2) * NV + i + n / 2; for (let q = 0; q < n; q++) { const v = j * NV + i + q, d = (j + n) * NV + i + q, l = (j + q) * NV + i, r = (j + q) * NV + i + n; o.push(c, v + 1, v, c, d, d + 1, c, l, l + NV, c, r + NV, r); } };
+    const cell = (i, j) => { const k = j * NV + i; if (own(i, j) && !this.holes.has(k)) o.push(k, k + NV, k + 1, k + 1, k + NV, k + NV + 1); };
+    for (let j = u.j0; j < u.j1; j += 12) for (let i = u.i0; i < u.i1; i += 12) { if (flat(i, j, 12)) { fan(i, j, 12); continue; } for (let y = j; y < Math.min(u.j1, j + 12); y += 6) for (let x = i; x < Math.min(u.i1, i + 12); x += 6) { if (flat(x, y, 6)) { fan(x, y, 6); continue; } for (let b = y; b < Math.min(u.j1, y + 6); b++) for (let a = x; a < Math.min(u.i1, x + 6); a++) cell(a, b); } }
+    for (const t of u.t) if (t.cut) for (let q = t.s0; q < t.s0 + t.n; q++) o.push(A[q]);
+    u.m.geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(o.length ? o : 3), 1));
+  }
+  // вблизи — отдельные куски, вдали — по девять сразу
+  view(e) { if (this.seaDirty) this.seaMerge(); let k = 1; for (const u of this.su) { let far = u.n > 1 && u.b.distanceToPoint(e) > 260; if (far && !u.ok) { if (k) { k--; this.coarse(u); } else far = false; } u.m.visible = far; for (const t of u.t) t.m.visible = !far && t.n > 0; } }
   // карта со своей землёй (район): рельеф под ней не рисуется, остальное — крупными кусками, ровные места — без лишних вершин.
   // Район внутри города: трогаем только куски под ним, остальные — как были. Круг перекрёстка (Bb: 2) шире самого полотна — под ним рельеф остаётся, иначе между дорогами дыра
   cull(on) {
     const O = on ? this.over : null, { Bd, Bb, D, hv } = this, C = this.geo.attributes.color.array, X = this.geo.attributes.aExt.array;
-    this.culled = !!O; if (!O) { for (const t of this.tl) if (t.g.index !== t.idx && t.g.index !== t.q) { t.g.setIndex(t.sea ? t.q : t.idx); t.m.visible = true; this.bounds(t); } return; }
+    this.culled = !!O; this.seaDirty = true; for (const t of this.tl) if (t.cut) { t.cut = false; this.full(t); this.bounds(t); } if (!O) return;
     const V = new Uint8Array(N2), L = this.tl.filter(t => { for (let j = t.j0; j <= t.j1; j += 2) for (let i = t.i0; i <= t.i1; i += 2) if (O.has(GX + i * RES, GZ + j * RES)) return true; return false; });
     for (const [i0, j0, i1, j1] of L.map(t => [t.i0, t.j0, t.i1, t.j1])) for (let j = j0; j <= j1; j++) for (let i = i0, k = j * NV + i; i <= i1; i++, k++) { const x = GX + i * RES, z = GZ + j * RES; V[k] = O.has(x, z) && (O.cls(x, z) || Bd[k] < -0.8 && !(Bb[k] & 3)) ? 1 : 0; }
     const mid = (i, j) => { for (let b = 0.25; b < 1; b += 0.25) for (let a = 0.25; a < 1; a += 0.25) { const x = GX + (i + a) * RES, z = GZ + (j + b) * RES; if (!O.cls(x, z)) { const k = Math.round(j + b) * NV + Math.round(i + a); if (Bd[k] > -RES * 0.8 || Bb[k] & 3) return false; } } return true; };
-    if (L) { for (const t of L) { const o = []; for (let j = t.j0; j < t.j1; j++) for (let i = t.i0; i < t.i1; i++) { const k = j * NV + i; if (this.holes.has(k) || V[k] && V[k + 1] && V[k + NV] && V[k + NV + 1] && mid(i, j)) continue; o.push(k, k + NV, k + 1, k + 1, k + NV, k + NV + 1); } t.m.visible = o.length > 0; t.g.setIndex(new THREE.BufferAttribute(new Uint32Array(o.length ? o : 3), 1)); } return; }
-    const flat = (i, j, n) => { const a = j * NV + i, h = D[a], c = [C[a * 3], C[a * 3 + 1], C[a * 3 + 2], X[a * 3], X[a * 3 + 1], X[a * 3 + 2]]; for (let y = j; y <= j + n; y++) for (let x = i; x <= i + n; x++) { const k = y * NV + x; if (V[k] || hv[k] || Math.abs(D[k] - h) > 0.35) return false; for (let q = 0; q < 3; q++) if (Math.abs(C[k * 3 + q] - c[q]) > 10 || Math.abs(X[k * 3 + q] - c[q + 3]) > 10) return false; }
-      const g = (D[a + n] - h) / n, f = (D[a + n * NV] - h) / n; for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) if (Math.abs(D[a + y * NV + x] - h - g * x - f * y) > 0.05) return false; return true; };
-    const G = 3, S = 6, W = TC / G; for (let b = 0; b < W; b++) for (let a = 0; a < W; a++) { const T = []; for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) T.push(this.tl[(b * G + y) * TC + a * G + x]);
-      const i0 = T[0].i0, j0 = T[0].j0, i1 = T[G * G - 1].i1, j1 = T[G * G - 1].j1, o = [], one = (i, j) => { const k = j * NV + i; if (this.holes.has(k) || V[k] && V[k + 1] && V[k + NV] && V[k + NV + 1] && mid(i, j)) return; o.push(k, k + NV, k + 1, k + 1, k + NV, k + NV + 1); };
-      for (let j = j0; j < j1; j += S) for (let i = i0; i < i1; i += S) { if (i + S <= i1 && j + S <= j1 && flat(i, j, S)) { const c = (j + S / 2) * NV + i + S / 2; for (let q = 0; q < S; q++) { const u = j * NV + i + q, d = (j + S) * NV + i + q, l = (j + q) * NV + i, r = (j + q) * NV + i + S; o.push(c, u + 1, u, c, d, d + 1, c, l, l + NV, c, r + NV, r); } } else for (let y = j; y < Math.min(j1, j + S); y++) for (let x = i; x < Math.min(i1, i + S); x++) one(x, y); }
-      T.forEach((t, q) => { t.m.visible = !q && o.length > 0; if (q && (t.g.index === t.idx || t.g.index === t.q)) t.g.setIndex(new THREE.BufferAttribute(new Uint32Array(3), 1)); }); const t = T[0]; t.g.setIndex(new THREE.BufferAttribute(new Uint32Array(o), 1)); const bx = t.g.boundingBox.makeEmpty(); for (const k of o) bx.expandByPoint(VT.fromBufferAttribute(this.geo.attributes.position, k)); if (o.length) bx.getBoundingSphere(t.g.boundingSphere); }
+    const A = this.ix.array; for (const t of L) { let q = t.s0; for (let j = t.j0; j < t.j1; j++) for (let i = t.i0; i < t.i1; i++) { const k = j * NV + i; if (this.holes.has(k) || V[k] && V[k + 1] && V[k + NV] && V[k + NV + 1] && mid(i, j)) continue; A[q++] = k; A[q++] = k + NV; A[q++] = k + 1; A[q++] = k + 1; A[q++] = k + NV; A[q++] = k + NV + 1; } t.n = q - t.s0; A.fill(0, q, t.s0 + t.max); t.cut = true; t.blank = t.u.ok = false; t.g.setDrawRange(t.s0, t.n); this.ix.needsUpdate = true; }
   }
   updateSkirt() {
     const D = this.D, pos = [], uv = [], idx = [], B = -34;

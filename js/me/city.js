@@ -24,7 +24,8 @@ const inPoly = (P, x, z) => { let r = false; for (let i = 0, j = P.length - 1; i
 const HOME = [-1276.9, -679.5];   // дом игрока: белая вилла на холме у проспекта
 export class City {
   constructor(ed, scene) {
-    this.ed = ed; this.scene = scene; this.isCity = true; this.key = 'sol'; this.noRing = true; this.seaY = 0; this.events = []; this.labels = []; this.lines = [];
+    this.ed = ed; this.scene = scene; this.isCity = true; this.key = 'sol'; this.noRing = true; this.seaY = 0; this.events = []; this.lines = [];
+    this.labels = ed.slot === 'city' ? [['ДУБАЙ', -100, -1860], ['ТАШКЕНТ-СИТИ', 0, 0], ['ПОРТОФИНО', -1420, 420]].map(([name, x, z]) => ({ name, x, z, kind: 'area' })) : [];
     this.clock = new Clock(); this.clock.set(13.2, 'clear'); this._f = {}; this._h = {}; this._s = {}; this.R = new Map(); this.title = [ed.name, 'Твой город · светофоры, поворотники, живой поток'];
   }
   light() { const L = this.clock.light(); L.name = this.ed.name; return L; }

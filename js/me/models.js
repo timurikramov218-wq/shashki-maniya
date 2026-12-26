@@ -54,6 +54,7 @@ export const NAT = {
   cypress: { name: 'Кипарис', sc: [8, 18, 12], kinds: ['cypress'] },
   olive: { name: 'Олива', sc: [0.3, 0.65, 0.45], kinds: ['olive'], kit: 'trees' },
   palm: { name: 'Пальма', sc: [0.7, 1.3, 1], kinds: ['palm'], kit: 'palm' },
+  datep: { name: 'Финиковая пальма', sc: [0.7, 1.35, 1], kinds: ['datep', 'datep2'] },
   pine: { name: 'Сосна', sc: [0.6, 1.3, 0.95], kinds: ['pineA', 'pineB', 'pineC'], kit: 'trees' },
   oak: { name: 'Дуб', sc: [0.55, 1.1, 0.8], kinds: ['oakA', 'oakB', 'ash'], kit: 'trees' },
   linden: { name: 'Липа', sc: [0.7, 1.3, 1], kinds: ['linden', 'lindenB'], kit: 'trees' },
@@ -325,6 +326,10 @@ class TreeLayer {
     if (!H.cypress && MODELS.has('pfkit')) { const L = raw('pfkit', 'cyp'), G = new Map(); for (const [g, m] of L || []) { const k = m.map?.uuid || m.name; if (!G.has(k)) G.set(k, [[], m]); G.get(k)[0].push(g.clone().scale(0.1, 0.1, 0.1)); } const P = [...G.values()].map(([a, m]) => { const g = a.length > 1 ? mergeGeometries(a) : a[0]; if (m.alphaTest) { m = m.clone(); m.color.multiply(new THREE.Color(1.05, 0.95, 0.5)); const N = g.attributes.normal, Q = g.attributes.position; for (let i = 0; i < N.count; i++) { V.set(Q.getX(i) * 6, 0.35 + N.getY(i) * 0.4, Q.getZ(i) * 6).normalize(); N.setXYZ(i, V.x, V.y, V.z); } } g.computeBoundingSphere(); return [g, m]; }); if (P.length) kind('cypress', [[P, 150, 48]], [R.bakePalm(P), bakeTop(P, rd)]); }
     else if (!H.cypress && !this.cypErr) loadKit('pfkit').catch(() => { this.cypErr = true; this.ed.modN = -1; });
     if (!H.cypress && this.cypErr) { const m = cypressMat(); kind('cypress', [[[[cypressGeo(10, 12, 7), m]], 320, 400]], [[cypressGeo(5, 4, 9), m]], { cyp: true }); }
+    // финиковые пальмы Дубая — из набора dukit; не загрузился — вместо них обычные высокие
+    if (!H.datep && MODELS.has('dukit')) for (const n of ['datep', 'datep2']) { const P = (raw('dukit', n) || []).map(([g, m]) => { g.computeBoundingSphere(); if (!m.userData.du) { m.userData.du = 1; m.color.setRGB(0.62, 0.78, 0.5); } return [g, m]; }); if (P.length) kind(n, [[P, 150, 48]], [R.bakePalm(P), bakeTop(P, rd)]); }
+    else if (!H.datep && !this.dateErr) loadKit('dukit').catch(() => { this.dateErr = true; this.ed.modN = -1; });
+    if (!H.datep && this.dateErr && H.palmhi) for (const n of ['datep', 'datep2']) kind(n, H.palmhi.tiers, H.palmhi.far);
     if (RK) for (const n of ['namaqualand_boulder_05', 'namaqualand_boulder_02', 'coast_rocks_05', 'rock_moss_set_01', 'rock_face_01', 'mountainside', 'namaqualand_cliff_01', 'rock_face_02']) if (RK[n]) kind(n, [[RK[n].hi, 160, 40], [RK[n].lo, 2600, 400]], [], { rk: RK[n] });
     for (const k of Object.values(this.K)) { if (k.box) continue; const b = new THREE.Box3(); for (const [g] of k.tiers[0][0]) { if (!g.boundingBox) g.computeBoundingBox(); b.union(g.boundingBox); } k.box = b; }
     return Object.keys(this.K).length > n0;

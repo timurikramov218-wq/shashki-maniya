@@ -18,6 +18,7 @@ import { seen } from '../me/lod.js';
 
 const Q = 0.5, X0 = -1964, Z0 = -90, NX = 2110, NZ = 2100, SLEEP = 420, LW = 1024, LX = -1790, LZ = 200, LS = 620;   // карта света: квадрат LS метров
 export class Pf {
+  id = 'pf'; hit(x, z) { return x < -885 && z > -300; }
   constructor(ed, j) {
     const p = this.p = j.pf; this.ed = ed; this.j = j; this.group = new THREE.Group(); this.group.name = 'портофино'; this.K = new Uint8Array(NX * NZ); this.S = new Uint8Array(NX * NZ);
     for (const k of ['near', 'fl', 'sets', 'thin', 'lights', 'circ', 'tickers', 'tset', 'stand']) this[k] = []; this.signs = new Signs(); this.led = new Geo(512); this.L = { uLM: { value: null }, uLMr: { value: new THREE.Vector4(LX, LZ, 1 / LS, 1 / LS) }, uLMh: { value: 1 }, uDt: { value: PHOTO.pfw_d }, uDn: { value: PHOTO.pfw_n }, uRf: { value: PHOTO.pfr_d } };

@@ -7,7 +7,7 @@ import { LOTS } from './villa.js';
 import { RT } from './roads.js';
 import { GX, GZ, GS, RES, NV, clamp, lerp } from './common.js';
 
-const H8 = v => Math.floor((v + 2208) / 8), hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
+const H8 = v => Math.floor((v + 3184) / 8), hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
 const noise = (x, z) => { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g); return lerp(lerp(hash(i, j), hash(i + 1, j), u), lerp(hash(i, j + 1), hash(i + 1, j + 1), u), v); };
 const lawn = r => (r < 0.46 ? 0 : r < 0.9 ? 1 : r < 0.975 ? 2 : 3) | (12 + ((r * 97) % 1) * 9 | 0) << 3;
 
@@ -33,7 +33,7 @@ export class CityGrass {
   index() {
     const e = this.ed; this.T.clear(); this.pm = e.objs.padM; this.sig = this.sign(this.pm);
     // пятна домов, площадок и полей; дворы и парк — отдельно
-    const F = this.F = new Map(), L = this.L = new Map(), put = (M, v, x, z, r) => { for (let j = H8(z - r); j <= H8(z + r); j++) for (let i = H8(x - r); i <= H8(x + r); i++) { const k = j * 512 + i; let q = M.get(k); if (!q) M.set(k, q = []); q.push(v); } };
+    const F = this.F = new Map(), L = this.L = new Map(), put = (M, v, x, z, r) => { for (let j = H8(z - r); j <= H8(z + r); j++) for (let i = H8(x - r); i <= H8(x + r); i++) { const k = j * 1024 + i; let q = M.get(k); if (!q) M.set(k, q = []); q.push(v); } };
     for (const o of e.objs.list.values()) { const P = PROP[o.k], B = BLD[o.k]; if (e.objs.hid?.has(o.i) || !(B ? o.k !== 'lamp' : P && (P.bld || P.pad || P.field || P.lot || P.park))) continue; const c = Math.cos(o.r), s = Math.sin(o.r);
       if (P?.lot || P?.park) { const p = e.objs.padM?.get(o.i); if (p) put(L, { x: o.x, z: o.z, c: P.park ? 1 : c, s: P.park ? 0 : s, hw: p.hw, hd: p.hd, L: p.L, o, y: o.y }, o.x, o.z, Math.hypot(p.hw, p.hd)); continue; }
       const [hw, hd] = dims(o); put(F, { x: o.x, z: o.z, c, s, hw: hw + 0.12, hd: hd + 0.12 }, o.x, o.z, Math.hypot(hw, hd)); }
@@ -44,7 +44,7 @@ export class CityGrass {
   fresh() { this.T?.clear(); }
   open(x0, z0) {
     const { ter: T, roads, tc: D } = this.ed, city = this.city, cx = x0 + 2, cz = z0 + 2, dc = D ? [[0, 0], [4, 0], [0, 4], [4, 4]].reduce((n, [a, b]) => n + D.has(x0 + a, z0 + b), 0) : 0; if (dc > 3) return null;   // в районе Ташкент-Сити трава своя
-    const key = H8(cz) * 512 + H8(cx), F = this.F.get(key), L = this.L.get(key), M = this.M.get(key), i0 = clamp(Math.round((x0 - GX) / RES), 0, NV - 2), j0 = clamp(Math.round((z0 - GZ) / RES), 0, NV - 2);
+    const key = H8(cz) * 1024 + H8(cx), F = this.F.get(key), L = this.L.get(key), M = this.M.get(key), i0 = clamp(Math.round((x0 - GX) / RES), 0, NV - 2), j0 = clamp(Math.round((z0 - GZ) / RES), 0, NV - 2);
     let bd = 1e9, hi = -1e9, gr = 0; for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) { const k = clamp(j0 + j, 0, NV - 1) * NV + clamp(i0 + i, 0, NV - 1); bd = Math.min(bd, T.Bd[k]); if (i >= 0 && j >= 0 && i < 2 && j < 2) { hi = Math.max(hi, T.D[k]); gr = Math.max(gr, 255 - Math.max(T.P[k * 4], T.P[k * 4 + 3])); } }
     if (!L && !M && (hi < 1.2 || gr < 60 || bd < -5)) return null; const q = roads.nearestEdge(cx, cz, 34), town = q && RT[q.e.t].city, o = this.o, near = bd < 6, W = (x, z, c) => { const fx = clamp((x - GX) / RES, 0, NV - 1.001), fz = clamp((z - GZ) / RES, 0, NV - 1.001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = (j * NV + i) * 4 + c, A = T.P; return ((A[k] * (1 - u) + A[k + 4] * u) * (1 - v) + (A[k + NV * 4] * (1 - u) + A[k + NV * 4 + 4] * u) * v) / 255; };
     const pit = (roads.tun.pits || []).filter(p => over(p, cx, cz, 4));

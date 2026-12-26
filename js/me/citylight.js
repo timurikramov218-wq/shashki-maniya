@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CLM } from '../sky.js';
 import { GX, GZ, GS } from './common.js';
 
-const N = 1536, PX = GS / N, HB = 60, HK = 440;   // точек на карту, метров в точке; высота хранится как (y + 60) / 440
+const N = 1984, PX = GS / N, HB = 60, HK = 440;   // точек на карту, метров в точке; высота хранится как (y + 60) / 440
 // лампа над землёй на высоте h: сила света по земле на расстоянии d (у края сходит на нет)
 const fall = (d2, h2, R2) => { const q = d2 + h2, k = 1 - d2 / R2; return h2 * Math.sqrt(h2) / (q * Math.sqrt(q)) * k * k; };
 

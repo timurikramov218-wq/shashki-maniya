@@ -186,7 +186,7 @@ else if (ty == 9) {   // перила
   if (a < 0.12) discard; diffuseColor.a = a;
 }
 #endif
-if (ty == 0 && S2.z > 0.0) emi += alb * S2.z * mix(vec3(day), vec3(1.0, 0.84, 0.62) * 1.15, uNt);
+if (ty < 2 && S2.z > 0.0) emi += alb * S2.z * mix(vec3(day), vec3(1.0, 0.84, 0.62) * 1.15, uNt);
 #ifdef PF
 if (ty > 0 && ty != 3) pat1 = 0.0; if (ty == 0 || ty == 3) if (pat1 > 0.0 && abs(Nw.y) < 0.6) {   // выгоревшая краска: пятна, потёки, сырость у земли, отставшая штукатурка (снимки Poly Haven)
   vec3 t1 = texture2D(uDt, mw / 2.9).rgb, t2 = texture2D(uDt, mw / 8.3 + vec2(0.37, 0.11)).rgb; float lo = n1(mw * vec2(0.17, 0.12) + 4.0), y = vWp.y - gY, k = pat1; float fd = smoothstep(0.42, 0.95, t1.g * 0.38 + t2.g * 0.5 + lo * 0.42 - 0.02);
@@ -293,18 +293,18 @@ export function gndMat(L = LM) {
 }
 
 // ---------- вода озера и фонтанов: рябь, отражение неба и берегов, светлое дно у берега ----------
-export function watMat(nrm) {
+export function watMat(nrm, L = LM, o = {}) {   // o: at, dp — цвет у берега и в глубине
   const m = new THREE.MeshStandardMaterial({ color: 0x0f4a55, roughness: 0.05, metalness: 0, normalMap: nrm, envMapIntensity: 1.15 });
   m.onBeforeCompile = sh => {
-    fogHook(sh); Object.assign(sh.uniforms, { uTm: TM, uNt: NT, ...LM });
+    fogHook(sh); Object.assign(sh.uniforms, { uTm: TM, uNt: NT, ...L });
     sh.vertexShader = 'attribute vec2 aW; varying vec2 vW2; varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW2 = aW; vWp = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n uniform float uTm, uNt; \n#define NO_CLM\nuniform sampler2D uLM; uniform vec4 uLMr; varying vec2 vW2; varying vec3 vWp;')
-      .replace('#include <map_fragment>', `float e = smoothstep(0.0, 6.0, vW2.x); vec3 dp = mix(vec3(0.045, 0.13, 0.125), vec3(0.007, 0.038, 0.046), e); float g = max(gl2(vWp.x), gl2(vWp.z)) * (1.0 - e); diffuseColor.rgb = dp * (1.0 - g * 0.25);`)
+      .replace('#include <map_fragment>', `float e = smoothstep(0.0, 6.0, vW2.x); vec3 dp = mix(vec3(${o.at || '0.045, 0.13, 0.125'}), vec3(${o.dp || '0.007, 0.038, 0.046'}), e); float g = max(gl2(vWp.x), gl2(vWp.z)) * (1.0 - e); diffuseColor.rgb = dp * (1.0 - g * 0.25);`)
       .replace('#include <common>', '#include <common>\n float gl2(float x){ float q = abs(fract(x) - 0.5); return smoothstep(0.46, 0.5, q); }')
       .replace('#include <normal_fragment_maps>', `vec3 mn = (texture2D(normalMap, vWp.xz * 0.11 + uTm * vec2(0.02, 0.013)).xyz * 2.0 - 1.0) + (texture2D(normalMap, vWp.xz * 0.037 - uTm * vec2(0.012, 0.017)).xyz * 2.0 - 1.0); normal = normalize((viewMatrix * vec4(normalize(vec3(mn.x * 0.11, 1.0, mn.y * 0.11)), 0.0)).xyz);`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor = vec3(0.035);')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { vec3 lm = texture2D(uLM, (vWp.xz - uLMr.xy) * uLMr.zw).rgb; reflectedLight.indirectDiffuse += lm * vec3(0.03, 0.12, 0.16) * uNt * 1.5; }`);
   };
-  m.customProgramCacheKey = () => 'tc-wat'; return m;
+  m.customProgramCacheKey = () => 'tc-wat' + (o.at || ''); return m;
 }

@@ -1,11 +1,11 @@
 // Портофино — на месте двух островов к югу от города. Данные — maps/portofino.json (tools/pf/gen.py). pfUp один раз добавляет его
 // в карту игрока: землю на месте островов, дороги, мост с большой земли, деревья и лодки. Остальное на карте не меняется.
-import { GX, NV, RES } from '../me/common.js';
+import { GX, GZ, GZ2, NV, RES } from '../me/common.js';
 
-const raw = async s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()); };
+export const raw = async s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()); };
 // высоты строками, в каждой строке — разница с соседом слева
 export const grid = async (s, n) => { const u = await raw(s), v = new Int16Array(u.buffer, 0, u.length >> 1), o = new Int16Array(v.length); for (let i = 0; i < v.length; i++) o[i] = i % n ? o[i - 1] + v[i] : v[i]; return o; };
-export async function pfOpen(j) { if (!j.H) { j.H = await grid(j.h, j.ni); j.P = await raw(j.p); j.M = await raw(j.m); j.pf.SG = await grid(j.pf.sg[4], j.pf.sg[2]); j.h = j.p = j.pf.sg[4] = ''; } return j; }
+export async function pfOpen(j) { if (!j.H) { j.H = await grid(j.h, j.ni); j.P = await raw(j.p); j.M = await raw(j.m); j.j0 += (GZ2 - GZ) / RES; j.pf.SG = await grid(j.pf.sg[4], j.pf.sg[2]); j.h = j.p = j.pf.sg[4] = ''; } return j; }
 export function pfUp(d, g, j) {
   const H = g.H.slice(), P = g.P.slice(); for (let b = 0; b < j.nj; b++) for (let a = 0; a < j.ni; a++) { const k = (j.j0 + b) * NV + j.i0 + a, q = b * j.ni + a; H[k] = j.H[q]; for (let c = 0; c < 4; c++) P[k * 4 + c] = j.P[q * 4 + c]; }
   const N = d.nodes.map(n => n.slice()), E = d.edges.map(e => e.slice()), n0 = N.reduce((q, n) => Math.max(q, n[0]), 0); let eid = E.reduce((q, e) => Math.max(q, e[0]), 0) + 1, oid = d.objs.reduce((q, o) => Math.max(q, o[0]), 0) + 1, nid = n0 + j.nodes.length + 1;

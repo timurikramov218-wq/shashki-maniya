@@ -29,12 +29,13 @@ export const RT = {
   // только для карты Ташкент-Сити (в конструкторе не предлагаются): улица в 4 полосы без разделителя и широкий проспект по 3 полосы в сторону
   st4: { name: 'Улица, 4 полосы', cw: 7, med: 0, sw: 3, sh: 0, R: 8, bend: 22, lamp: 30, lamps: true, city: true, hid: true },
   bul: { name: 'Широкий проспект', cw: 10.5, med: 2.2, sw: 4, sh: 0, R: 12, bend: 46, lamp: 32, lamps: true, city: true, hid: true },
+  dbl: { name: 'Бульвар Дубая', cw: 7.5, med: 5.2, sw: 4.5, sh: 0, R: 10, bend: 40, lamp: 32, lamps: true, city: true, hid: true },   // две полосы в сторону, посередине — газон с пальмами
   pfr: { name: 'Дорога Портофино', cw: 4, med: 0, sw: 0, sh: 0.25, R: 7, bend: 20, lamp: 34, lamps: true, hid: true, it: true },
   pfl: { name: 'Улочка Портофино', cw: 2.4, med: 0, sw: 0, sh: 0.1, R: 6, bend: 12, lamp: 30, lamps: false, hid: true, it: true },   // узкая: поток сюда не заезжает
   drag: { name: 'Драг-полоса', cw: 6, med: 0, sw: 0, sh: 2.4, R: 10, bend: 60, lamp: 44, lamps: true, drag: true },   // прямая для гонок: поток сюда не заезжает
 };
 for (const t of Object.values(RT)) { t.hwC = t.med + t.cw; t.hwO = t.hwC + Math.max(t.sw, t.sh); t.lift = t.sw > 0 ? 0.1 : -0.05; }
-const SMOOTH = { drag: 8, hwy: 10, road: 5, avenue: 4, bul: 4, st4: 3, street: 3, dirt: 3, pfr: 4, pfl: 3 };
+const SMOOTH = { drag: 8, hwy: 10, road: 5, avenue: 4, bul: 4, dbl: 5, st4: 3, street: 3, dirt: 3, pfr: 4, pfl: 3 };
 const SIGNS = new Set(['c_stop', 's_stop', 's_kids', 's_zebra', 's_bump']), WHITE = [255, 255, 255], CURB = [222, 216, 204], POLE = [40, 43, 46];
 
 // светофоры: зелёный 10.5 с, жёлтый 2.7 с, секунда — всем красный; у каждого перекрёстка свой сдвиг. 2 — зелёный, 1 — жёлтый, 0 — красный
@@ -212,6 +213,8 @@ export class EdRoads {
     if (this.lampDirty && this.ed.road.propKit()) { this.lampDirty = false; this.lampI = (this.lampPts || []).map(([x, z, y, fx, fz, big]) => { const own = inMir(this.mirD, x, z); return { k: own ? 'd_lampM' : 'd_lamp1', x, y, z, r: Math.atan2(fx, fz), sc: own ? (big ? 1 : 0.74) : big || 0.94 }; }); this.lampL.set(this.lampI.filter((_, i) => !this.PL?.[i]?.down)); this.lightDirty = true; }
     this.glow(); this.light.tick(NIGHT.value, this.ed.renderer.domElement.height, this.ed.scene.fog?.far || 3000);
     if (this.markDirty) { this.markDirty = false; this.signPaint(); }
+    this.ed.ter.view(e);
+    for (const m of this.meshes) if (m.far) m.visible = m.geometry.boundingSphere.center.distanceTo(e) < m.far;   // разметка и бордюры вдали мельче точки экрана
     this.lampL.refresh(e.x, e.y, e.z, w); this.sig.refresh(e, w);
   }
   // столбы, которые можно сбить: фонари улиц, фонари и светофоры предметом, светофоры перекрёстков
@@ -371,7 +374,7 @@ export class EdRoads {
     this.lampDirty = true;   // сами фонари рисует PropLayer
     for (const m of this.meshes) { this.group.remove(m); m.geometry.dispose(); }
     this.meshes = [];
-    const add = (g0, mat, shadow = true) => { if (!g0) return; for (const g of tiles(g0, 380)) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = shadow; m.matrixAutoUpdate = false; if (!shadow) m.renderOrder = 1; this.group.add(m); this.meshes.push(m); } };   // полотно и земля рисуются после домов: закрытое ими не считается зря
+    const add = (g0, mat, shadow = true) => { if (!g0) return; for (const g of tiles(g0, shadow || mat === this.M.mark ? 380 : 700)) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = shadow; m.matrixAutoUpdate = false; if (!shadow) m.renderOrder = 1; if (mat === this.M.mark || mat === this.bm.trim) { g.boundingSphere || g.computeBoundingSphere(); m.far = 950 + g.boundingSphere.radius; } this.group.add(m); this.meshes.push(m); } };   // полотно и земля рисуются после домов: закрытое ими не считается зря
     add(G.asph.geo('aLamp'), this.M.asph, false); add(G.dirt.geo(), this.M.dirt, false); add(G.mark.geo(), this.M.mark, false); add(G.pave.geo(), this.bm.pave, false); add(G.trim.geo(), this.bm.trim);   // тень бордюра даёт его вертикальная грань
     add(G.grass.geo(), this.M.grass, false); add(G.gravel.geo(), this.M.gravel, false); add(G.conc.geo(), this.M.conc); add(G.pole.geo(), this.M.pole); add(G.steel.geo(), this.M.steel); add(G.stone.geo(), this.M.stone);
     for (const [g, m, sh] of parts) add(g, m, sh);

@@ -1,6 +1,6 @@
 // Лодки Портофино из открытых моделей (CC BY): нос в +z, вода y = 0, метры; облегчённая сетка, картинки webp
 import { NodeIO, Document } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { prune, dedup, quantize, textureCompress } from '@gltf-transform/functions';
-import { MeshoptSimplifier as MS, MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer'; import sharp from 'sharp'; import fs from 'fs'; await MS.ready; await MeshoptEncoder.ready; await MeshoptDecoder.ready;
+import { MeshoptSimplifier as MS, MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer'; import sharp from 'sharp'; import fs from 'fs'; await MS.ready; MS.useExperimentalFeatures = true; await MeshoptEncoder.ready; await MeshoptDecoder.ready;
 const SRC = process.argv[2], OUT = process.argv[3], only = process.argv[4] ? process.argv[4].split(',') : null;
 const H = Math.PI / 2, C = JSON.parse(fs.readFileSync(new URL('./' + (process.argv[5] || 'boats') + '.json', import.meta.url))).filter(c => !only || only.includes(c.n));
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
