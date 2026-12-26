@@ -659,3 +659,16 @@ a.me-chip { display: inline-flex; align-items: center; text-decoration: none; }
 @keyframes cflash { from { opacity: 0.75; } to { opacity: 0; } }
 .sp-h { margin: 0 auto 0 18px; font: 600 clamp(16px, 2vw, 26px)/1 var(--body); color: #fff; }
 .sp .mt-v img { object-position: 50% 60%; }
+
+/* дом изнутри */
+.hm-b { position: fixed; left: 50%; bottom: max(34px, calc(env(safe-area-inset-bottom) + 20px)); transform: translateX(-50%); z-index: 12; height: 54px; padding: 0 22px 0 18px; display: flex; align-items: center; gap: 10px; border-radius: 27px; color: #fff; background: rgba(16,17,20,0.62); border: 1px solid rgba(255,255,255,0.32); font: 700 17px var(--display); letter-spacing: 0.02em; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); touch-action: manipulation; cursor: pointer; }
+.hm-b[hidden] { display: none; }
+.hm-b svg { width: 25px; height: 25px; fill: none; stroke: var(--acc2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hm-b:active { border-color: var(--acc); }
+#walk { position: fixed; inset: 0; z-index: 9; touch-action: none; cursor: grab; }
+#walk:active { cursor: grabbing; }
+#hm-st { position: fixed; width: 128px; height: 128px; margin: -64px 0 0 -64px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.34); background: rgba(16,17,20,0.28); pointer-events: none; }
+#hm-st i { position: absolute; left: 37px; top: 37px; width: 54px; height: 54px; border-radius: 50%; background: rgba(255,255,255,0.4); }
+body.walk #touch { display: none; }
+body.walk #hud > :not(.tl) { display: none; }
+body.walk #hud .pill { display: none; }

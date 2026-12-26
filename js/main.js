@@ -7,6 +7,7 @@ import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
 import { assetUrl, prefetchModel, PROGRESS, buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildB850, buildGhost, buildWraith, buildEscalade, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, buildVantage, buildCayenne, buildRover, buildRRS, buildDefender, buildDBX, buildUrus, buildSterrato, buildM4CSL, buildPuro, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L, npcLights } from './cars.js';
+import { Home } from './me/home.js';
 import { seatDriver, tickDriver, driverInfo, eyeShift, turnHands, WHEEL } from './driver.js';
 import { rigWheel, swing } from './wheels.js';
 import { Traffic } from './traffic.js';
@@ -791,7 +792,7 @@ function byFriend() {
 }
 let startPt = null;   // откуда поехали в последний раз: 'view' — смотровая, 'home' — гараж дома
 async function startCity(slot, at) {
-  if (at) startPt = at; else if (slot) startPt = null;
+  if (at === 'home') prefetchModel('home', 'models/home.glb').catch(() => {}); if (at) startPt = at; else if (slot) startPt = null;
   if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; }
   cityBusy = true; tuneSnap(); audio.init(); dragClear(); const fromEd = !!med?.on; $('fade').classList.add('on'); note(med ? 'Готовлю поездку…' : 'Строю город…');
   try {
@@ -2353,7 +2354,7 @@ function lighting(dt, t) {
   sun.position.set(px + litDir.x * 200, f.y + Math.max(30, litDir.y * 200), pz + litDir.z * 200); sun.target.position.set(px, f.y, pz);
   hemi.color.setHex(L.hemiSky).lerp(TUN_SKY, lighting.tun); hemi.groundColor.setHex(L.hemiGround).lerp(TUN_GND, lighting.tun); hemi.intensity = THREE.MathUtils.lerp(L.hemiI, 1.6, lighting.tun);   // в тоннеле светят лампы
   scene.fog.color.setHex(L.fogColor).lerp(TUN_FOG, lighting.tun * 0.8); scene.fog.near = L.fogNear; scene.fog.far = L.fogFar;
-  renderer.toneMappingExposure = L.exposure; bloom.strength = Math.max(L.bloom, 0.35 * lighting.tun);
+  renderer.toneMappingExposure = L.exposure; bloom.strength = Math.max(home ? home.glow(L, dt) : L.bloom, 0.35 * lighting.tun);
   // ночь: окна, фонари, звёзды, фары
   const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; for (const m of road.fm || []) m.emissiveIntensity = L.night * 0.85; for (const m of road.bm || []) m.emissiveIntensity = L.night; if (road.M.steel) road.M.steel.emissiveIntensity = L.night * 0.9; if (road.M.bridgeLit) road.M.bridgeLit.emissiveIntensity = L.night * 0.22; if (road.M.balc) road.M.balc.emissiveIntensity = L.night * 0.45; if (road.M.stInt) { road.M.stInt.emissiveIntensity = 0.55 + L.night * 0.45; road.M.stSign.emissiveIntensity = 0.35 + L.night * 0.6; } M.shop.emissiveIntensity = 0.1 + L.night * 0.85; M.hGlassLit.emissiveIntensity = L.night * 1.4 + (L.sunEl < 8 ? 0.15 : 0); WIND.value = t; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22); LAMP.value = L.night * 1.7; NIGHT.value = L.night;
   M.road.userData.wet.value = L.wet; M.road.userData.city.value = /^(city|cityday|nightway)$/.test(biomeAt(P.s, ORDER).a) ? 1 : 0; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.08 + L.night * 0.45 + lighting.tun * 0.4;
@@ -2602,6 +2603,21 @@ const fr2 = {};
 
 // ---------- цикл ----------
 const clock = new THREE.Clock(); let t = 0;
+// ---------- дом изнутри: пешком (js/me/home.js) ----------
+let home = null; const HW = { jid: null, lid: null, near: false };
+function homeTick() {
+  if (!home) { home = new Home(renderer); scene.add(home.group); const S = window.__sm; if (S) S.home = home; }
+  const c = camera.position; home.sync(WM.ed.objs.props.lots.L, c.x, c.y, c.z, curL.night || 0); const near = playing && !paused && !P.crashed && home.parked(-P.u, P.s, P.v); if (near !== HW.near) { HW.near = near; $('hm-in').hidden = !near; }
+}
+function enterHome() { if (!home || home.on || !home.parked(-P.u, P.s, P.v)) return; resetInput(); P.vx = P.vy = P.v = P.r = 0; home.enter(-P.u, P.s); document.body.classList.add('walk'); $('walk').hidden = false; $('hm-in').hidden = true; HW.near = false; toast(isTouch ? 'Слева — идти, справа — смотреть' : 'WASD — идти, мышь — смотреть, E — к машине'); }
+function leaveHome() { if (!home?.on) return; home.leave(); home.restore(camera); resetInput(); document.body.classList.remove('walk'); $('walk').hidden = true; $('hm-st').hidden = true; HW.jid = HW.lid = null; snapCam = true; }
+function resetInput() { for (const k in input) input[k] = false; }
+function walkStep(dt) { const m = home.mv, k = (a, b) => (input[a] ? 1 : 0) - (input[b] ? 1 : 0), f = m[1] || k('up', 'down'), s = m[0] || k('right', 'left'); home.step(dt, f, s, input.nitro || Math.hypot(...m) > 0.97); home.camera(camera); }
+{ const w = $('walk'), st = $('hm-st'), R = 54; $('hm-in').onclick = e => { e.stopPropagation(); enterHome(); }; $('hm-out').onclick = e => { e.stopPropagation(); leaveHome(); };
+  w.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; e.preventDefault(); try { w.setPointerCapture(e.pointerId); } catch {} if (e.pointerType !== 'mouse' && e.clientX < innerWidth * 0.45 && HW.jid === null) { HW.jid = e.pointerId; HW.jx = e.clientX; HW.jy = e.clientY; st.hidden = false; st.style.left = e.clientX + 'px'; st.style.top = e.clientY + 'px'; st.firstElementChild.style.transform = ''; } else { HW.lid = e.pointerId; HW.lx = e.clientX; HW.ly = e.clientY; } });
+  w.addEventListener('pointermove', e => { if (e.pointerId === HW.jid) { let x = e.clientX - HW.jx, y = e.clientY - HW.jy; const l = Math.hypot(x, y) || 1, k = Math.min(1, R / l); x *= k; y *= k; st.firstElementChild.style.transform = `translate(${x}px,${y}px)`; home.mv[0] = x / R; home.mv[1] = -y / R; } else if (e.pointerId === HW.lid) { const q = e.pointerType === 'mouse' ? 0.0042 : 0.0052; home.look((e.clientX - HW.lx) * -q, (e.clientY - HW.ly) * -q); HW.lx = e.clientX; HW.ly = e.clientY; } });
+  const up = e => { if (e.pointerId === HW.jid) { HW.jid = null; st.hidden = true; if (home) home.mv[0] = home.mv[1] = 0; } if (e.pointerId === HW.lid) HW.lid = null; }; w.addEventListener('pointerup', up); w.addEventListener('pointercancel', up);
+  addEventListener('keydown', e => { if (e.code !== 'KeyE' || e.repeat || !playing || paused || mapOpen || /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (home?.on) leaveHome(); else if (HW.near) enterHome(); }); }
 function frame() {
   requestAnimationFrame(frame);
   const rd0 = clock.getDelta(), rdt = Math.min(rd0, 0.05); if (rd0 < 1.5) dynResStep(rd0);   // настоящее время кадра (без ограничения) — для подстройки чёткости
@@ -2609,11 +2625,12 @@ function frame() {
   const dt = rdt * timeScale; t += rdt;
   if (!road) return; if (!$('modes').hidden && !cityBusy) { netTick(rdt); return; }   // окна режимов закрывают весь экран: гараж под ними не рисуем
   curL = LAT(); CLM.rect.value.w = 0;   // свет фонарей города включает сам город, если он на экране
+  if (home && !(WM && playing)) { leaveHome(); home.group.visible = false; if (HW.near) { HW.near = false; $('hm-in').hidden = true; } }
   if (playing && !paused) {
-    if (drag) dragStep(dt); else { if (lap?.cd > 0) raceHold(); else { physics(dt); if (lap) lapStep(dt); } if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); } if (WM) run.odo = (run.odo || 0) + P.v * dt;
+    if (home?.on) { P.vx = P.vy = P.v = P.r = 0; } else if (drag) dragStep(dt); else { if (lap?.cd > 0) raceHold(); else { physics(dt); if (lap) lapStep(dt); } if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); } if (WM) run.odo = (run.odo || 0) + P.v * dt;
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.beam.uniforms.uO.value = hn * 0.1; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
-    if (WM) { P._car = car; WM.audio = audio; WM.carId = save.car; WM.paint = save.paint?.[save.car] || '#f2f2ee'; WM.update(dt, t, -P.u, P.s, P); tickDirt(dt); } else { if (dirt.on) { dirt.on = 0; dirt.save(); dirt.apply(car, false); } road.update(P.s); } updateBounce(dt); placePlayer(dt); if (dirt.on) dirt.apply(car); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
+    if (WM) { P._car = car; WM.audio = audio; WM.carId = save.car; WM.paint = save.paint?.[save.car] || '#f2f2ee'; WM.update(dt, t, -P.u, P.s, P); tickDirt(dt); } else { if (dirt.on) { dirt.on = 0; dirt.save(); dirt.apply(car, false); } road.update(P.s); } updateBounce(dt); placePlayer(dt); if (dirt.on) dirt.apply(car); updateCamera(dt); if (home?.on) walkStep(rdt); lighting(dt, t); if (WM?.isCity) homeTick(); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
     // интерфейс: в DOM пишем только изменившееся (каждая запись — пересчёт стилей, на iPad это заметно)
     setT('score', fmt(run.score)); setT('dist', ((WM ? run.odo : P.s - run.s0) / 1000).toFixed(1));
     setT('mult', '×' + run.mult);
@@ -2621,7 +2638,7 @@ function frame() {
     setC('chain', 'on', run.combo > 0); setT('chain-pts', fmt(run.chainPts)); setW('chain-t', Math.round(Math.max(0, run.comboT / 3.5 * 100)) + '%');
     drawTacho(); if ((mapF = (mapF + 1) % 2) === 0) drawMap();   // мини-карта — через кадр
     if ((bannerT -= dt) <= 0) $('banner').classList.remove('show');
-    audio.update(P, !P.crashed, rdt); fire.update(dt, P, !P.crashed);
+    audio.update(P, !P.crashed && !home?.on, rdt); fire.update(dt, P, !P.crashed && !home?.on);
   } else if (mapOpen && WM) {
     WM.update(rdt, t, -P.u, P.s, null); mapCam(); lighting(dt, t); mapCam(); scene.fog.near = 4500; scene.fog.far = 16000; drawWorldMap();
   } else if (med && med.on) {

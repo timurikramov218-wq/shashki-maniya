@@ -1,0 +1,72 @@
+// Инструменты для интерьера белой виллы: детали с мягкими краями, ткани, стены с проёмами. Используется в prep_home.mjs
+import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+const V = new THREE.Vector3(), N = new THREE.Vector3(), Q = new THREE.Color();
+export const hash = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+export const PARTS = new Map(), LAMPS = [], SOLID = [], PUT = [];
+// длинные рёбра делятся пополам, пока не станут короче max — свет считается по вершинам
+export function tess(g, max) {
+  const q = g.index ? g.toNonIndexed() : g, P = q.attributes.position, U = q.attributes.uv, L = [], out = []; for (let i = 0; i < P.count; i += 3) L.push([0, 1, 2].map(k => [P.getX(i + k), P.getY(i + k), P.getZ(i + k), U ? U.getX(i + k) : 0, U ? U.getY(i + k) : 0]));
+  const m2 = max * max, d = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+  while (L.length) { const [a, b, c] = L.pop(), x = d(a, b), y = d(b, c), z = d(c, a), m = Math.max(x, y, z); if (m <= m2) { out.push(a, b, c); continue; } const h = (p, r) => p.map((v, i) => (v + r[i]) / 2); if (m === x) { const e = h(a, b); L.push([a, e, c], [e, b, c]); } else if (m === y) { const e = h(b, c); L.push([a, b, e], [a, e, c]); } else { const e = h(c, a); L.push([a, b, e], [e, b, c]); } }
+  const n = new THREE.BufferGeometry(); n.setAttribute('position', new THREE.Float32BufferAttribute(out.flatMap(v => v.slice(0, 3)), 3)); n.setAttribute('uv', new THREE.Float32BufferAttribute(out.flatMap(v => v.slice(3)), 2)); return n;
+}
+const ST = [new THREE.Matrix4()], M = () => ST[ST.length - 1];
+export const at = (x, y, z, r, f) => { ST.push(M().clone().multiply(new THREE.Matrix4().makeRotationY(r || 0).setPosition(x, y, z))); f(); ST.pop(); };
+export const world = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(M());
+// развёртка по коробке: 1 единица = s метров
+const boxUV = (g, s) => { const p = g.attributes.position, n = g.attributes.normal, u = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { const a = Math.abs(n.getX(i)), b = Math.abs(n.getY(i)), c = Math.abs(n.getZ(i)), x = p.getX(i), y = p.getY(i), z = p.getZ(i); const [e, f] = b >= a && b >= c ? [x, z] : a >= c ? [z, y] : [x, y]; u[i * 2] = e / s; u[i * 2 + 1] = f / s; } g.setAttribute('uv', new THREE.BufferAttribute(u, 2)); };
+// мат: имя материала; col — цвет; o.uv: оставить развёртку, o.s — размер рисунка, o.max — шаг сетки, o.flat — жёсткие грани, o.rot — развернуть рисунок
+export function add(g, mat, col = 0xffffff, o = {}) {
+  let q = g.index ? g.toNonIndexed() : g.clone(); if (!o.keep) { q.deleteAttribute('normal'); q = tess(q, o.max || 0.6); if (o.flat === false) { const u = q.attributes.uv; q.deleteAttribute('uv'); q = mergeVertices(q, 1e-4); q.computeVertexNormals(); q = q.toNonIndexed(); q.setAttribute('uv', u); } else q.computeVertexNormals(); }
+  if (!o.uv) boxUV(q, o.s || 1); if (o.rot) { const u = q.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getY(i), u.getX(i)); }
+  const m = M(), nm = new THREE.Matrix3().getNormalMatrix(m), p = q.attributes.position, n = q.attributes.normal, u = q.attributes.uv; Q.set(col); let P = PARTS.get(mat); if (!P) PARTS.set(mat, P = []); const sh = o.shade;
+  for (let i = 0; i < p.count; i++) { V.fromBufferAttribute(p, i).applyMatrix4(m); N.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); const k = sh ? sh(p.getX(i), p.getY(i), p.getZ(i)) : 1; P.push(V.x, V.y, V.z, N.x, N.y, N.z, u.getX(i), u.getY(i), Q.r * k, Q.g * k, Q.b * k); }
+}
+export const box = (w, h, d, x, y, z, mat, col, o) => add(new THREE.BoxGeometry(w, h, d).translate(x, y, z), mat, col, o);
+// коробка с круглыми рёбрами; puff — насколько выпукла подушка (по осям), s — рисунок
+export function soft(w, h, d, r, x, y, z, mat, col, o = {}) {
+  r = Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3); const S = o.seg || (r < 0.035 ? 1 : 2), cut = (L, n) => { const a = L / 2 - r, A = []; for (let i = 0; i <= S; i++) A.push([-a, -Math.tan((1 - i / S) * Math.PI / 4)]); for (let i = 1; i < n; i++) A.push([-a + 2 * a * i / n, 0]); for (let i = 0; i <= S; i++) A.push([a, Math.tan(i / S * Math.PI / 4)]); return A; };
+  const mx = o.puff ? 0.15 : 0.45, n3 = [w, h, d].map(L => Math.max(1, Math.min(10, Math.round((L - 2 * r) / mx)))), C = [cut(w, n3[0]), cut(h, n3[1]), cut(d, n3[2])], H = [w, h, d], pos = [], idx = [], pf = o.puff || [0, 0, 0];
+  for (let ax = 0; ax < 3; ax++) for (const s of [-1, 1]) { const b = (ax + 1) % 3, c = (ax + 2) % 3, A = C[b], B = C[c], b0 = pos.length / 3; for (const [q, u] of A) for (const [e, v] of B) { const p = [0, 0, 0], n = [0, 0, 0]; p[ax] = s * (H[ax] / 2 - r); p[b] = q; p[c] = e; n[ax] = s; n[b] = u; n[c] = v; const l = Math.hypot(...n) || 1; for (let i = 0; i < 3; i++) p[i] += n[i] / l * r;
+      if (o.puff) { const f = (i, L) => Math.max(0, 1 - (2 * p[i] / L) ** 2); p[0] += Math.sign(p[0]) * pf[0] * f(1, h) * f(2, d) * Math.min(1, Math.abs(2 * p[0] / w)); p[1] += Math.sign(p[1]) * pf[1] * f(0, w) * f(2, d) * Math.min(1, Math.abs(2 * p[1] / h)); p[2] += Math.sign(p[2]) * pf[2] * f(0, w) * f(1, h) * Math.min(1, Math.abs(2 * p[2] / d)); if (o.wr) p[1] += (Math.sin(p[0] * 17 + x * 9) * Math.cos(p[2] * 13 + z * 7)) * o.wr; } pos.push(...p); }
+    const nb = A.length, nc = B.length; for (let i = 0; i < nb - 1; i++) for (let j = 0; j < nc - 1; j++) { const a = b0 + i * nc + j, q = a + nc; s > 0 ? idx.push(a, q, q + 1, a, q + 1, a + 1) : idx.push(a, q + 1, q, a, a + 1, q + 1); } }
+  let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g = mergeVertices(g, 1e-4); g.computeVertexNormals(); boxUV(g, o.s || 1); const q = g.toNonIndexed(); if (o.rx) { q.rotateX(o.rx); } if (o.rz) q.rotateZ(o.rz); if (o.ry) q.rotateY(o.ry); q.translate(x, y, z); add(q, mat, col, { ...o, keep: true, uv: true });
+}
+export const cyl = (r0, r1, h, x, y, z, mat, col, o = {}) => { const g = new THREE.CylinderGeometry(r1, r0, h, Math.min(o.n || 20, Math.max(6, Math.round(7 + Math.max(r0, r1) * 130))), o.hs || 1, !!o.open); if (o.ax === 'x') g.rotateZ(Math.PI / 2); if (o.ax === 'z') g.rotateX(Math.PI / 2); g.translate(x, y + (o.ax ? 0 : h / 2), z); add(g.toNonIndexed(), mat, col, { ...o, keep: true, uv: false }); };
+export const lathe = (pts, x, y, z, mat, col, o = {}) => add(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), Math.min(o.n || 24, Math.round(9 + Math.max(...pts.map(p => p[0])) * 130))).translate(x, y, z).toNonIndexed(), mat, col, { ...o, keep: true });
+export const tube = (pts, r, mat, col, o = {}) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)), !!o.closed, 'catmullrom', o.k ?? 0.5), o.seg || pts.length * 5, r, o.n || 6, !!o.closed).toNonIndexed(), mat, col, { ...o, keep: true });
+export const rod = (a, b, r, mat, col) => { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), g = new THREE.CylinderGeometry(r, r, A.distanceTo(B), r < 0.006 ? 4 : 8).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize())).translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); add(g.toNonIndexed(), mat, col, { keep: true }); };
+export const sph = (r, x, y, z, mat, col, o = {}) => add(new THREE.SphereGeometry(r, Math.min(o.n || 20, Math.round(7 + r * 110)), Math.min(o.m || 14, Math.round(5 + r * 75))).scale(...(o.k || [1, 1, 1])).translate(x, y, z).toNonIndexed(), mat, col, { ...o, keep: true });
+export const ring = (R, r, x, y, z, mat, col, o = {}) => { const g = new THREE.TorusGeometry(R, r, o.m || 5, Math.min(o.n || 48, Math.round(18 + R * 45))); if (o.ax !== 'z') g.rotateX(Math.PI / 2); g.translate(x, y, z); add(g.toNonIndexed(), mat, col, { ...o, keep: true }); };
+// поверхность из функции f(u, v) → [x, y, z]; side: виден с двух сторон
+export function surf(nu, nv, f, mat, col, o = {}) { const pos = [], uv = [], idx = []; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { pos.push(...f(i / nu, j / nv)); uv.push(i / nu * (o.su || 1), j / nv * (o.sv || 1)); } for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + nv + 1; idx.push(a, b, b + 1, a, b + 1, a + 1); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); add(g.toNonIndexed(), mat, col, { ...o, keep: true, uv: true }); }
+// портьера вдоль x, шириной w и высотой h, складками
+export const drape = (w, h, x, y, z, col, o = {}) => { const n = Math.max(3, Math.round(w / 0.11)), k = o.mat || 'linen'; surf(n * 5, 3, (u, v) => { const a = u * n * Math.PI * 2, t = 1 - v; return [x + (u - 0.5) * w + Math.sin(a * 2) * 0.008, y + v * h, z + Math.sin(a + Math.sin(u * 9) * 0.6) * (0.035 + t * 0.018)]; }, k, col, { su: w * 1.6, sv: h }); };
+// картинка из общего листа: ячейка [x0, y0, x1, y1] в долях, смотрит в +z
+export const pic = (w, h, x, y, z, c, o = {}) => { const g = new THREE.PlaneGeometry(w, h, 2, 2), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, c[0] + (c[2] - c[0]) * u.getX(i), c[3] + (c[1] - c[3]) * u.getY(i)); if (o.rx) g.rotateX(o.rx); g.translate(x, y, z); add(g.toNonIndexed(), o.lit ? 'screen' : 'pic', 0xffffff, { keep: true, uv: true }); };
+// лампа: точка, сила, цвет; down — светит вниз конусом
+export const lamp = (x, y, z, I, c = [1, 0.8, 0.58], down = 0, r = 0.05) => { const p = world(x, y, z); LAMPS.push([p.x, p.y, p.z, I * c[0], I * c[1], I * c[2], down, r]); };
+// преграда для ходьбы: прямоугольник в своих координатах
+export const solid = (x0, z0, x1, z1) => { const L = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([a, b]) => world(a, 0, b)), X = L.map(p => p.x), Z = L.map(p => p.z); SOLID.push([Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z)].map(v => +v.toFixed(2))); };
+// готовая модель: [имя, матрица, поправка цвета]
+export const put = (id, x, y, z, r = 0, s = 1, o = {}) => { PUT.push({ id, m: M().clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r), new THREE.Vector3(s, s, s))).toArray(), ...o }); };
+
+// ---------- комната ----------
+// side: N (z0, смотрит в +z), S (z1), W (x0), E (x1); проёмы: { a, b — по стене, y0, y1, t — толщина стены наружу, k: 'win' | 'door' | 'open' }
+export function room(R, F) {
+  const { x0, x1, z0, z1, h } = R, floor = R.floor || {}, W = R.wall || {}, sk = R.skirt ?? 0xf3f1ec;
+  if (!R.nofloor) { const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, F, (z0 + z1) / 2); add(g, floor.m || 'oak', floor.c || 0xffffff, { s: floor.s || 1.6, max: 0.36, rot: floor.rot }); }
+  if (!R.noceil) add(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(Math.PI / 2).translate((x0 + x1) / 2, h, (z0 + z1) / 2), 'paint', 0xf6f4ef, { max: 0.42 });
+  const S = { N: [x0, z0, 1, 0, x1 - x0, 0], S: [x1, z1, -1, 0, x1 - x0, Math.PI], W: [x0, z1, 0, -1, z1 - z0, Math.PI / 2], E: [x1, z0, 0, 1, z1 - z0, -Math.PI / 2] };
+  for (const k of 'NSWE') { let O = R[k] || []; if (O === 'open') continue; const [ox, oz, dx, dz, L, ry] = S[k], w = { ...W, ...(R['w' + k] || {}) }; O = O.map(o => { const p = dx || dz, a = (o.a - (dx ? ox : oz)) / p, b = (o.b - (dx ? ox : oz)) / p; return { ...o, a: Math.max(0, Math.min(a, b)), b: Math.min(L, Math.max(a, b)) }; }).sort((p, q) => p.a - q.a);
+    at(ox, 0, oz, ry, () => { const X = [...new Set([0, L, ...O.flatMap(o => [o.a, o.b])])].sort((a, b) => a - b), wl = (a, b, y0, y1) => { if (b - a < 0.01 || y1 - y0 < 0.01) return; add(new THREE.PlaneGeometry(b - a, y1 - y0).translate((a + b) / 2, (y0 + y1) / 2, 0), w.m || 'paint', w.c ?? 0xece7de, { s: w.s || 1.4, max: 0.38, rot: w.rot }); };
+      for (let i = 0; i + 1 < X.length; i++) { const a = X[i], b = X[i + 1], m = (a + b) / 2, H = O.filter(o => o.a < m && o.b > m).sort((p, q) => p.y0 - q.y0); let y = R.y0 ?? F; for (const o of H) { wl(a, b, y, o.y0); y = o.y1; } wl(a, b, y, h); if (sk && !(H[0] && H[0].y0 < F + 0.1) && !w.noskirt) box(b - a, 0.09, 0.014, m, F + 0.045, 0.007, 'paint', sk); }
+      for (const o of O) { const t = o.t ?? 0.08, c = o.c ?? 0xf4f2ed, ma = o.m || 'paint', q = (w1, h1, f) => add(f(new THREE.PlaneGeometry(w1, h1)), ma, c, { s: 1.4, max: 0.4 }); q(t, o.y1 - o.y0, g => g.rotateY(Math.PI / 2).translate(o.a, (o.y0 + o.y1) / 2, -t / 2)); q(t, o.y1 - o.y0, g => g.rotateY(-Math.PI / 2).translate(o.b, (o.y0 + o.y1) / 2, -t / 2)); q(o.b - o.a, t, g => g.rotateX(Math.PI / 2).translate((o.a + o.b) / 2, o.y1, -t / 2)); add(new THREE.PlaneGeometry(o.b - o.a, t).rotateX(-Math.PI / 2).translate((o.a + o.b) / 2, o.y0 + (R.y0 == null && o.y0 < F ? F - o.y0 + 0.001 : 0.002), -t / 2), o.m2 || (o.k === 'door' ? floor.m || 'oak' : 'marb'), 0xffffff, { s: 1.6, max: 0.4 });
+        if (o.k === 'door') { const f = o.f ?? 0x2a2622, y1 = o.y1; for (const e of [o.a, o.b]) box(0.07, y1 - F, 0.02, e + (e === o.a ? -0.03 : 0.03), (F + y1) / 2, 0.01, 'gloss', f); box(o.b - o.a + 0.2, 0.07, 0.02, (o.a + o.b) / 2, y1 + 0.03, 0.01, 'gloss', f); } }
+    }); }
+}
+// ниша со скрытым светом по краю потолка
+export function cove(x0, x1, z0, z1, h, w = 0.55, I = 0.5, c) { const d = 0.13, B = (a, b, e, f) => box(b - a, d, f - e, (a + b) / 2, h - d / 2 - 0.0, (e + f) / 2, 'paint', 0xf6f4ef, { max: 0.4 }); B(x0, x1, z0, z0 + w); B(x0, x1, z1 - w, z1); B(x0, x0 + w, z0 + w, z1 - w); B(x1 - w, x1, z0 + w, z1 - w);
+  const L = (a, b, e, f) => { box(Math.max(0.025, b - a), 0.02, Math.max(0.025, f - e), (a + b) / 2, h - d + 0.012, (e + f) / 2, 'glow', 0xffd9a8); const n = Math.max(1, Math.round(Math.max(b - a, f - e) / 0.55)); for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; lamp(a + (b - a) * t, h - d - 0.03, e + (f - e) * t, I * Math.max(b - a, f - e) / n, c); } }; const e = w + 0.012; L(x0 + e, x1 - e, z0 + e, z0 + e); L(x0 + e, x1 - e, z1 - e, z1 - e); L(x0 + e, x0 + e, z0 + e, z1 - e); L(x1 - e, x1 - e, z0 + e, z1 - e); }
+export const spot = (x, z, h, I = 1.6, c) => { cyl(0.052, 0.052, 0.012, x, h - 0.012, z, 'metal', 0x1c1c1e, { n: 16 }); cyl(0.036, 0.036, 0.004, x, h - 0.016, z, 'glow', 0xfff0d8, { n: 14 }); lamp(x, h - 0.04, z, I, c, 1, 0.03); };
