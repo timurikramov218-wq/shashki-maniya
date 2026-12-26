@@ -119,11 +119,12 @@ export class City {
   // Возвращает силу удара (м/с) — по ней звук и тряска
   collide(P, len, wid) {
     const fx = Math.sin(P.psi), fz = Math.cos(P.psi), rad = wid * 0.5, y = P.air ? P._alt : P._y, T = this.ed.traffic, dt = P._dt || 1 / 60, A = this._A ||= {}, C = this._C ||= {}, r0 = P.r; let hit = 0, off = 0, gone = 0;
-    A.x = -P.u; A.z = P.s; A.vx = P.vx * fx + P.vy * fz; A.vz = P.vx * fz - P.vy * fx; A.w = P.r; A.im = 1 / (SPEC.m || 1700); A.ii = 1 / (SPEC.Iz || 2050); const v0x = A.vx, v0z = A.vz;
+    A.x = -P.u; A.z = P.s; A.vx = P.vx * fx + P.vy * fz; A.vz = P.vx * fz - P.vy * fx; A.w = P.r; A.im = 1 / (SPEC.m || 1700); A.ii = 1 / (SPEC.Iz || 2050); const H = this.hits ||= []; const v0x = A.vx, v0z = A.vz;
     const push = (nx, nz, pen, fr = 0.85) => {
       const s = this.cs; this.cs = null; if (s?.pole && Math.hypot(A.vx, A.vz) > s.pole.K.v && this.play.knock(s)) return; if (s?.o) { if (SOFT.has(s.o.k)) { gone = 1; return; } const m = massOf(s.o.k); if (m && Math.hypot(A.vx, A.vz) > wakeV(m) && this.play.knock(s)) return; }   // предмет срывает с места — дальше считается как тело
       A.x += nx * pen; A.z += nz * pen; const rx = fx * off - nx * rad, rz = fz * off - nz * rad, vx = A.vx + A.w * rz, vz = A.vz - A.w * rx, vn = vx * nx + vz * nz; if (vn >= 0) return; hit = Math.max(hit, -vn);
-      const ta = rz * nx - rx * nz, j = -(1 + 0.22) * vn / (A.im + A.ii * ta * ta * 0.6), tx = vx - vn * nx, tz = vz - vn * nz, tv = Math.hypot(tx, tz), jt = tv > 0.05 ? Math.min((fr > 0.95 ? 0.08 : 0.22) * j, tv / A.im * 0.5) / tv : 0, Jx = nx * j - tx * jt, Jz = nz * j - tz * jt; A.vx += Jx * A.im; A.vz += Jz * A.im; A.w += clamp((rz * Jx - rx * Jz) * A.ii * 0.6, -2.5, 2.5);
+      const ta = rz * nx - rx * nz, j = -(1 + 0.22) * vn / (A.im + A.ii * ta * ta * 0.6), tx = vx - vn * nx, tz = vz - vn * nz, tv = Math.hypot(tx, tz); if (-vn > 1.7) H.push([-nx, -nz, -vn, s?.r && s.r < 0.6 ? 'pole' : 'wall', rx, rz]); else if (tv > 4 && !(s?.r < 0.6)) H.push([-nx, -nz, 2, 'rub', rx, rz]);   // по этим ударам мнётся кузов
+      const jt = tv > 0.05 ? Math.min((fr > 0.95 ? 0.08 : 0.22) * j, tv / A.im * 0.5) / tv : 0, Jx = nx * j - tx * jt, Jz = nz * j - tz * jt; A.vx += Jx * A.im; A.vz += Jz * A.im; A.w += clamp((rz * Jx - rx * Jz) * A.ii * 0.6, -2.5, 2.5);
     };
     for (off of [len * 0.32, 0, -len * 0.32]) { this.near(A.x + fx * off, A.z + fz * off, rad, y, push); this.walls(A.x + fx * off, A.z + fz * off, rad, y, push); }
     if (gone) { const k = Math.exp(-dt * 0.9); A.vx *= k; A.vz *= k; }   // цветы под колёсами чуть притормаживают
@@ -131,11 +132,11 @@ export class City {
     // машины потока: удар сбивает их с полосы
     for (const c of T.cars) { if (Math.abs(c.x - A.x) + Math.abs(c.z - A.z) > 16 || (c.rb ? c.rb.y0 > y + 1.4 || c.rb.y1 < y : Math.abs(c.y - y) > (P.air ? 1.5 : 3))) continue; R.x = A.x; R.z = A.z; let b = c.rb; const ux = Math.sin(c.yaw), uz = Math.cos(c.yaw), cv = c.ret ? c.ret.v * c.ret.dir : c.v, bx = b ? b.v.x : ux * cv, bz = b ? b.v.z : uz * cv; if (!rectHit(R, b ? b.R : this.phys.ra(c, ux, uz), (A.vx - bx) * dt, (A.vz - bz) * dt, C)) continue;
       const cl = (A.vx - bx) * C.nx + (A.vz - bz) * C.nz; if (!b && cl > 0.5) b = this.phys.car(c); if (!b) { A.x -= C.nx * C.pen * 0.8; A.z -= C.nz * C.pen * 0.8; c.kx += C.nx * C.pen * 0.2; c.kz += C.nz * C.pen * 0.2; continue; }
-      const k = b.im / (b.im + A.im); A.x -= C.nx * C.pen * (1 - k); A.z -= C.nz * C.pen * (1 - k); b.p.x += C.nx * C.pen * k; b.p.z += C.nz * C.pen * k; if (cl <= 0) continue;
+      const k = b.im / (b.im + A.im); A.x -= C.nx * C.pen * (1 - k); A.z -= C.nz * C.pen * (1 - k); b.p.x += C.nx * C.pen * k; b.p.z += C.nz * C.pen * k; if (cl <= 0) continue; if (cl > 1.7) H.push([C.nx, C.nz, cl, 'car', C.x - A.x, C.z - A.z]);
       const d = strike(A, b, C, clamp(y + 0.5, b.y0 + 0.05, b.y1), cl > 12 ? 0.2 : 0.34, 0.3, cl > 13 ? Math.min(0.24, (cl - 13) * 0.02) : 0); b.t = 0; b.frame(); hit = Math.max(hit, d * 1.5); c.stop = Math.max(c.stop, 0.7 + Math.min(2.6, cl * 0.13)); P.esp = 0; }
     // сбитые предметы и припаркованные машины
     for (const b of this.phys.B) { if (b.car || b.y0 > y + 1.35 || b.y1 < y + 0.06 || Math.abs(b.R.x - A.x) + Math.abs(b.R.z - A.z) > 16) continue; R.x = A.x; R.z = A.z; if (!rectHit(R, b.R, (A.vx - b.v.x) * dt, (A.vz - b.v.z) * dt, C)) continue; const k = b.m < 400 ? 1 : b.im / (b.im + A.im), cl = (A.vx - b.v.x) * C.nx + (A.vz - b.v.z) * C.nz;
-      A.x -= C.nx * C.pen * (1 - k); A.z -= C.nz * C.pen * (1 - k); b.wake(); b.p.x += C.nx * C.pen * k; b.p.z += C.nz * C.pen * k; const d = strike(A, b, C, clamp(y + 0.45, b.y0 + 0.04, b.y1), b.m < 400 ? 0.06 : 0.15, 0.35, b.m < 400 ? Math.min(0.3, cl * 0.018) : 0); b.frame(); if (d > 0) { hit = Math.max(hit, b.m < 400 ? Math.min(6, d * 1.2 + (cl > 3 ? 2.2 : 0)) : d * 1.5); if (b.m > 900) P.esp = 0; } }
+      A.x -= C.nx * C.pen * (1 - k); A.z -= C.nz * C.pen * (1 - k); b.wake(); b.p.x += C.nx * C.pen * k; b.p.z += C.nz * C.pen * k; const d = strike(A, b, C, clamp(y + 0.45, b.y0 + 0.04, b.y1), b.m < 400 ? 0.06 : 0.15, 0.35, b.m < 400 ? Math.min(0.3, cl * 0.018) : 0); if (cl > 1.7 && b.m > 35) H.push([C.nx, C.nz, cl * Math.min(1, 0.25 + b.m / 900), b.m < 400 ? 'pole' : 'car', C.x - A.x, C.z - A.z]); b.frame(); if (d > 0) { hit = Math.max(hit, b.m < 400 ? Math.min(6, d * 1.2 + (cl > 3 ? 2.2 : 0)) : d * 1.5); if (b.m > 900) P.esp = 0; } }
     off = 0; const [x0, z0, x1, z1] = this.lim; if (A.x > x1) push(-1, 0, A.x - x1); if (A.x < x0) push(1, 0, x0 - A.x); if (A.z > z1) push(0, -1, A.z - z1); if (A.z < z0) push(0, 1, z0 - A.z);   // край карты
     P.u = -A.x; P.s = A.z; if (A.vx !== v0x || A.vz !== v0z || A.w !== r0) { P.vx = A.vx * fx + A.vz * fz; P.vy = A.vx * fz - A.vz * fx; P.r = clamp(A.w, -3.2, 3.2); } return hit;
   }
@@ -143,7 +144,7 @@ export class City {
   bump2(P, len, wid, o) {
     if (Math.abs(o.y - (P._y || 0)) > 3) return 0; const A = { x: -P.u, z: P.s, fx: Math.sin(P.psi), fz: Math.cos(P.psi), hl: len / 2, hw: wid / 2 }, B = { x: o.x, z: o.z, fx: Math.sin(o.h), fz: Math.cos(o.h), hl: o.len / 2, hw: o.wid / 2 }, C = {}, dt = P._dt || 1 / 60, vx = P.vx * A.fx + P.vy * A.fz, vz = P.vx * A.fz - P.vy * A.fx; let rx = vx - B.fx * o.v, rz = vz - B.fz * o.v; if (!rectHit(A, B, rx * dt, rz * dt, C)) return 0;
     A.x -= C.nx * C.pen * 0.5; A.z -= C.nz * C.pen * 0.5; P.u = -A.x; P.s = A.z; const ax = C.x - A.x, az = C.z - A.z, im = 1 / (SPEC.m || 1700), ii = 1 / (SPEC.Iz || 2050); rx += P.r * az; rz -= P.r * ax; const vn = rx * C.nx + rz * C.nz; if (vn <= 0) return 0; const ta = az * C.nx - ax * C.nz, j = 1.3 * vn / (2 * (im + ii * ta * ta)), nx = vx - C.nx * j * im, nz = vz - C.nz * j * im;
-    P.vx = nx * A.fx + nz * A.fz; P.vy = nx * A.fz - nz * A.fx; P.r = clamp(P.r - ta * j * ii, -3, 3); P.v = Math.abs(P.vx); P.esp = 0; return vn;
+    P.vx = nx * A.fx + nz * A.fz; P.vy = nx * A.fz - nz * A.fx; P.r = clamp(P.r - ta * j * ii, -3, 3); P.v = Math.abs(P.vx); P.esp = 0; P._hit = [C.nx, C.nz, ax, az]; return vn;
   }
   // камера: точка внутри стены дома? Столбы, деревья и низкие вещи не мешают (в сетке района они помечены двойкой)
   shut(x, z, y, rad = 0.3) {
