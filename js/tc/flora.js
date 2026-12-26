@@ -20,7 +20,7 @@ export async function loadFlora(get) {
 }
 
 // ---------- сетки ----------
-const CORE = { thuja: [0.02, 0.036, 0.013], spruce: [0.022, 0.034, 0.03], box: [0.014, 0.026, 0.008], barber: [0.03, 0.006, 0.009], privet: [0.045, 0.06, 0.008] };
+const CORE = { thuja: [0.02, 0.036, 0.013], spruce: [0.07, 0.108, 0.094], box: [0.014, 0.026, 0.008], barber: [0.03, 0.006, 0.009], privet: [0.045, 0.06, 0.008] };
 class Buf { constructor(k) { this.k = k; this.a = {}; for (const q in k) this.a[q] = []; this.I = []; this.n = 0; }
   geo() { const g = new THREE.BufferGeometry(); for (const q in this.k) g.setAttribute(q, new THREE.BufferAttribute(new Float32Array(this.a[q]), this.k[q])); g.setIndex(this.n > 65535 ? new THREE.BufferAttribute(new Uint32Array(this.I), 1) : new THREE.BufferAttribute(new Uint16Array(this.I), 1)); g.computeBoundingSphere(); return g; } }
 // ствол и ветви: трубки по цепочкам, чем тоньше ветка — тем меньше граней; min — самые тонкие не строятся

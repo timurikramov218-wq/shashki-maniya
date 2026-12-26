@@ -1,6 +1,6 @@
 // Ташкент-Сити — район целиком: земля (газоны, плитка, дорожки, стоянки), озеро, дома, свет ночью, столкновения.
 // Данные — maps/tashkent.json (контуры из OpenStreetMap, см. tools/tashkent/gen.py), фасады и детали — свои.
-import { decoded, touch, warm } from '../mem.js';
+import { decoded, slimmed, touch, warm } from '../mem.js';
 import * as THREE from 'three';
 import { H0, Geo, Part, clamp, clean, cen, area, path, inside, off } from './kit.js';
 import { facMat, glsMat, gndMat, watMat, NT, TM, LM } from './mat.js';
@@ -190,14 +190,14 @@ export class District {
   warm() {
     const rd = this.ed.renderer; if (this.preN-- > 0) return; if (this.preC.length) { this.preN = 2; const o = this.preC.pop(), L = o.children, k = o.visible; o.children = []; try { this.preF(o).catch(() => {}); } finally { o.children = L; o.visible = k; } return; }
     if (!this.preT) { const T = new Set(), F = new Set(), pg = this.pf?.group, inPf = o => { while (o && o !== pg) o = o.parent; return !!o; }; for (const o of this.preM) { const U = rd.properties.get(o.material).uniforms, q = pg && inPf(o) ? F : T; if (U) for (const k in U) { const v = U[k]?.value; if (v?.isTexture && !v.isRenderTargetTexture && v.version > 0) q.add(v); } } for (const v of T) F.delete(v); this.preT = [...T]; this.texL = [[...T], [...F]]; this.preM = null; return; }
-    if (this.preT.length) { rd.initTexture(this.preT.pop()); return; }
+    if (this.preT.length) { let x = null; for (let i = this.preT.length, n = 0; i-- && n < 9; n++) if (warm(this.preT[i]) || slimmed(this.preT[i])) { x = this.preT.splice(i, 1)[0]; break; } if (x && !warm(x)) rd.initTexture(x); return; }
     const W = this.preS ||= { s: new THREE.Scene(), m: new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ fog: false, toneMapped: false })), c: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), t: new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }) }; if (!W.m.parent) { W.m.frustumCulled = false; W.s.add(W.m); }
     for (let n = 0; this.preQ.length && n < 4e5;) { const g = this.preQ.pop(), p = g.attributes.position; if (!p?.array) continue; n += p.array.byteLength * 3; const { start, count } = g.drawRange, old = rd.getRenderTarget(); g.setDrawRange(0, 3); W.m.geometry = g; rd.setRenderTarget(W.t); rd.render(W.s, W.c); rd.setRenderTarget(old); g.setDrawRange(start, count); }
     if (!this.preQ.length) { W.m.material.dispose(); W.t.dispose(); this.preS = null; this.preF = null; }
   }
   // картинки района, к которому подъезжаешь, возвращаются в видеокарту заранее, по одной за кадр; у района, что рядом, — не отпускаются (js/mem.js)
   texNear(E, t) {
-    const q = this.texQ, x = q?.[q.length - 1]; if (x && (warm(x) || decoded(x))) { q.pop(); if (!warm(x)) this.ed.renderer.initTexture(x); } if (!this.texL || t - (this.texT || 0) < 0.5 && t >= this.texT) return; this.texT = t; this.texQ = [];
+    const q = this.texQ, x = q?.[q.length - 1]; if (x && (warm(x) || slimmed(x) && decoded(x))) { q.pop(); if (!warm(x)) this.ed.renderer.initTexture(x); } if (!this.texL || t - (this.texT || 0) < 0.5 && t >= this.texT) return; this.texT = t; this.texQ = [];
     const d = [this.gap(E), this.pf ? this.pf.gap(E) : 1e9]; for (const i of [0, 1]) if (d[i] < 420) for (const x of this.texL[i]) if (warm(x)) touch(x); else this.texQ.push(x);
   }
   // вдали тонкие грани не рисуются
