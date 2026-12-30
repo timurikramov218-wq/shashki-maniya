@@ -3,18 +3,19 @@
 // Рисунок нигде не повторяется: место, вид и размер каждой заплатки и люка выбираются по номеру клетки дороги.
 import * as THREE from 'three';
 import { TEX } from './textures.js';
+import { PHONE, gpuOnly } from './mem.js';
 import { fogHook } from './sky.js';
 
 const blank = (() => { const d = new Uint8Array(16); d.set([128, 128, 128, 255, 0, 0, 0, 255, 128, 128, 128, 255, 60, 60, 60, 0]); const t = new THREE.DataArrayTexture(d, 1, 1, 4); t.needsUpdate = true; return t; })();
 export const RD = { value: blank };   // пока картинки едут — ровный асфальт
 // слой 0: R — яркость щебня, GB — его рельеф; 1: трещины, битум, резина; 2: снимок асфальта сверху 30 × 30 м; 3: люки и выбоины
 export function buildRoad(imgs, aniso = 8) {
-  const N = 1024, D = new Uint8Array(N * N * 4 * 4), c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d', { willReadFrequently: true });
+  const N = PHONE ? 512 : 1024, D = new Uint8Array(N * N * 4 * 4), c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d', { willReadFrequently: true });
   imgs.forEach((im, k) => { g.clearRect(0, 0, N, N); g.drawImage(im, 0, 0, N, N); D.set(g.getImageData(0, 0, N, N).data, N * N * 4 * k); });
   for (let y = 0, M = N - 1; y < N; y++) { const a = y * N, u = ((y + M) & M) * N, d = ((y + 1) & M) * N;
     for (let x = 0; x < N; x++) { const l = (x + M) & M, r = (x + 1) & M, i = (a + x) * 4; D[i + 1] = Math.max(0, Math.min(255, 128 + (D[(a + l) * 4] - D[(a + r) * 4]) * 0.75)); D[i + 2] = Math.max(0, Math.min(255, 128 + (D[(u + x) * 4] - D[(d + x) * 4]) * 0.75)); } }
   const t = new THREE.DataArrayTexture(D, N, N, 4); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(4, aniso); t.needsUpdate = true;
-  RD.value = t; return t;
+  c.width = 0; RD.value = gpuOnly(t); return t;
 }
 
 // roadA(w, q, l): w — место в мире (x, z); q = (вдоль, вбок) от оси; l = (начало полос от оси, ширина полосы, число полос, город 0/1). Ширина 0 — площадка без полос.

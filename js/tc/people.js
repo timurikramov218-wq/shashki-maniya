@@ -3,6 +3,7 @@
 // Модели — Microsoft Rocketbox (MIT), собраны в models/people.glb (tools/people/pack.mjs). Скелет считает видеокарта: повороты костей по кадрам
 // лежат в картинке, все люди одного уровня детализации рисуются одним вызовом. Каждый человек живёт всё время: вдали — только шаг по маршруту.
 import { LQ } from '../me/lod.js';
+import { PHONE, gpuOnly } from '../mem.js';
 import * as THREE from 'three';
 import { NT, LM } from './mat.js';
 import { H0 } from './kit.js';
@@ -45,7 +46,7 @@ export class Crowd {
   async load() {
     let buf; for (let i = 0; !buf; i++) try { buf = await this.X.prefetchModel('people', 'models/people.glb', i); } catch (e) { if (i > 1 || this.gone) throw e; await new Promise(r => setTimeout(r, 1500 * (i + 1))); }   // связь замерла — ещё две попытки
     if (this.gone) return; const n = new DataView(buf).getUint32(4, true), J = this.J = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n))), o = 8 + n;
-    await this.bones(J, buf, o); if (this.gone) return; this.verts(J, buf, o); await pause(); this.meshes(); await this.skins(J, buf, o); this.ready = !this.gone;
+    await this.bones(J, buf, o); if (this.gone) return; this.verts(J, buf, o); await pause(); this.meshes(); await this.skins(J, buf, o); this.ready = !this.gone; this.tx.forEach(gpuOnly);
   }
   // кости: для каждого скелета и движения — матрицы 3 × 4 по кадрам
   async bones(J, buf, o) {
@@ -107,9 +108,9 @@ export class Crowd {
   // лица и одежда: слой за слоем, по одному за кадр
   async skins(J, buf, o) {
     const rd = this.D.ed.renderer, gl = rd.getContext(), st = rd.state, n = J.who.length, T = gl.TEXTURE_2D_ARRAY, mk = (w, h, f) => { const t = gl.createTexture(), L = Math.floor(Math.log2(Math.max(w, h))) + 1; st.activeTexture(gl.TEXTURE0); st.bindTexture(T, t); gl.texStorage3D(T, L, f, w, h, n); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); const x = rd.extensions.get('EXT_texture_filter_anisotropic'); if (x) gl.texParameteri(T, x.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, rd.capabilities.getMaxAnisotropy())); (this.gt ||= []).push(t); const q = new THREE.DataArrayTexture(null, w, h, n), p = rd.properties.get(q); p.__webglTexture = t; p.__webglInit = true; return [q, t]; };
-    const [qc, tc] = mk(512, 768, gl.SRGB8_ALPHA8), [qm, tm] = mk(256, 384, gl.R8), img = async ([a, l]) => { const b = new Blob([new Uint8Array(buf, o + a, l)], { type: 'image/webp' }); try { return await createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); } catch (e) { const u = URL.createObjectURL(b), i = new Image(); i.src = u; await i.decode(); setTimeout(() => URL.revokeObjectURL(u), 4000); return i; } };
+    const K = PHONE ? 2 : 1, SW = 512 / K, SH = 768 / K, MW = 256 / K, MH = 384 / K, [qc, tc] = mk(SW, SH, gl.SRGB8_ALPHA8), [qm, tm] = mk(MW, MH, gl.R8), img = async ([a, l], w, h) => { const b = new Blob([new Uint8Array(buf, o + a, l)], { type: 'image/webp' }); const Z = PHONE ? { resizeWidth: w, resizeHeight: h } : {}; try { const q = await createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...Z }); if (q.width === w) return q; } catch {} const u = URL.createObjectURL(b), i = new Image(); i.src = u; await i.decode(); setTimeout(() => URL.revokeObjectURL(u), 4000); if (i.naturalWidth === w) return i; const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(i, 0, 0, w, h); return c; };
     const put = (t, k, i, w, h, f) => { st.activeTexture(gl.TEXTURE0); st.bindTexture(T, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.texSubImage3D(T, 0, 0, 0, k, w, h, 1, f, gl.UNSIGNED_BYTE, i); i.close?.(); };
-    let last = performance.now(); for (let g = 0; g < n; g += 9) { const B = await Promise.all(J.who.slice(g, g + 9).map(w => Promise.all([img(w.c), img(w.m)]))); if (this.gone) return; for (let j = 0; j < B.length; j++) { put(tc, g + j, B[j][0], 512, 768, gl.RGBA); put(tm, g + j, B[j][1], 256, 384, gl.RED); if (performance.now() - last > 8) { await pause(); if (this.gone) return; last = performance.now(); } } }
+    let last = performance.now(); for (let g = 0; g < n; g += 9) { const B = await Promise.all(J.who.slice(g, g + 9).map(w => Promise.all([img(w.c, SW, SH), img(w.m, MW, MH)]))); if (this.gone) return; for (let j = 0; j < B.length; j++) { put(tc, g + j, B[j][0], SW, SH, gl.RGBA); put(tm, g + j, B[j][1], MW, MH, gl.RED); if (performance.now() - last > 8) { await pause(); if (this.gone) return; last = performance.now(); } } }
     for (const t of [tc, tm]) { st.activeTexture(gl.TEXTURE0); st.bindTexture(T, t); gl.generateMipmap(T); } st.unbindTexture(); this.U.uPC.value = qc; this.U.uPM.value = qm;
   }
 

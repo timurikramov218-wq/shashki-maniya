@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LIVE } from './anim.js';
 import { roadPad } from '../roadtex.js';
+import { once } from '../mem.js';
 
 const HP = Math.PI / 2, BLUE = 0x1254b0, WHITE = 0xe9ecef, KERB = 0xc9ccd0, DARK = 0x26292e;
 // open — участок без забора и ворот; gate — где дорога: по ней берётся высота площадки
@@ -22,7 +23,7 @@ function atlas() {
   const [px, py, pw, ph] = REG.price; g.fillStyle = '#1254b0'; g.fillRect(px, py, pw, ph); logo(px + 85, py + 14, 110, '#fff', '#1254b0'); txt('МАНИЯ', px + pw / 2, py + 156, pw - 40, 62, '#fff', 'center');
   [['92', '10 400'], ['95', '12 700'], ['98', '14 900'], ['ДТ', '11 800']].forEach(([a, b], i) => { const y = py + 196 + i * 98; g.fillStyle = '#0b0e13'; g.fillRect(px + 12, y, pw - 24, 88); txt(a, px + 24, y + 47, 70, 60, '#fff'); txt(b, px + pw - 24, y + 47, 160, 62, '#ffd24a', 'right', 700); });
   for (let i = 1; i < 7; i++) { const [x, y] = REG['n' + i]; g.fillStyle = '#1254b0'; g.beginPath(); g.arc(x + 60, y + 60, 58, 0, 7); g.fill(); txt(String(i), x + 60, y + 66, 90, 92, '#fff', 'center'); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const m = AT = new THREE.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.12, roughness: 0.5, alphaTest: 0.5 }); LIVE.push((q, n) => { m.emissiveIntensity = 0.12 + n * 1.15; }); return m;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; once(t); const m = AT = new THREE.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.12, roughness: 0.5, alphaTest: 0.5 }); LIVE.push((q, n) => { m.emissiveIntensity = 0.12 + n * 1.15; }); return m;
 }
 // вывеска из картинки: h — высота, ширина — по картинке; ry — куда смотрит, tilt — наклон вниз
 const sign = (k, h, x, y, z, ry = 0, tilt = 0) => { const [a, b, w, q] = REG[k], g = new THREE.PlaneGeometry(h * w / q, h), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, (a + 1 + u.getX(i) * (w - 2)) / 1024, 1 - (b + 1 + (1 - u.getY(i)) * (q - 2)) / 1024); return g.rotateX(tilt).rotateY(ry).translate(x, y, z); };

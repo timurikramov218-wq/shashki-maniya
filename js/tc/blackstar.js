@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { fogHook } from '../sky.js';
 import { H0, rng, frame, rect, bar, off, sweep, flat } from './kit.js';
 import { def, TM } from './mat.js';
+import { once } from '../mem.js';
 
 def('bsP', 'lat', { pat: 1, w: 0.14, dep: 0.07, bk: 0, sc: 0x9b8c70, gl: 0.35, lc: 0xffc070, r: 0.7, g: 0.4 }); def('bsL', 'lat', { pat: 1, w: 0.17, dep: 0.06, bk: 0, sc: 0xb3a688, gl: 0, r: 0.5, g: 0.1 });
 const Y = H0 + 0.14, X0 = -25, X1 = 42.5, Z0 = 102, Z1 = 146, ZG = 80.5, GX0 = 23.9, GX1 = 30.9, HC = 4.7, AX0 = 20, AX1 = 31.4, W = X1 - X0, D0 = Z1 - ZG;
@@ -47,7 +48,7 @@ function glyph(g, x, y, w, h, q, sl = 0) {
   if (q() < 0.35) { const a = x + q() * w, b = y + (q() < 0.5 ? -0.03 : 1.03) * h, r = t * 0.45; g.beginPath(); g.moveTo(a, b - r); g.lineTo(a + r, b); g.lineTo(a, b + r); g.lineTo(a - r, b); g.fill(); }
 }
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
-const tex = (c, srgb, rep) => { const t = new THREE.CanvasTexture(c); t.flipY = false; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+const tex = (c, srgb, rep) => { const t = new THREE.CanvasTexture(c); t.flipY = false; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return once(t); };
 function calli() {   // R — буквы: крупные плавные мазки, полупрозрачные; кусок 14 × 14 м, края сходятся
   const S = 2048, [c, g] = mk(S, S), q = rng(77); g.fillStyle = '#000'; g.fillRect(0, 0, S, S); const R = 11, h = S / R; const wv = (x, r) => Math.sin(x / S * Math.PI * 2 + r * 0.55) * h * 0.55 + Math.sin(x / S * Math.PI * 4 + r * 1.3) * h * 0.18;
   for (let r = 0; r < R; r++) { let x = q() * h; const x1 = x + S; while (x < x1 - h * 0.3) { const w = h * (0.45 + q() * 0.4), k = h * (0.8 + q() * 0.32), y = (r + 0.5) * h + wv(x, r), a = Math.atan2(wv(x + 9, r) - wv(x - 9, r), 18) + (q() - 0.5) * 0.12; if (q() < 0.94) { const L = letter(q, w, k), al = 0.6 + q() * 0.4, sd = q() * 1e6 | 0; for (const dx of [0, -S, S]) for (const dy of [0, -S, S]) { const X = x + dx, Y = y + dy; if (X < -h * 1.6 || X > S + h * 1.6 || Y < -h * 1.4 || Y > S + h * 1.4) continue; const e = rng(sd + 1); g.save(); g.translate(X, Y); g.rotate(a); for (const [P, t] of L) brush(g, P, t, 'rgb(255,0,0)', al, e); g.restore(); } } x += w * (0.98 + q() * 0.12); } }

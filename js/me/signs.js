@@ -2,6 +2,7 @@
 // стойка, лицевая и обратная сторона одной геометрией и одним материалом, поэтому сотни знаков почти ничего не стоят.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { once } from '../mem.js';
 
 const N = 8, C = 256, RED = '#d0121b', BLUE = '#0b57a4', GREEN = '#0a7a43', INK = '#111418', YEL = '#ffc400';
 const F = (px, w = 700) => `${w} ${px}px "Arial Narrow", Arial, "Helvetica Neue", sans-serif`;
@@ -98,7 +99,7 @@ function atlas(an) {
   for (const [k, [, , fn, , o]] of Object.entries(S)) for (let v = 0; v < (o?.v || 1); v++) put(k + ':' + v, q => fn(q, v));
   for (const [k, fn] of Object.entries(BACK)) put('back:' + k, fn, '#8d9297');
   put('metal', q => { q.fillStyle = '#a4a9ae'; q.fillRect(0, 0, C, C); });
-  const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = an; map.generateMipmaps = true; map.minFilter = THREE.LinearMipmapLinearFilter;
+  const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = an; map.generateMipmaps = true; map.minFilter = THREE.LinearMipmapLinearFilter; once(map);
   const mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.5, metalness: 0.08, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.1 });   // светоотражающая плёнка: ночью знак чуть виден
   return (A = { cv, cell, mat });
 }

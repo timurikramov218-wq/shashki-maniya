@@ -4,6 +4,7 @@
 // Дороги, дома и площадки поле обходит само.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { once } from '../mem.js';
 
 const TAU = Math.PI * 2, U4 = 4;
 const rng = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -21,7 +22,7 @@ function cardTex(w, h, draw) {
 }
 function sheetTex(draw, srgb = true) {
   const S = 1024, c = document.createElement('canvas'); c.width = c.height = S; draw(c.getContext('2d'), S);
-  const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; return t;
+  const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; return once(t);
 }
 const rgb = (c, k = 1) => `rgb(${c.map(v => Math.max(0, Math.min(255, v * k | 0))).join()})`;
 const mixc = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);

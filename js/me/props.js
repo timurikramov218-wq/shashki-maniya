@@ -7,7 +7,7 @@ import { real, NOISE } from './real.js';
 import { fogHook } from '../sky.js';
 import { leaves, PETAL } from './leaf.js';
 import { isLamp, lampLod } from './lamplod.js';
-import { lighter, welded, blocky, tris, seen, shut, turned, shadowFirst, shadowOnly, setShadow, part, hull, SHM } from './lod.js';
+import { lighter, welded, blocky, tris, seen, shut, turned, turn, shadowFirst, shadowOnly, setShadow, part, hull, SHM } from './lod.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MODELS, MODEL_ERR, loadModels, prefetchModel, buildNPC } from '../cars.js';
 import { TEX, PHOTO } from '../textures.js';
@@ -22,6 +22,7 @@ import { azs } from './azs.js';
 import { look } from './look.js';
 import { park } from './park.js';
 import { clamp } from './common.js';
+import { PHONE, leanGeo } from '../mem.js';
 
 export const CATS = [['sign', 'Знаки'], ['plate', 'Таблички'], ['road', 'Дорога'], ['city', 'Город'], ['field', 'Поля'], ['farm', 'Ферма'], ['car', 'Машины'], ['park', 'Парк'], ['rest', 'Отдых'], ['resort', 'Курорт'], ['sport', 'Спорт и детям'], ['ind', 'Стройка и завод'], ['water', 'На воде']];
 const car = (n, id, pt) => ({ n, c: 'car', src: 'npc:' + id, side: 'car', ...(pt ? { pt } : {}) });
@@ -317,12 +318,14 @@ export class PropLayer {
   syncLots() { const L = []; for (const k of this.K.values()) { const id = k.items.length && PROP[k.items[0].k].lot; if (id) for (const o of k.items) L.push([o, id]); } if (L.length || this.lots.L.length) this.lots.sync(L); }
   // кого рисовать: по расстоянию до глаза и только в кадре (w — клин обзора); дальше D1 — лёгкая копия, в тень — только ближние
   refresh(ex, ey, ez, w = null) {
-    if (Math.hypot(ex - this.eye.x, ey - this.eye.y, ez - this.eye.z) < 6 && !turned(w, this.w)) return; this.eye.set(ex, ey, ez); this.w = w; this.syncLots(); this.lots.see(ex, ey, ez);
+    if (Math.hypot(ex - this.eye.x, ey - this.eye.y, ez - this.eye.z) < 6 && !turned(w, this.w) || !turn(this, w, this.w)) return; this.eye.set(ex, ey, ez); this.w = w; this.syncLots(); this.lots.see(ex, ey, ez);
     for (const k of this.K.values()) {
       const n = k.items.length, all = k.im ? [...k.im, ...k.lo, ...k.ti, ...k.du, ...k.shM] : []; if (!n) { for (const im of all) im.count = 0, im.visible = false, im.userData.on = false; continue; }
       if (n > k.cap) { for (const im of all) { this.group.remove(im); im.dispose(); } k.im = []; k.lo = []; k.ti = []; k.du = []; k.shM = []; k.cap = Math.max(4, 2 ** Math.ceil(Math.log2(n)));
         const P1 = PROP[k.key.split('#')[0]]; if (!k.lite) { const T = k.parts.reduce((s, [g]) => s + tris(g), 0); const LD = PROP[k.key.split('#')[0]].lod; k.lite = LD ? k.parts.map(([g, m]) => { const q = lighter(g, ...LD); return [q === g && P1.kit === 'boats' && tris(g) > 3000 ? blocky(g, 0.03) : q, m]; }) : isLamp(k.key) ? lampLod(k.key, k.parts, 1) : T < 3000 && k.key.startsWith('m_') ? k.parts.map(([g, m]) => [lighter(g, 0.6, 0.01), m]) : T > 700 && !PROP[k.key.split('#')[0]].full ? k.parts.map(([g, m]) => { let q = lighter(g, T > 12000 ? 0.12 : 0.25, T > 12000 ? 0.04 : 0.025); if (q === g && !m.map && !m.vertexColors && tris(g) > 600) q = welded(g, 0.1, 0.03); return [q, m]; }) : k.parts; k.same = k.lite.every((p, i) => p[0] === k.parts[i][0]);
           const big = k.lite.reduce((s, [g]) => s + tris(g), 0) > 2500; k.tiny = isLamp(k.key) ? lampLod(k.key, k.parts, 2) : P1.kit === 'boats' ? (k.size < 78 && k.lite.reduce((s, [g]) => s + tris(g), 0) > 6000 ? k.lite.map(([g, m]) => [m.transparent || tris(g) < 300 ? g : blocky(g, Math.min(0.1, Math.max(0.045, k.size * 0.004))), m]) : null) : !k.same && k.size < 9 && PROP[k.key.split('#')[0]].kit !== 'boats' && (big || PROP[k.key.split('#')[0]].c === 'cars' || k.key.startsWith('m_')) ? oneSkin(big ? k.parts.map(([g, m]) => [blocky(g, /wheel/i.test(m.name) ? 0.2 : 0.15), m]) : k.parts.map(([g, m]) => [lighter(g, 0.3, 0.022), m])) : null; k.big = !k.tiny && P1.kit !== 'boats' && k.lite.reduce((s, [g]) => s + tris(g), 0) > 1500; if (k.big) k.tiny = k.lite.map(([g, m]) => [m.transparent || m.alphaTest > 0 || tris(g) < 200 ? g : blocky(g, clamp(k.size * 0.009, 0.1, 0.4)), m]); }   // машины на стоянках и большие дома: третья копия для дальнего плана
+        // телефон: сетки предметов нужны только видеокарте
+        if (PHONE) { const f = L => L && L.map(([g, m]) => [leanGeo(g), m]); k.parts = f(k.parts); k.lite = f(k.lite); if (k.tiny) k.tiny = f(k.tiny); }
         for (const [g, m] of k.parts) this.mesh(k.im, g, m, k.cap, k.same); if (k.same) k.im.forEach(shadowFirst); else { const BT = P1.kit === 'boats' && k.size < 78, cut = m => !BT && (m.alphaTest > 0 || m.userData.depth), sm = (g, m) => { const im = shadowOnly(g, m, k.cap); if (m.userData.depth) im.customDepthMaterial = m.userData.depth; this.group.add(im); k.shM.push(im); }; for (const [g, m] of k.lite) { this.mesh(k.lo, g, m, k.cap, false); if (!m.transparent && cut(m)) sm(g, m); } const H = k.lite.filter(([, m]) => !m.transparent && !cut(m)); if (H.length) { sm(k.sil ||= BT ? hull(H.map(([g]) => [g, ID]), 0.08, 0.012) : hull(H.map(([g]) => [g, ID]), 0.5, 0.004), H.some(([, m]) => m.side === THREE.DoubleSide) ? SH2 : SHM); const w = BT && H.find(([, m]) => m.userData.depth); if (w) k.shM[k.shM.length - 1].customDepthMaterial = w[1].userData.depth; } } if (k.tiny) for (const [g, m] of k.tiny) this.mesh(k.ti, g, m, k.cap, false);
         // дальше 900 м — четвёртая, самая простая копия: детали мельче полутора точек экрана там всё равно не видны
         k.dust ??= k.tiny && P1.kit !== 'boats' && k.far > DUST && k.tiny.reduce((s, [g]) => s + tris(g), 0) > 1200 ? k.tiny.map(([g, m]) => [m.transparent || m.alphaTest > 0 || tris(g) < 60 ? g : blocky(g, 0.75), m]) : false; if (k.dust) for (const [g, m] of k.dust) this.mesh(k.du, g, m, k.cap, false); }

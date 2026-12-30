@@ -6,6 +6,7 @@ import { cabMaterial, rigCab, rigM5 } from './rrscab.js';
 import { gleMaterial } from './glecab.js';
 import { fogHook } from './sky.js';
 import { hull, caster, part, SHM } from './me/lod.js';
+import { lean, full, FULL } from './mem.js';
 
 // Машины потока: процедурные кузова с вырезанными колёсными арками, остеклением со стойками,
 // фарами и фонарями, бамперами, номерами, ручками, зеркалами и колёсами с дисками.
@@ -329,7 +330,7 @@ export async function loadModels(list) {
     // не скачалось или не разобралось — ещё две попытки
     for (let i = 0; i < 3 && !MODELS.has(id); i++) {
       if (i) await new Promise(r => setTimeout(r, i * 1500));
-      try { const buf = await prefetchModel(id, url, i); const g = await L.parseAsync(buf, ''), o = plainGlass(g.scene); if (id === 'mechanic') o.userData.clips = g.animations; MODELS.set(id, o); MODEL_ERR.delete(id); }
+      try { const buf = await prefetchModel(id, url, i); const F = FULL.has(id) ? 1 : 0; full(F); let g; try { g = await L.parseAsync(buf, ''); } finally { full(-F); } const o = plainGlass(g.scene); if (!F) await lean(o); if (id === 'mechanic') o.userData.clips = g.animations; MODELS.set(id, o); MODEL_ERR.delete(id); }
       catch (e) { console.warn('model', id, e); MODEL_ERR.set(id, String(e && e.message || e)); forget(assetUrl(url)); } finally { BYTES.delete(id); }
     } }));
 }

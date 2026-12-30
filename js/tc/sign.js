@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { fogHook } from '../sky.js';
 import { NT, def } from './mat.js';
 import { Geo } from './kit.js';
+import { once } from '../mem.js';
 
 def('logo', 'led', { md: 0, e: 1.5, dy: 0.3, dm: 0, r: 0.4 });
 // эмблемы: контуры против часовой стрелки в квадрате 1 × 1 (x от −0.5 до 0.5, y от 0 до 1); c — цвет, z — насколько выступает вперёд
@@ -41,7 +42,7 @@ export class Signs {
     let x = 4, y = 4, row = 0; for (const e of E.sort((a, b) => b.h - a.h || b.w - a.w)) { if (x + e.w + 4 > W) { x = 4; y += row + 6; row = 0; } e.x = x; e.y = y; x += e.w + 6; row = Math.max(row, e.h); } const H = y + row + 4 > 2048 ? 4096 : 2048; c.width = W; c.height = H; this.fill = (y + row) / H; if (this.fill > 1) console.warn('вывески не поместились', y + row);
     for (const { t, o, px, font, ls, x, y, w, h, lg } of E) { if (lg) { const k = px / lg.b[3]; g.save(); g.translate(x + 3 - lg.b[0] * k, y + 3 - lg.b[1] * k); g.scale(k, k); g.fillStyle = o.c || '#fff'; g.fill(new Path2D(lg.d), lg.r || 'nonzero'); g.restore(); continue; } g.font = font; try { g.letterSpacing = ls; } catch (_) { } if (o.bg) { g.fillStyle = o.bg; g.beginPath(); g.roundRect(x, y, w, h, (o.r || 0) * h); g.fill(); } g.fillStyle = o.c || '#fff'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(t, x + w / 2, y + h / 2 + px * 0.04, w - 4); }
     for (const q of this.L) { const { F, h, o, e } = q; const k0 = h / (e.px * (e.lg ? 1 : 0.72)); let s = k0; if (o.w) s = Math.min(s, o.w / e.w); const w = e.w * s, hh = e.h * s, up = o.w ? (k0 - s) * e.h / 2 : 0, i = P.length / 3; for (const [a, b] of [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]]) { P.push(...F.p(q.u + a * w, q.v + up + b * hh, q.d)); N.push(...F.n); U.push((e.x + (a + 0.5) * e.w) / W, 1 - (e.y + (1 - b) * e.h) / H); } I.push(i, i + 1, i + 2, i, i + 2, i + 3); }
-    const t = this.tex = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); G.setIndex(I);
+    const t = this.tex = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; once(t); const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); G.setIndex(I);
     const m = this.mat = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, transparent: true, depthWrite: false, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); m.onBeforeCompile = sh => { fogHook(sh); sh.uniforms.uNt = NT; sh.fragmentShader = 'uniform float uNt;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * (0.04 + uNt * 1.5);'); }; m.customProgramCacheKey = () => 'tc-sign';
     const M = new THREE.Mesh(G, m); M.renderOrder = 2; M.matrixAutoUpdate = false; return M;
   }

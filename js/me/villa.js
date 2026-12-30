@@ -7,6 +7,7 @@ import { LIVE, live } from './anim.js';
 import { AZS } from './azs.js';
 import { LOOK } from './look.js';
 import { lawnMat } from '../grass.js';
+import { once } from '../mem.js';
 // центр дома, внутри которого сейчас стоят комнаты (js/me/home.js)
 export const INNER = { value: new THREE.Vector3(0, -1e6, 0) };
 
@@ -83,7 +84,7 @@ export function villa({ Kit, mat, raw, fuse }) {
   // гараж белой виллы: светлый наливной пол с двумя местами, белые стены с тёмным низом, световые линии на потолке, инструменты
   let FT = null; const floorTex = () => { if (FT) return FT; const c = document.createElement('canvas'); c.width = c.height = 1024; const g = c.getContext('2d'); g.fillStyle = '#b4b8bb'; g.fillRect(0, 0, 1024, 1024); for (let i = 0; i < 9000; i++) { const v = i * 0.618034 % 1, w = i * 0.754878 % 1, k = i * 37 % 5; g.fillStyle = ['#9da2a6', '#c9ccce', '#8b9094', '#d6d8d9', '#a9adb0'][k]; g.fillRect(v * 1024, w * 1024, 1 + i % 3, 1 + i % 2); }
     for (const q of [0, 1]) { const x = 54 + q * 546, w = 370; g.fillStyle = 'rgba(52,57,62,0.92)'; g.fillRect(x, 170, w, 730); g.strokeStyle = '#e8eaeb'; g.lineWidth = 7; g.strokeRect(x, 170, w, 730); g.fillStyle = '#e8eaeb'; g.font = '300 120px "Helvetica Neue", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.save(); g.translate(x + w / 2, 825); g.fillText(String(q + 1), 0, 0); g.restore(); }
-    for (let i = 0; i < 26; i++) { g.fillStyle = i & 1 ? '#23272b' : '#e2b23a'; g.fillRect(i * 1024 / 26, 988, 1024 / 26, 36); } FT = new THREE.CanvasTexture(c); FT.colorSpace = THREE.SRGBColorSpace; FT.anisotropy = 8; return FT; };
+    for (let i = 0; i < 26; i++) { g.fillStyle = i & 1 ? '#23272b' : '#e2b23a'; g.fillRect(i * 1024 / 26, 988, 1024 / 26, 36); } FT = new THREE.CanvasTexture(c); FT.colorSpace = THREE.SRGBColorSpace; FT.anisotropy = 8; return once(FT); };
   const garage = K => { const I = new Kit(), E = [], x0 = 3.93, x1 = 12.92, z0 = 4.42, z1 = 14.18, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, W = 0xeef0f0, DK = 0x353b41, ST = 0xc9ccd0, top = 4.02;
     const fl = new THREE.PlaneGeometry(x1 - x0, z1 - z0 + 0.14).rotateX(-HP).translate(mx, 0.066, mz + 0.07);
     { const x = x1; I.box(0.1, top, z1 - z0, x + 0.05, top / 2, mz, W); I.box(0.03, 1.05, z1 - z0, x - 0.015, 0.56, mz, DK); I.box(0.035, 0.03, z1 - z0, x - 0.017, 1.1, mz, 0xb3261e); }

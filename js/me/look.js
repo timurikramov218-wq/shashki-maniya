@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PHOTO } from '../textures.js';
 import { LIVE } from './anim.js';
 import { roadPad } from '../roadtex.js';
+import { once } from '../mem.js';
 
 const HP = Math.PI / 2, F0 = 8.4, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // дорога здесь переваливает через вершину: к краям террасы она уже ниже — въезд спускается к ней

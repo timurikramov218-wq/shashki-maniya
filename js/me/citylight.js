@@ -10,7 +10,7 @@ const N = 1536, PX = GS / N, HB = 60, HK = 440;   // точек на карту,
 const fall = (d2, h2, R2) => { const q = d2 + h2, k = 1 - d2 / R2; return h2 * Math.sqrt(h2) / (q * Math.sqrt(q)) * k * k; };
 
 export class CityLight {
-  constructor() { this.E = new Float32Array(N * N); this.Y = new Float32Array(N * N); this.data = new Uint8Array(N * N * 2);
+  constructor() { this.data = new Uint8Array(N * N * 2);
     const t = this.tex = new THREE.DataTexture(this.data, N, N, THREE.RGFormat, THREE.UnsignedByteType); t.magFilter = t.minFilter = THREE.LinearFilter; t.unpackAlignment = 2;
     this.pts = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uK: { value: 0 }, uH: { value: 800 }, uFar: { value: 3000 } },
       // сияние придвинуто к глазу, чтобы не резалось о плафон; чем дальше, тем слабее, но точка не пропадает
@@ -19,7 +19,7 @@ export class CityLight {
     this.pts.frustumCulled = false; this.pts.matrixAutoUpdate = false; this.pts.renderOrder = 3; this.pts.visible = false; this.pts.name = 'огни'; }
   // L: [x, y земли, z, высота лампы, сила, радиус, размер сияния]
   set(L) {
-    this.L = L; const { E, Y, data } = this; E.fill(0); Y.fill(0); const P = [], S = [];
+    this.L = L; const { data } = this, E = new Float32Array(N * N), Y = new Float32Array(N * N); const P = [], S = [];
     for (const [x, y, z, h, k, R, s] of L) {
       const u = (x - GX) / PX - 0.5, v = (z - GZ) / PX - 0.5, r = R / PX, h2 = h * h, R2 = R * R; P.push(x, y + h, z); S.push(s);
       for (let j = Math.max(0, Math.ceil(v - r)); j <= Math.min(N - 1, v + r); j++) for (let i = Math.max(0, Math.ceil(u - r)); i <= Math.min(N - 1, u + r); i++) { const d2 = ((i - u) ** 2 + (j - v) ** 2) * PX * PX; if (d2 >= R2) continue; const e = k * fall(d2, h2, R2), q = j * N + i; E[q] += e; Y[q] += e * y; } }
@@ -30,10 +30,9 @@ export class CityLight {
   }
   // лампы вокруг точки погасли или загорелись снова: пересчитывается только их пятно
   cut(x, z, R, on) {
-    const { E, Y, data, L } = this; if (!L) return; let x0 = N, z0 = N, x1 = -1, z1 = -1; const S = this.pts.geometry.attributes.aS; L.forEach((l, i) => { if (Math.hypot(l[0] - x, l[2] - z) > R) return; l.off = !on; S.setX(i, on ? l[6] : 0); const u = (l[0] - GX) / PX - 0.5, v = (l[2] - GZ) / PX - 0.5, r = l[5] / PX; x0 = Math.min(x0, Math.max(0, Math.ceil(u - r))); x1 = Math.max(x1, Math.min(N - 1, Math.floor(u + r))); z0 = Math.min(z0, Math.max(0, Math.ceil(v - r))); z1 = Math.max(z1, Math.min(N - 1, Math.floor(v + r))); }); if (x1 < x0) return; S.needsUpdate = true;
-    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) E[j * N + i] = Y[j * N + i] = 0;
-    for (const l of L) { if (l.off) continue; const u = (l[0] - GX) / PX - 0.5, v = (l[2] - GZ) / PX - 0.5, r = l[5] / PX, h2 = l[3] * l[3], R2 = l[5] * l[5]; for (let j = Math.max(z0, Math.ceil(v - r)); j <= Math.min(z1, v + r); j++) for (let i = Math.max(x0, Math.ceil(u - r)); i <= Math.min(x1, u + r); i++) { const d2 = ((i - u) ** 2 + (j - v) ** 2) * PX * PX; if (d2 >= R2) continue; const e = l[4] * fall(d2, h2, R2), q = j * N + i; E[q] += e; Y[q] += e * l[1]; } }
-    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) { const q = j * N + i, e = E[q]; data[q * 2] = Math.min(255, Math.sqrt(e / 3) * 255); if (e > 0) { Y[q] /= e; data[q * 2 + 1] = Math.max(0, Math.min(255, (Y[q] + HB) / HK * 255)); } } this.tex.needsUpdate = true;
+    const { data, L } = this; if (!L) return; let x0 = N, z0 = N, x1 = -1, z1 = -1; const S = this.pts.geometry.attributes.aS; L.forEach((l, i) => { if (Math.hypot(l[0] - x, l[2] - z) > R) return; l.off = !on; S.setX(i, on ? l[6] : 0); const u = (l[0] - GX) / PX - 0.5, v = (l[2] - GZ) / PX - 0.5, r = l[5] / PX; x0 = Math.min(x0, Math.max(0, Math.ceil(u - r))); x1 = Math.max(x1, Math.min(N - 1, Math.floor(u + r))); z0 = Math.min(z0, Math.max(0, Math.ceil(v - r))); z1 = Math.max(z1, Math.min(N - 1, Math.floor(v + r))); }); if (x1 < x0) return; S.needsUpdate = true; const n = x1 - x0 + 1, E = new Float32Array(n * (z1 - z0 + 1)), Y = new Float32Array(E.length);
+    for (const l of L) { if (l.off) continue; const u = (l[0] - GX) / PX - 0.5, v = (l[2] - GZ) / PX - 0.5, r = l[5] / PX, h2 = l[3] * l[3], R2 = l[5] * l[5]; for (let j = Math.max(z0, Math.ceil(v - r)); j <= Math.min(z1, v + r); j++) for (let i = Math.max(x0, Math.ceil(u - r)); i <= Math.min(x1, u + r); i++) { const d2 = ((i - u) ** 2 + (j - v) ** 2) * PX * PX; if (d2 >= R2) continue; const e = l[4] * fall(d2, h2, R2), q = (j - z0) * n + i - x0; E[q] += e; Y[q] += e * l[1]; } }
+    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) { const q = j * N + i, p = (j - z0) * n + i - x0, e = E[p]; data[q * 2] = Math.min(255, Math.sqrt(e / 3) * 255); if (e > 0) data[q * 2 + 1] = Math.max(0, Math.min(255, (Y[p] / e + HB) / HK * 255)); } this.tex.needsUpdate = true;
   }
   // каждый кадр: ночь 0…1, высота экрана в точках
   tick(night, H, fogFar) { CLM.tex.value = this.tex; CLM.rect.value.set(GX, GZ, 1 / GS, this.n ? night * 1.45 : 0); const U = this.pts.material.uniforms; U.uK.value = night * 1.35; U.uH.value = H * 0.5; U.uFar.value = Math.max(300, fogFar * 0.55); this.pts.visible = night > 0.01 && !!this.n; }

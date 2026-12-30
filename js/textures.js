@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { siteFile } from './files.js';
 import { buildRoad } from './roadtex.js';
+import { once } from './mem.js';
 
 // Процедурные текстуры высокого разрешения: асфальт с разметкой, окна небоскрёбов, неон, шум для рельефа.
 export const TEX = {};
@@ -65,7 +66,7 @@ export function makeTextures(maxAniso = 16) {
     for (let i = 0; i < 40; i++) { const y = Math.random() * H, gr = m.createLinearGradient(0, y, 0, y + 200); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, 'rgba(0,0,0,0.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); m.fillStyle = gr; m.fillRect(0, y, W, 200); }
     g.globalAlpha = 0.95; g.drawImage(mk, 0, 0); g.globalAlpha = 1;
   });
-  TEX.road = tex(roadC); TEX.road.wrapS = THREE.ClampToEdgeWrapping; TEX.road.anisotropy = maxAniso;
+  TEX.road = tex(roadC); TEX.road.wrapS = THREE.ClampToEdgeWrapping; TEX.road.anisotropy = maxAniso; once(TEX.road);
   // плавный крупный шум — разнообразие тона дороги и лужи (чтобы не было видно повтора текстуры)
   TEX.macro = (() => {
     const n = 256, c = canvas(n, n, () => {}), g = c.getContext('2d'), img = g.createImageData(n, n), lat = [];
@@ -204,7 +205,7 @@ export function makeTextures(maxAniso = 16) {
       g.restore();
     }
   });
-  TEX.store = tex(store, { repeat: false });
+  TEX.store = once(tex(store, { repeat: false }));
   // вывески: 8 строк 1024×64, по типу магазина
   const SIGNS = [['SUPERMARKET', '#c1121f', '#fff'], ['КОФЕЙНЯ', '#3b2416', '#ffd28a'], ['ОДЕЖДА · FASHION', '#111', '#f1f1f1'], ['+ АПТЕКА', '#ffffff', '#1f9d3a'], ['ЭЛЕКТРОНИКА', '#0b3d91', '#7fd4ff'], ['НОН · ПЕКАРНЯ', '#6f4518', '#ffe8b0'], ['ЦВЕТЫ', '#f8edeb', '#d6336c'], ['БАНК', '#1d3557', '#ffd166']];
   TEX.storeSign = tex(canvas(1024, 512, (g) => {

@@ -25,7 +25,7 @@ export class Geo {
   tri(a, b, c, uv = [0, 0, 1, 0, 0.5, 1]) { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1, n = [nx / l, ny / l, nz / l], i = this.v(...a, ...n, uv[0], uv[1]); this.v(...b, ...n, uv[2], uv[3]); this.v(...c, ...n, uv[4], uv[5]); this.t(i, i + 1, i + 2); }
   geo() {
     if (!this.m) return null; const g = new THREE.BufferGeometry(), n = this.n; g.setAttribute('position', new THREE.BufferAttribute(this.P.slice(0, n * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(this.N.slice(0, n * 4), 4, true)); g.setAttribute('aU', new THREE.BufferAttribute(this.U.slice(0, n * 2), 2)); g.setAttribute('aC', new THREE.BufferAttribute(this.C.slice(0, n * 4), 4, true)); g.setAttribute('aK', new THREE.BufferAttribute(this.K.slice(0, n * 4), 4, false));
-    g.setIndex(new THREE.BufferAttribute(n > 65535 ? this.I.slice(0, this.m) : new Uint16Array(this.I.subarray(0, this.m)), 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g;
+    g.setIndex(new THREE.BufferAttribute(n > 65535 ? this.I.slice(0, this.m) : new Uint16Array(this.I.subarray(0, this.m)), 1)); g.computeBoundingSphere(); g.computeBoundingBox(); this.P = this.N = this.U = this.C = this.K = this.I = null; this.cap = this.ic = 0; return g;   // сетка готова — черновик отпускается: стены помнят свой черновик, и он висел бы в памяти до конца
   }
 }
 

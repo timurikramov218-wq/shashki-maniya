@@ -41,7 +41,7 @@ export class Occl {
   tick(c, dt) {
     const p = this.p, x = c.x, y = c.y, z = c.z; let vx = 0, vz = 0; if (p && dt > 0) { vx = (x - p.x) / dt; vz = (z - p.z) / dt; if (Math.hypot(vx, vz) > 120) vx = vz = 0; } this.p = { x, y, z }; const Z = this.zn; if (Z && Math.hypot(x - Z.x, y - Z.y, z - Z.z) < 1.3) return Z;
     if (Z && inZone(Z, x, y, z) && Z.k > 0 && (x - Z.x) * Z.ux + (z - Z.z) * Z.uz < Z.k * 0.5) return Z;
-    const v = Math.hypot(vx, vz), k = Math.min(5, v * 0.3); this.A.build(this.L, x, y, z); if (k > 0.8 && this.A.n) { this.F.build(this.L, x + vx / v * k, y, z + vz / v * k); this.two = true; } else this.two = false; this.gen++;
+    const v = Math.hypot(vx, vz), k = Math.min(9, v * 0.3); this.A.build(this.L, x, y, z); if (k > 0.8 && this.A.n) { this.F.build(this.L, x + vx / v * k, y, z + vz / v * k); this.two = true; } else this.two = false; this.gen++;
     return this.zn = { x, y, z, k: this.two ? k : 0, ux: v ? vx / v : 0, uz: v ? vz / v : 0 };
   }
   ball(x, z, r, t) { return this.on && this.A.n > 0 && this.A.ball(x, z, r, t) && (!this.two || this.F.ball(x, z, r, t)); }

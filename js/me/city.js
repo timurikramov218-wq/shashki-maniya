@@ -15,7 +15,7 @@ import { BAYS } from './look.js';
 import { Play } from './play.js';
 import { Phys, strike, rectHit, massOf, wakeV, SOFT } from './phys.js';
 import { SPEC } from '../physics.js';
-import { wedge } from './lod.js';
+import { wedge, PACE } from './lod.js';
 import { GX, GZ, EX, EZ, NV, RES, clamp, sst, inMap, cel } from './common.js';
 
 const key = (i, j) => j * 1000 + i;
@@ -194,7 +194,7 @@ export class City {
   update(dt, t, x, z, P) {
     this.t = t; this.age = (this.age || 0) + dt; const e = this.ed, cam = this.camera.position, E = P ? { x, y: P._y + 2, z } : cam;
     if (P) { this.lastY = P._y; const s = this.surf(x, z, P._y, this._h); this.inTun = s.tu > 0; if (s.road && !s.tu && P.v > 2) this.lastOK = { x, z, y: s.y, tx: Math.sin(P.psi), tz: Math.cos(P.psi) }; }
-    e.objs.flush(); const w = this.mapOn ? null : wedge(this.camera), oc = e.tc?.oc; if (w && oc?.on && !e.tc.far) { w.zn = oc.tick(cam, dt); w.o = oc; } e.traffic.w = w; e.objs.trees.refresh({ position: this.mapOn ? cam : E }, false, w); e.objs.props.refresh(E.x, E.y, E.z, w); e.roads.signals(E, w); e.objs.fields.refresh(E.x, E.y, E.z, t); e.objs.far(E, w); tick(t, this.clock.L.night || 0, this.clock.h); e.tc?.refresh(E, this.camera, w, this.clock.L.night || 0, t, P); this.grass?.refresh(cam, w, P); e.ter.WU.uT.value = t; e.ter.water.material.envMapIntensity = 1.1 - 0.95 * (this.clock.L.night || 0); e.roads.SIGT.value = this.sigT?.(t) ?? t; for (const f of e.objs.W.anim) f();
+    PACE.next(P ? Math.abs(P.v || 0) : 0); e.objs.flush(); const w = this.mapOn ? null : wedge(this.camera), oc = e.tc?.oc; if (w && oc?.on && !e.tc.far) { w.zn = oc.tick(cam, dt); w.o = oc; } e.traffic.w = w; e.objs.trees.refresh({ position: this.mapOn ? cam : E }, false, w); e.objs.props.refresh(E.x, E.y, E.z, w); e.roads.signals(E, w); e.objs.fields.refresh(E.x, E.y, E.z, t); e.objs.far(E, w); tick(t, this.clock.L.night || 0, this.clock.h); e.tc?.refresh(E, this.camera, w, this.clock.L.night || 0, t, P); this.grass?.refresh(cam, w, P); e.ter.WU.uT.value = t; e.ter.water.material.envMapIntensity = 1.1 - 0.95 * (this.clock.L.night || 0); e.roads.SIGT.value = this.sigT?.(t) ?? t; for (const f of e.objs.W.anim) f();
     if (MODELS.size !== e.modN) { e.modN = MODELS.size; if (e.objs.trees.build()) { e.objs.treesDirty = true; } this.grass?.fresh(); }
     if (this.miss && (this.mT = (this.mT || 0) + dt) > 3) { this.mT = 0; this.solids(); }
     if (e.graphDirty) { e.graphDirty = false; e.traffic.closed(); }   // догрузились дома и предметы — уточнить, какие заезды перекрыты

@@ -34,7 +34,7 @@ import { isAuthor } from './me/vault.js';
 import { City } from './me/city.js';
 import { shadowPass, hull, caster, SHM, LQ } from './me/lod.js';
 import { Auto, TOP } from './dynres.js';
-import { Gate, MEM, memTick, squeezeTick } from './mem.js';
+import { Gate, MEM, memTick, squeezeTick, FULL } from './mem.js';
 import { CZ } from './ctex.js';
 import { fitMirrors, drawMirrors, seatFov, LOOK } from './mirrors.js';
 import { Dirt, dirtRig } from './dirt.js';
@@ -828,7 +828,7 @@ async function startCity(slot, at) {
     const back = !!resume; resume = null; goText(); $('btn-edit').hidden = m.locked;
     playing = true; paused = false; if (!back) lastBiome = ''; scene.add(car);
     hideModes(); $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
-    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); await loadUI.step(0.84, 'Выпускаю машины и людей'); m.tc?.prime(o => compileFor(o, scene)); { const q = performance.now(); try { await Promise.all([m.ter.ready(), m.roads.ready()]); await m.traffic.warmUp(); window.__warm1 = performance.now() - q | 0; await m.tc?.crowd?.warmUp(WM); } catch (e) { console.warn('warm', e); } window.__warm = performance.now() - q | 0; } loadUI.hold = false; await loadUI.step(0.95, 'Последние штрихи'); await shown(); loadUI.off(120);
+    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); await loadUI.step(0.84, 'Выпускаю машины и людей'); m.tc?.prime(o => compileFor(o, scene)); await m.tc?.sendAll(); { const q = performance.now(); try { await Promise.all([m.ter.ready(), m.roads.ready()]); await m.traffic.warmUp(); window.__warm1 = performance.now() - q | 0; await m.tc?.crowd?.warmUp(WM); } catch (e) { console.warn('warm', e); } window.__warm = performance.now() - q | 0; } loadUI.hold = false; await loadUI.step(0.95, 'Последние штрихи'); await shown(); loadUI.off(120);
   } catch (e) { console.error('city', e); if ($('modes').hidden) $('menu').hidden = false; loadUI.off(); note('Не получилось открыть город: ' + e.message); } finally { cityBusy = false; }
 }
 // видеокарту могли отобрать (не хватило памяти, планшет долго лежал свёрнутым): вместо чёрного экрана страница открывается заново
@@ -2945,6 +2945,7 @@ function saveForNext() {
 (async function boot() {
   // сначала качается машина, сразу за ней — всё остальное, пока игра собирает гараж
   const sel = CARS[save.car] ? save.car : DEF_CAR;
+  for (const id in CARS) FULL.add(id);
   const WORLD = [['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb'], ['palm', 'models/palm.glb'], ['savanna', 'models/savanna.glb']];
   const net = window.__EXT ? null : prefetchModel(sel, CARS[sel].url).catch(() => {}).then(() => { for (const [id, url] of WORLD) prefetchModel(id, url).catch(() => {}); });
   makeTextures(renderer.capabilities.getMaxAnisotropy());
@@ -2981,5 +2982,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { duo = new URLSearchParams(location.search).get('m') === 'city' ? 'city' : 'run'; $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { LEAF, MEM, CZ, loadUI, gate: () => gate, tune: { look: applyLook, carbon: applyCarbon, plate: setPlate, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, remoteOf, remoteCar, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { MODELS, LEAF, MEM, CZ, loadUI, gate: () => gate, tune: { look: applyLook, carbon: applyCarbon, plate: setPlate, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, remoteOf, remoteCar, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })().catch(e => { console.error(e); window.__bootSay?.('Ошибка запуска: ' + (e && e.message || e)); });

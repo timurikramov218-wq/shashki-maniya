@@ -6,7 +6,7 @@
 import { slim } from '../mem.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LQ, pieces, lightTree, seen, shut, turned, shadowOnly, setShadow, part } from './lod.js';
+import { LQ, pieces, lightTree, seen, shut, turned, turn, shadowOnly, setShadow, part } from './lod.js';
 import { KIT, capture } from '../w/build.js';
 import { cypressGeo, cypressMat, tinted, OLIVE } from '../w/flora.js';
 import { fogHook } from '../sky.js';
@@ -347,7 +347,7 @@ class TreeLayer {
     for (const t of items) { const k = this.K[t.kind]; if (!k) continue; const s = k.rk ? t.sc / k.rk.size.y : t.sc; k.items.push({ x: t.x, y: t.y - (k.rk ? 0.25 * s : 0.08), z: t.z, r: t.r, s }); }
     for (const k of Object.values(this.K)) {
       const n = k.items.length;
-      if (n && !k.tierM) { const lite = k.tiers.length > 1 ? k.tiers[1][0] : lightTree(k.tiers[0][0]); if (k.tiers.length < 2 && !k.cyp) k.tiers = [[k.tiers[0][0], 42, 14], [lite, k.tiers[0][1], k.tiers[0][2]]];
+      if (n && !k.tierM) { const lite = k.tiers.length > 1 ? k.tiers[1][0] : lightTree(k.tiers[0][0]); if (k.tiers.length < 2 && !k.cyp) k.tiers = [[k.tiers[0][0], 32, 14], [lite, k.tiers[0][1] * 0.7, k.tiers[0][2]]];
         k.shM = lite.map(([g, m]) => { const im = shadowOnly(g, m, 90); this.group.add(im); return im; }); k.tierM = k.tiers.map(([parts, , cap], ti) => parts.map(([g, m]) => { const im = new THREE.InstancedMesh(g, m, cap); im.count = 0; im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false; this.group.add(im); return im; })); }
       if (!k.far.length || (!n && !k.farCap)) continue;
       if (!k.hide) k.hide = { value: new THREE.Vector4(0, 0, 0, -1) };
@@ -363,7 +363,7 @@ class TreeLayer {
   }
   // ближние модели вокруг камеры (по расстоянию в пространстве); картинки прячутся там, где стоят модели
   refresh(cam, force, w = null) {
-    const p = cam.position; if (!force && Math.hypot(p.x - this.cx, p.y - this.cy, p.z - this.cz) < 5 && !turned(w, this.w)) return; this.w = w;
+    const p = cam.position; if (!force && Math.hypot(p.x - this.cx, p.y - this.cy, p.z - this.cz) < 5 && !turned(w, this.w)) return; if (!force && !turn(this, w, this.w)) return; this.w = w;
     this.cx = p.x; this.cy = p.y; this.cz = p.z;
     for (const k of Object.values(this.K)) {
       if (!k.tierM) continue;

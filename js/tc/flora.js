@@ -3,9 +3,10 @@
 // вдали — картинки, снятые с тех же деревьев с восьми сторон (цвет и нормали, поэтому свет на них настоящий).
 import { slim } from '../mem.js';
 import * as THREE from 'three';
-import { shut } from '../me/lod.js';
+import { shut, turn, PACE } from '../me/lod.js';
 import { NT, LM } from './mat.js';
 import { Geo } from './kit.js';
+import { gpuOnly } from '../mem.js';
 
 const T0 = new THREE.Matrix4(), Q0 = new THREE.Quaternion(), P0 = new THREE.Vector3(), S0 = new THREE.Vector3(), YA = new THREE.Vector3(0, 1, 0), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const NAZ = 8, BC = 3.2, BF = 7;   // сколько сторон у дальней картинки; ширина плавной смены уровней, м
@@ -16,7 +17,7 @@ export async function loadFlora(get) {
   const im = {}; await Promise.all(Object.keys(J.img).map(async k => { im[k] = await image(raw(J.img[k])); }));
   const tex = (i, srgb) => { const t = new THREE.Texture(i); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; t.needsUpdate = true; return t; };
   // кора — слоями: каждый слой повторяется сам по себе, без швов
-  const layers = (i, srgb) => { const w = i.width, d = Math.round(i.height / w), c = document.createElement('canvas'); c.width = w; c.height = i.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(i, 0, 0); const t = new THREE.DataArrayTexture(new Uint8Array(g.getImageData(0, 0, w, i.height).data.buffer), w, w, d); t.format = THREE.RGBAFormat; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; c.width = 0; return t; };
+  const layers = (i, srgb) => { const w = i.width, d = Math.round(i.height / w), c = document.createElement('canvas'); c.width = w; c.height = i.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(i, 0, 0); const t = new THREE.DataArrayTexture(new Uint8Array(g.getImageData(0, 0, w, i.height).data.buffer), w, w, d); t.format = THREE.RGBAFormat; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; c.width = 0; return gpuOnly(t); };
   PACK = { J, i16, raw, buf, im, c: tex(im.atlas_c, 1), n: tex(im.atlas_n), bc: layers(im.bark_c, 1), bn: layers(im.bark_n), im2c: im.clump_c && tex(im.clump_c, 1), im2n: im.clump_n && tex(im.clump_n), bedC: im.bed_c && layers(im.bed_c, 1), bedN: im.bed_n && layers(im.bed_n), cards: Object.values(J.cards).sort((a, b) => a[0] - b[0]) }; for (const k in im) delete im[k]; return PACK;
 }
 
@@ -125,7 +126,7 @@ export class Flora {
   }
   // вид дерева: сетки обоих уровней и тень
   variant(name) {
-    if (this.V[name]) return this.V[name]; const P = this.P, t = P.J.trees[name]; if (!t) return null; const small = t.H < 1.6, tall = clamp(t.H / 8, 0.32, 1.15), R = new THREE.Vector2(small ? 16 : 34 * tall, small ? 46 : Math.max(52, 104 * tall)), uLod = { value: R }, L0 = leafGeo(P, name, 1, 1, 0.3), L1 = leafGeo(P, name, small ? 0.45 : 0.36, small ? 1.4 : 1.58, 0), B0 = barkGeo(P, name, 0), B1 = barkGeo(P, name, 1), B2 = barkGeo(P, name, 2); this.geos.push(L0, L1, B0, B1, B2);
+    if (this.V[name]) return this.V[name]; const P = this.P, t = P.J.trees[name]; if (!t) return null; const small = t.H < 1.6, tall = clamp(t.H / 8, 0.32, 1.15), R = new THREE.Vector2(small ? 16 : 34 * tall, small ? 38 : Math.max(42, 74 * tall)), uLod = { value: R }, L0 = leafGeo(P, name, 0.8, 1.06, 0.3), L1 = leafGeo(P, name, small ? 0.42 : 0.34, small ? 1.26 : 1.36, 0), B0 = barkGeo(P, name, 0), B1 = barkGeo(P, name, 1), B2 = barkGeo(P, name, 2); this.geos.push(L0, L1, B0, B1, B2);
     const v = this.V[name] = { name, t, R, uLod, items: [], id: Object.keys(this.V).length, L: [[L0, this.leafMat(0, uLod)], [L1, this.leafMat(1, uLod)]], B: [[B0, this.barkMat(0, uLod)], [B1, this.barkMat(1, uLod)]], B2, r: 0 }; L0.computeBoundingBox(); const b = L0.boundingBox; v.r = Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z); v.top = b.max.y; return v;
   }
   im(g, m, cap, sh = false) { const i = new THREE.InstancedMesh(g, m, cap); i.count = 0; i.visible = false; i.frustumCulled = false; i.matrixAutoUpdate = false; i.castShadow = false; i.receiveShadow = true; i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(i); return i; }
@@ -152,7 +153,7 @@ export class Flora {
   }
   // ближние деревья: списки заново, когда камера сдвинулась или повернулась
   refresh(cam, w, seen, turned, force) {
-    const p = cam.position; if (!force && Math.hypot(p.x - this.x, p.z - this.z) < 2.5 && !turned(w, this.w)) return; this.x = p.x; this.z = p.z; this.w = w;
+    const p = cam.position; if (!force && Math.hypot(p.x - this.x, p.z - this.z) < PACE.reach(2.5, 4) && !turned(w, this.w)) return; if (!force && !turn(this, w, this.w)) return; this.x = p.x; this.z = p.z; this.w = w;
     for (const v of Object.values(this.V)) { if (!v.M) continue; let n0 = 0, n1 = 0, ns = 0; const A0 = v.M[0].instanceMatrix, A1 = v.M[1].instanceMatrix, AS = v.S[0].instanceMatrix, c0 = v.M[0].instanceMatrix.count, c1 = v.M[1].instanceMatrix.count, cs = AS.count;
       for (const it of v.items) { const dx = it.x - p.x, dz = it.z - p.z, d2 = dx * dx + dz * dz, k = clamp(it.s, 0.35, 1.3), r1 = v.R.y * k + BF + 3; if (d2 > r1 * r1) continue; const d = Math.sqrt(d2); if (d < 66 && ns < cs) { AS.array.set(it.m, ns * 16); ns++; } if (d > 9 && (!seen(w, it.x, it.z, v.r * it.s + 1.5) || shut(w, it.x, it.z, v.r * it.s * 1.42, it.y + v.top * it.s))) continue; const r0 = v.R.x * k; if (d < r0 + BC + 3 && n0 < c0) { A0.array.set(it.m, n0 * 16); n0++; } if (d > r0 - BC - 3 && n1 < c1) { A1.array.set(it.m, n1 * 16); n1++; } }
       const put = (L, n, sh) => { for (const m of L) { if (!m) continue; m.count = n; if (sh) m.userData.on = n > 0; else m.visible = n > 0; if (n) { const a = m.instanceMatrix; if (a !== L[0].instanceMatrix) a.array.set(L[0].instanceMatrix.array.subarray(0, n * 16)); this.X.upd(a, n * 16); } } }; put([v.M[0], v.N[0]], n0); put([v.M[1], v.N[1]], n1); put(v.S, ns, true); }

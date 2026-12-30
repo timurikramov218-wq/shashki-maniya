@@ -69,6 +69,11 @@ export function wedge(cam) {
 export const seen = (w, x, z, r) => { if (!w) return true; const ex = x - w.x, ez = z - w.z, f = ex * w.dx + ez * w.dz, u = Math.abs(-ex * w.dz + ez * w.dx); return u * w.c - f * w.s < r || (w.m && f < 0 && ex * ex + ez * ez < 28900 ? seen(w.m, x, z, r) : false); };
 // закрыто домами (occl.js): x, z, r — место и радиус, t — высота верха
 export const shut = (w, x, z, r, t) => !!w && !!w.o && !(w.m && (x - w.x) * w.dx + (z - w.z) * w.dz < 6) && w.o.ball(x, z, r, t);
+// На скорости списки «что в кадре» (деревья, предметы, клумбы, кусты, фонари) устаревали все разом, и раз в несколько кадров выходил рывок.
+// Теперь они пересобираются по очереди — по одному за кадр; ждать можно не дольше трёх кадров, а при резком повороте или смене камеры — ни одного
+export const PACE = { v: 0, n: 0, next(v) { this.v = v; this.n = 0; }, reach(a, b) { return Math.min(b, Math.max(a, this.v * 0.07)); } };
+const cut = (a, b) => !a !== !b || !a?.zn !== !b?.zn || !a?.m !== !b?.m || (a && b && (a.dx * b.dx + a.dz * b.dz < 0.98 || (a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 144));
+export function turn(o, a, b) { if (PACE.n && !(o.late > 2) && !cut(a, b)) { o.late = (o.late || 0) + 1; return false; } o.late = 0; PACE.n++; return true; }
 export const turned = (a, b) => !a !== !b || !a?.zn !== !b?.zn || (b?.zn && !inZone(b.zn, a.x, a.y, a.z)) || !a?.m !== !b?.m || (a && b && (a.dx * b.dx + a.dz * b.dz < 0.995 || (a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 36));
 
 // тени: в карту теней попадают только первые n копий (список отсортирован от ближних к дальним)
