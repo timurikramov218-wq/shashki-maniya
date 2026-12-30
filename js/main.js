@@ -1,3 +1,4 @@
+import { capAniso } from './gpu.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Post } from './post.js';
@@ -55,7 +56,7 @@ const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); 
 
 // ---------- рендер: HDR, тени, ACES, свечение (bloom) ----------
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: false, powerPreference: 'high-performance' });
-renderer.outputColorSpace = THREE.SRGBColorSpace;
+capAniso(renderer); renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; shadowPass(renderer.shadowMap);
 renderer.debug.checkShaderErrors = false;   // не ждать видеокарту после каждого шейдера
@@ -124,22 +125,22 @@ const GRADE = { yas: [1.12, 1.08, [1.06, 0.98, 0.97]], trkday: [1.06, 1.08, [1.0
 // пикселей опускается на ступень (не ниже обычного разрешения экрана). Вверх — только с большим запасом и после паузы: сама
 // перестройка буферов — это рывок, поэтому чёткость не должна качаться туда-сюда. Не потянуло наверху — следующая попытка нескоро.
 const dynRes = new Auto(matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
-function dynResStep(rdt) { const D = dynRes, i = D.i; if (D.tick(rdt)) { resize(); if (D.i !== i) { save.rq = D.i; persist(); } } if (D.i === TOP && D.fps < 48 && !D.slim && sun.shadow.mapSize.x > 2048) { D.slim = true; shadowSize(2048); } }
+function dynResStep(rdt) { const D = dynRes, i = D.i; if (D.tick(rdt)) { resize(); if (D.i !== i) { save.rs = D.i; persist(); } } if (D.i === TOP && D.fps < 48 && !D.slim && sun.shadow.mapSize.x > 2048) { D.slim = true; shadowSize(2048); } }
 const shadowSize = n => { sun.shadow.mapSize.set(n, n); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } };
 function applyGfx() {
   // 4K: рендер ~3840×2160 пикселей (8.3 Мп) независимо от экрана — сверхчёткая картинка, но тяжело для GPU
   const uhd = save.gfx === '4k', ultra = save.gfx === 'ultra' || uhd;
   // (раньше коэффициент не доходил до постобработки — картинка всегда считалась в 1×; теперь «Максимум» — Retina, 4K — суперсэмплинг)
-  const pr = uhd ? Math.min(3, Math.max(devicePixelRatio, Math.sqrt(3840 * 2160 / (innerWidth * innerHeight)))) : ultra ? Math.min(devicePixelRatio, 2) : 1;
-  if (dynRes.gfx !== save.gfx) { dynRes.i = dynRes.gfx === undefined ? Math.max(0, Math.min(TOP, (save.rq ?? (isPhone ? 2 : 0)) | 0)) : 0; dynRes.gfx = save.gfx; } dynRes.base = pr; dynRes.keep = 0; dynRes.slim = false; dynRes.reset(); renderer.setPixelRatio(pr);
+  const pr = uhd ? Math.min(3, Math.max(devicePixelRatio, Math.sqrt(3840 * 2160 / (innerWidth * innerHeight)))) : ultra ? Math.min(devicePixelRatio, 2) : 1, touch = matchMedia('(pointer: coarse)').matches, top = !uhd && ultra && touch ? Math.min(pr, 1.5) : pr;   // планшет и телефон: 1,5 точки с умным увеличением до экрана — на глаз как 2, а считать почти вдвое меньше
+  if (dynRes.gfx !== save.gfx) { dynRes.i = dynRes.gfx === undefined ? Math.max(0, Math.min(TOP, (save.rs ?? (isPhone ? 2 : 0)) | 0)) : 0; dynRes.gfx = save.gfx; } dynRes.base = top; dynRes.full = pr; dynRes.keep = 0; dynRes.slim = false; dynRes.reset(); renderer.setPixelRatio(pr);
   // MSAA в 4K не нужен (пикселей и так в 3–9 раз больше) и съел бы сотни МБ видеопамяти
   // телефон: экран маленький, на нём двукратного сглаживания и теней 2048 хватает за глаза, а считать вчетверо меньше
-  composer.setSamples(uhd ? 0 : isPhone ? 2 : 4); shadowSize(ultra && !isPhone ? 4096 : 2048);
+  composer.setSamples(uhd ? 0 : isPhone ? 2 : 4); shadowSize(ultra && !touch ? 4096 : 2048);   // карта теней 4096 — это 128 МБ, которые планшет переписывал каждый кадр
   $('gfx-t').textContent = uhd ? '4K' : ultra ? 'Максимум' : 'Высокая';
   if (road) road.lodNear = uhd ? 300 : ultra ? 230 : 150;
   resize();
 }
-function resize() { const w = innerWidth, h = innerHeight; LQ.k = dynRes.far; const pr = dynRes.pr(), key = w + 'x' + h + 'x' + dynRes.base; if (key !== resize.key) { resize.key = key; renderer.setSize(w, h, false); } composer.setSize(w, h, pr); const up = grade.uniforms.uUp.value; if (pr < dynRes.base - 0.01) up.set(composer.w, composer.h); else up.set(0, 0); camera.aspect = w / h; camera.updateProjectionMatrix(); grade.uniforms.uAsp.value = w / h; }
+function resize() { const w = innerWidth, h = innerHeight; LQ.k = dynRes.far; const pr = dynRes.pr(), key = w + 'x' + h + 'x' + dynRes.full; if (key !== resize.key) { resize.key = key; renderer.setSize(w, h, false); } composer.setSize(w, h, pr); const up = grade.uniforms.uUp.value; if (pr < dynRes.full - 0.01) up.set(composer.w, composer.h); else up.set(0, 0); camera.aspect = w / h; camera.updateProjectionMatrix(); grade.uniforms.uAsp.value = w / h; }
 addEventListener('resize', resize);
 
 // ---------- небо, солнце, окружение для отражений ----------
@@ -834,7 +835,7 @@ async function startCity(slot, at) {
 // и возвращает машину на то же место; если это повторяется, чёткость сразу на ступень ниже
 renderer.domElement.addEventListener('webglcontextlost', e => {
   e.preventDefault(); let L = []; try { L = (JSON.parse(sessionStorage.getItem('sm-lost')) || []).filter(q => Date.now() - q < 180000); } catch {}
-  try { if (WM?.isCity && playing) sessionStorage.setItem('sm-back', JSON.stringify({ slot: med.slot, x: -P.u, z: P.s, y: P._y, tx: Math.sin(P.psi || 0), tz: Math.cos(P.psi || 0), t: Date.now() })); save.rq = Math.min(TOP, (dynRes.i | 0) + (L.length ? 2 : 1)); persist(); L.push(Date.now()); sessionStorage.setItem('sm-lost', JSON.stringify(L)); } catch {}
+  try { if (WM?.isCity && playing) sessionStorage.setItem('sm-back', JSON.stringify({ slot: med.slot, x: -P.u, z: P.s, y: P._y, tx: Math.sin(P.psi || 0), tz: Math.cos(P.psi || 0), t: Date.now() })); save.rs = Math.min(TOP, (dynRes.i | 0) + (L.length ? 2 : 1)); persist(); L.push(Date.now()); sessionStorage.setItem('sm-lost', JSON.stringify(L)); } catch {}
   const go = () => { if (!document.hidden) location.reload(); }; if (L.length > 3) { note('Видеопамяти не хватает — закрой другие вкладки и обнови страницу'); return; } document.hidden ? addEventListener('visibilitychange', go) : setTimeout(go, 250);
 });
 (async () => { let b = null; try { b = JSON.parse(sessionStorage.getItem('sm-back')); sessionStorage.removeItem('sm-back'); } catch {} if (!b || Date.now() - b.t > 3e5) return; for (let i = 0; i < 400; i++) { await new Promise(r => setTimeout(r, 200)); if (garage && worldReady && !document.getElementById('boot')) break; } await startCity(b.slot === 'tc' ? 'city' : b.slot); if (WM?.isCity && b.slot !== 'tc') { backTo(b); snapCam = true; } })();
@@ -904,7 +905,7 @@ function endRun() {
   setTimeout(() => setTimeout(() => { if (!playing) { $('over').hidden = false; $('hud').hidden = true; $('touch').hidden = true; } }, P.fly ? 1300 : 0), 2300);   // после полёта — дать досмотреть
   showBest();
 }
-function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; }
+function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; if (paused) $('p-fps').textContent = `Кадров в секунду: ${Math.round(dynRes.fps || 0) || '—'} · чёткость ${dynRes.pr().toFixed(2)}`; }
 function toMenu() { const test = lap?.test; $('rres').hidden = true; leaveWorld(); playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; garage.scene.add(car); pickBiome(BIOMES[save.start] ? save.start : randBiome()); showBest();  if (test) openEditor(null, true); }
 function showBest() { $('best').innerHTML = save.best ? `Рекорд<b>${fmt(save.best)}</b>` : ''; }
 for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, () => audio.unlock(), { capture: true, passive: true });

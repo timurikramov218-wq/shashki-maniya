@@ -76,7 +76,7 @@ export function makeTextures(maxAniso = 16) {
         v += amp * ((a[r0 + ix] * (1 - sx) + a[r0 + i1] * sx) * (1 - sy) + (a[r1 + ix] * (1 - sx) + a[r1 + i1] * sx) * sy); tot += amp; amp *= 0.5; }
       img.data[k + ch] = v / tot * 255; img.data[k + 3] = 255;
     }
-    g.putImageData(img, 0, 0); return tex(c, { srgb: false });
+    g.putImageData(img, 0, 0); return tex(c, { srgb: false, aniso: 1 });   // мягкие пятна: острота под углом им не нужна, а читается эта картинка до десяти раз на точку
   })();
 
   // окна небоскрёбов: днём стекло, ночью часть окон светится (тот же атлас, эмиссия отдельной картой)
