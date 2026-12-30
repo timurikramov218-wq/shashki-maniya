@@ -1,4 +1,4 @@
-import { capAniso } from './gpu.js';
+import { capAniso, leafPass, LEAF } from './gpu.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Post } from './post.js';
@@ -56,7 +56,7 @@ const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); 
 
 // ---------- рендер: HDR, тени, ACES, свечение (bloom) ----------
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: false, powerPreference: 'high-performance' });
-capAniso(renderer); renderer.outputColorSpace = THREE.SRGBColorSpace;
+capAniso(renderer); const leafTick = leafPass(renderer); renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; shadowPass(renderer.shadowMap);
 renderer.debug.checkShaderErrors = false;   // не ждать видеокарту после каждого шейдера
@@ -905,7 +905,7 @@ function endRun() {
   setTimeout(() => setTimeout(() => { if (!playing) { $('over').hidden = false; $('hud').hidden = true; $('touch').hidden = true; } }, P.fly ? 1300 : 0), 2300);   // после полёта — дать досмотреть
   showBest();
 }
-function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; if (paused) $('p-fps').textContent = `Кадров в секунду: ${Math.round(dynRes.fps || 0) || '—'} · чёткость ${dynRes.pr().toFixed(2)}`; }
+function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; if (paused) $('p-fps').textContent = `Кадров в секунду: ${Math.round(dynRes.fps || 0) || '—'} · чёткость ${dynRes.pr().toFixed(2)} · процессор ${cpuMs.toFixed(1)} мс`; }
 function toMenu() { const test = lap?.test; $('rres').hidden = true; leaveWorld(); playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; garage.scene.add(car); pickBiome(BIOMES[save.start] ? save.start : randBiome()); showBest();  if (test) openEditor(null, true); }
 function showBest() { $('best').innerHTML = save.best ? `Рекорд<b>${fmt(save.best)}</b>` : ''; }
 for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, () => audio.unlock(), { capture: true, passive: true });
@@ -2640,8 +2640,11 @@ function sitHome() { if (!home?.on) return; if (home.seat) home.rise(); else if 
   w.addEventListener('pointermove', e => { if (e.pointerId === HW.jid) { let x = e.clientX - HW.jx, y = e.clientY - HW.jy; const l = Math.hypot(x, y) || 1, k = Math.min(1, R / l); x *= k; y *= k; st.firstElementChild.style.transform = `translate(${x}px,${y}px)`; home.mv[0] = x / R; home.mv[1] = -y / R; } else if (e.pointerId === HW.lid) { const q = e.pointerType === 'mouse' ? 0.0042 : 0.0052; home.look((e.clientX - HW.lx) * q, (e.clientY - HW.ly) * q); HW.lx = e.clientX; HW.ly = e.clientY; } });
   const up = e => { if (e.pointerId === HW.jid) { HW.jid = null; st.hidden = true; if (home) home.mv[0] = home.mv[1] = 0; } if (e.pointerId === HW.lid) HW.lid = null; }; w.addEventListener('pointerup', up); w.addEventListener('pointercancel', up);
   addEventListener('keydown', e => { if (e.code === 'KeyF' && home?.on && !e.repeat && playing && !paused && !mapOpen) return sitHome(); if (e.code !== 'KeyE' || e.repeat || !playing || paused || mapOpen || /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (home?.on) leaveHome(); else if (HW.near) enterHome(); }); }
+let cpuMs = 0;
 function frame() {
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); const t = performance.now(); try { frameStep(); } finally { if (playing && !paused) cpuMs += (performance.now() - t - cpuMs) * 0.02; }
+}
+function frameStep() {
   const rd0 = clock.getDelta(), rdt = Math.min(rd0, 0.05); if (rd0 < 1.5) dynResStep(rd0);   // настоящее время кадра (без ограничения) — для подстройки чёткости
   slowT = Math.max(0, slowT - rdt); timeScale += ((slowT > 0 ? 0.3 : 1) - timeScale) * Math.min(1, rdt * (slowT > 0 ? 14 : 3));
   const dt = rdt * timeScale; t += rdt;
@@ -2720,7 +2723,7 @@ function frame() {
   if (car && !car.userData.slim === !inGarage) slimShadow(!inGarage); if (inGarage) garHot = true; else if (garHot && playing && garage && car?.parent === scene) { garHot = false; garage.free(); } inGarage = false; tvNow = false; medNow = false;
   const mir = drawMirrors(renderer, scene, camera, car, SC === scene && playing && !cine && !!CAMS[save.cam]?.seat); if (mir) scene.matrixWorldAutoUpdate = false;   // матрицы уже посчитаны для зеркала
   if (playing && WM?.isCity && SC === scene) (gate ||= new Gate(renderer, o => compileFor(o, scene))).tick([WM.ed.objs.props.group, WM.ed.traffic.group, WM.ed.objs.trees.group, WM.ed.roads.group, WM.ed.tc?.group]);
-  composer.render(); scene.matrixWorldAutoUpdate = true; squeezeTick(renderer, playing && !$('fade').classList.contains('on')); memTick(performance.now() / 1000, playing && !!WM, renderer);
+  composer.render(); if (playing) leafTick(o => compileFor(o, scene)); scene.matrixWorldAutoUpdate = true; squeezeTick(renderer, playing && !$('fade').classList.contains('on')); memTick(performance.now() / 1000, playing && !!WM, renderer);
 }
 
 // дальние горы: настоящий рельеф Западного Тянь-Шаня (полярная сетка вокруг игрока, см. js/dem.js)
@@ -2978,5 +2981,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { duo = new URLSearchParams(location.search).get('m') === 'city' ? 'city' : 'run'; $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { MEM, CZ, loadUI, gate: () => gate, tune: { look: applyLook, carbon: applyCarbon, plate: setPlate, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, remoteOf, remoteCar, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { LEAF, MEM, CZ, loadUI, gate: () => gate, tune: { look: applyLook, carbon: applyCarbon, plate: setPlate, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, remoteOf, remoteCar, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })().catch(e => { console.error(e); window.__bootSay?.('Ошибка запуска: ' + (e && e.message || e)); });

@@ -240,6 +240,11 @@ export class EdObjects {
     for (const L of by.values()) { const m = new THREE.Mesh(mergeXf(L.list), L.mat); m.castShadow = L.shadow; m.receiveShadow = true; this.group.add(m); out.push(m); }
     this.chunks.set(k, out);
   }
+  // дома вдали: закрытые другими домами и мельче точки экрана не рисуются (тень дальше 160 м всё равно не видна)
+  far(e, w) {
+    if (this.fn = ((this.fn || 0) + 1) % 5) return;
+    for (const L of this.chunks.values()) for (const m of L) { const b = m.geometry.boundingSphere || (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere), d = Math.hypot(b.center.x - e.x, b.center.z - e.z) - b.radius; m.visible = d < 160 || !!w && !(b.radius * 700 < d * 1.2) && !shut(w, b.center.x, b.center.z, b.radius, b.center.y + b.radius) || !w; }
+  }
   // кэш моделей: выкидываем те, что больше не стоят на карте
   sweep() {
     const used = new Set(); for (const o of this.list.values()) if (BLD[o.k]) used.add(this.geom(o).key);
