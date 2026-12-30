@@ -3,6 +3,7 @@
 // вдали — картинки, снятые с тех же деревьев с восьми сторон (цвет и нормали, поэтому свет на них настоящий).
 import { slim } from '../mem.js';
 import * as THREE from 'three';
+import { shut } from '../me/lod.js';
 import { NT, LM } from './mat.js';
 import { Geo } from './kit.js';
 
@@ -153,7 +154,7 @@ export class Flora {
   refresh(cam, w, seen, turned, force) {
     const p = cam.position; if (!force && Math.hypot(p.x - this.x, p.z - this.z) < 2.5 && !turned(w, this.w)) return; this.x = p.x; this.z = p.z; this.w = w;
     for (const v of Object.values(this.V)) { if (!v.M) continue; let n0 = 0, n1 = 0, ns = 0; const A0 = v.M[0].instanceMatrix, A1 = v.M[1].instanceMatrix, AS = v.S[0].instanceMatrix, c0 = v.M[0].instanceMatrix.count, c1 = v.M[1].instanceMatrix.count, cs = AS.count;
-      for (const it of v.items) { const dx = it.x - p.x, dz = it.z - p.z, d2 = dx * dx + dz * dz, k = clamp(it.s, 0.35, 1.3), r1 = v.R.y * k + BF + 3; if (d2 > r1 * r1) continue; const d = Math.sqrt(d2); if (d < 66 && ns < cs) { AS.array.set(it.m, ns * 16); ns++; } if (d > 9 && !seen(w, it.x, it.z, v.r * it.s + 1.5)) continue; const r0 = v.R.x * k; if (d < r0 + BC + 3 && n0 < c0) { A0.array.set(it.m, n0 * 16); n0++; } if (d > r0 - BC - 3 && n1 < c1) { A1.array.set(it.m, n1 * 16); n1++; } }
+      for (const it of v.items) { const dx = it.x - p.x, dz = it.z - p.z, d2 = dx * dx + dz * dz, k = clamp(it.s, 0.35, 1.3), r1 = v.R.y * k + BF + 3; if (d2 > r1 * r1) continue; const d = Math.sqrt(d2); if (d < 66 && ns < cs) { AS.array.set(it.m, ns * 16); ns++; } if (d > 9 && (!seen(w, it.x, it.z, v.r * it.s + 1.5) || shut(w, it.x, it.z, v.r * it.s * 1.42, it.y + v.top * it.s))) continue; const r0 = v.R.x * k; if (d < r0 + BC + 3 && n0 < c0) { A0.array.set(it.m, n0 * 16); n0++; } if (d > r0 - BC - 3 && n1 < c1) { A1.array.set(it.m, n1 * 16); n1++; } }
       const put = (L, n, sh) => { for (const m of L) { if (!m) continue; m.count = n; if (sh) m.userData.on = n > 0; else m.visible = n > 0; if (n) { const a = m.instanceMatrix; if (a !== L[0].instanceMatrix) a.array.set(L[0].instanceMatrix.array.subarray(0, n * 16)); this.X.upd(a, n * 16); } } }; put([v.M[0], v.N[0]], n0); put([v.M[1], v.N[1]], n1); put(v.S, ns, true); }
   }
   frame(cam) { this.U.uEye.value.copy(cam.position); }

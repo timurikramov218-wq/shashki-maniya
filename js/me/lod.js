@@ -2,6 +2,7 @@
 // за спиной не рисуется ничего, тени считаются только рядом и по лёгким копиям.
 import * as THREE from 'three';
 import { MeshoptSimplifier as MS } from '../lib/meshopt_simplifier.js';
+import { inZone } from './occl.js';
 let ok = false; MS.ready.then(() => { ok = true; MS.useExperimentalFeatures = true; });
 export const lodOk = () => ok;
 // запас устройства: 1 — всё как задумано; если кадров не хватает даже на низкой чёткости, главный цикл прижимает дальность мелочей
@@ -63,10 +64,12 @@ const D = new THREE.Vector3();
 export const REAR = { on: false, dx: 0, dz: 0 };
 export function wedge(cam) {
   cam.getWorldDirection(D); const h = Math.hypot(D.x, D.z), tv = Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1), den = h - tv * Math.abs(D.y); if (den < 0.2) return null;   // смотрим почти сверху — в кадре всё вокруг
-  const a = Math.min(1.5, Math.atan(tv * cam.aspect / den) + 0.16); return { x: cam.position.x, z: cam.position.z, dx: D.x / h, dz: D.z / h, c: Math.cos(a), s: Math.sin(a), m: REAR.on ? { x: cam.position.x, z: cam.position.z, dx: REAR.dx, dz: REAR.dz, c: 0.848, s: 0.53 } : null };
+  const a = Math.min(1.5, Math.atan(tv * cam.aspect / den) + 0.16); return { x: cam.position.x, y: cam.position.y, z: cam.position.z, dx: D.x / h, dz: D.z / h, c: Math.cos(a), s: Math.sin(a), m: REAR.on ? { x: cam.position.x, z: cam.position.z, dx: REAR.dx, dz: REAR.dz, c: 0.848, s: 0.53 } : null };
 }
 export const seen = (w, x, z, r) => { if (!w) return true; const ex = x - w.x, ez = z - w.z, f = ex * w.dx + ez * w.dz, u = Math.abs(-ex * w.dz + ez * w.dx); return u * w.c - f * w.s < r || (w.m && f < 0 && ex * ex + ez * ez < 28900 ? seen(w.m, x, z, r) : false); };
-export const turned = (a, b) => !a !== !b || !a?.m !== !b?.m || (a && b && (a.dx * b.dx + a.dz * b.dz < 0.995 || (a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 36));
+// закрыто домами (occl.js): x, z, r — место и радиус, t — высота верха
+export const shut = (w, x, z, r, t) => !!w && !!w.o && !(w.m && (x - w.x) * w.dx + (z - w.z) * w.dz < 6) && w.o.ball(x, z, r, t);
+export const turned = (a, b) => !a !== !b || !a?.zn !== !b?.zn || (b?.zn && !inZone(b.zn, a.x, a.y, a.z)) || !a?.m !== !b?.m || (a && b && (a.dx * b.dx + a.dz * b.dz < 0.995 || (a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 36));
 
 // тени: в карту теней попадают только первые n копий (список отсортирован от ближних к дальним)
 export function shadowFirst(im) {
@@ -74,7 +77,7 @@ export function shadowFirst(im) {
 }
 // ---------- предметы только для тени ----------
 // в основной проход они не попадают совсем: включаются лишь на время расчёта карты теней. userData.on = false — сейчас не нужен
-const SH = new Set();
+export const SH = new Set();
 export function caster(o) { o.visible = false; o.castShadow = true; o.receiveShadow = false; SH.add(o); if (o.isInstancedMesh) o.addEventListener('dispose', () => SH.delete(o)); return o; }
 export function uncast(o) { SH.delete(o); }
 export function shadowPass(map) { const f = map.render; map.render = function (l, s, c) { if (l.length) for (const o of SH) o.visible = o.userData.on !== false; try { return f.call(map, l, s, c); } finally { for (const o of SH) o.visible = false; } }; }

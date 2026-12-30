@@ -6,7 +6,7 @@
 import { slim } from '../mem.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LQ, pieces, lightTree, seen, turned, shadowOnly, setShadow, part } from './lod.js';
+import { LQ, pieces, lightTree, seen, shut, turned, shadowOnly, setShadow, part } from './lod.js';
 import { KIT, capture } from '../w/build.js';
 import { cypressGeo, cypressMat, tinted, OLIVE } from '../w/flora.js';
 import { fogHook } from '../sky.js';
@@ -362,12 +362,12 @@ class TreeLayer {
     this.cx = p.x; this.cy = p.y; this.cz = p.z;
     for (const k of Object.values(this.K)) {
       if (!k.tierM) continue;
-      const n = k.items.length, T = k.tiers, cnt = T.map(() => 0), Z = LQ.k, RH = T[T.length - 1][1] * (T.length > 1 && T[T.length - 1][1] > 900 ? 1 : Z), cand = [];
+      const n = k.items.length, T = k.tiers, cnt = T.map(() => 0), Z = LQ.k, RH = T[T.length - 1][1] * (T.length > 1 && T[T.length - 1][1] > 900 ? 1 : Z), cand = []; k.br ??= Math.hypot(Math.max(-k.box.min.x, k.box.max.x), Math.max(-k.box.min.z, k.box.max.z));
       for (let i = 0; i < n; i++) { const it = k.items[i], d2 = (it.x - p.x) ** 2 + (it.y - p.y) ** 2 + (it.z - p.z) ** 2; if (d2 < RH * RH) cand.push(d2, i); }
       const ord = []; for (let c = 0; c < cand.length; c += 2) ord.push(c); ord.sort((a, b) => cand[a] - cand[b]);
       let cover = RH, ns = 0;
       for (const c of ord) { const d2 = cand[c], it = k.items[cand[c + 1]], m = ns < 90 && d2 < 8100; if (m) { this.mat4(k, it); for (const im of k.shM) im.setMatrixAt(ns, M4); ns++; }
-        if (d2 > 900 && !seen(w, it.x, it.z, k.rk ? 9 : 7)) continue;   // за спиной не рисуем
+        if (d2 > 900 && (!seen(w, it.x, it.z, k.rk ? 9 : 7) || shut(w, it.x, it.z, k.br * it.s, it.y + k.box.max.y * it.s))) continue;   // за спиной не рисуем
         let ti = 0; while (ti < T.length - 1 && (d2 > (T[ti][1] * Z) ** 2 || cnt[ti] >= T[ti][2])) ti++;
         if (cnt[ti] >= T[ti][2] || d2 > RH * RH) { if (cover === RH) cover = Math.sqrt(d2); continue; }
         this.mat4(k, it); for (const im of k.tierM[ti]) im.setMatrixAt(cnt[ti], M4); cnt[ti]++; }

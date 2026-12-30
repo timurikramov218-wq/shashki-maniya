@@ -9,7 +9,7 @@ import { NPC_SPECS, MODELS } from '../cars.js';
 import { clamp, lerp } from './common.js';
 import { BLD, dims } from './models.js';
 import { PROP, farCar } from './props.js';
-import { part, seen } from './lod.js';
+import { part, seen, shut } from './lod.js';
 import { Fleet } from './fleet.js';
 
 const LANES = { street: [1.8], st4: [1.78, 5.2], bul: [3.95, 7.45, 10.9], avenue: [3.35, 6.85], road: [1.88], hwy: [3.475, 7.225, 10.8], dirt: [1.3], drag: [3] };
@@ -357,7 +357,7 @@ export class CityTraffic {
   }
   draw(night = 0, dt = 0) {
     if (!this.F) { this.far(); this.T = new Map(); } this.mk = 0; for (const t of this.T.values()) t.n = 0; const E = this.eye, n = [0, 0], A = this.cars; let nl = 0, L = this.so; if (!L || L.length !== A.length || this.sn !== this.nid || this.sa !== A) { L = this.so = A.slice(); this.sn = this.nid; this.sa = A; }
-    for (const c of A) { c.vis = seen(this.w, c.x, c.z, 9); if (c.vis && c.tp) this.pose(c, c.tp); c.d = Math.hypot(c.x - E.x, c.y - E.y, c.z - E.z) - ((c.had = !!c.mesh) ? 14 : 0); c.slow = !c.mesh && c.d > SLOW; }
+    for (const c of A) { c.vis = seen(this.w, c.x, c.z, 9) && !shut(this.w, c.x, c.z, 5, c.y + c.hgt + 1); if (c.vis && c.tp) this.pose(c, c.tp); c.d = Math.hypot(c.x - E.x, c.y - E.y, c.z - E.z) - ((c.had = !!c.mesh) ? 14 : 0); c.slow = !c.mesh && c.d > SLOW; }
     // по расстоянию: порядок с прошлого кадра почти не меняется, поэтому вставками
     for (let i = 1; i < L.length; i++) { const c = L[i], d = c.d; let j = i - 1; while (j >= 0 && L[j].d > d) { L[j + 1] = L[j]; j--; } L[j + 1] = c; } let made = 0;
     L.forEach((c, i) => { const real = i < NREAL && c.d < NEAR; if (!real) this.unmesh(c); });

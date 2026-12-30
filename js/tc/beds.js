@@ -2,6 +2,7 @@
 // Клумба — это сплошная посадка (объёмная плита с фототекстурой сверху) и поверх неё отдельные кусты рядом с камерой;
 // вдали остаётся только плита, поэтому клумбы видны целиком и ничего не стоят.
 import * as THREE from 'three';
+import { shut } from '../me/lod.js';
 import { NT, LM, BED, LAWN } from './mat.js';
 import { rng, clamp, lerp, inside, area, obb, off, H0 } from './kit.js';
 
@@ -124,7 +125,7 @@ export class Beds {
   }
   refresh(cam, w, seen, turned, P) {
     const p = cam.position; this.uEye.value.copy(p); this.T?.refresh(p, p.y - H0, w, P && { x: -P.u, z: P.s, s: Math.sin(P.psi), c: Math.cos(P.psi) }); if (Math.hypot(p.x - this.x, p.z - this.z) < 1.6 && !turned(w, this.w)) return; this.x = p.x; this.z = p.z; this.w = w; const A = this.L0, B = this.L1; A.n = B.n = 0;
-    const put = (L, a) => { const n = a.length / L.st; if (L.n + n > L.cap) return; L.B.array.set(a, L.n * L.st); L.n += n; }, up = p.y - (this.o.y0 ?? H0), hi = up > R1; if (!hi) for (const L of this.C.values()) { const d = Math.hypot(L.x - p.x, L.z - p.z); if (d > R1 + 6 || (d > 12 && !seen(w, L.x, L.z, 6.5))) continue; if (d < R0 + 9) put(A, L.a); if (d > R0 - 9) put(B, L.a); }
+    const put = (L, a) => { const n = a.length / L.st; if (L.n + n > L.cap) return; L.B.array.set(a, L.n * L.st); L.n += n; }, up = p.y - (this.o.y0 ?? H0), hi = up > R1; if (!hi) for (const L of this.C.values()) { const d = Math.hypot(L.x - p.x, L.z - p.z); if (d > R1 + 6 || (d > 12 && (!seen(w, L.x, L.z, 6.5) || shut(w, L.x, L.z, 6.5, p.y - up + 2)))) continue; if (d < R0 + 9) put(A, L.a); if (d > R0 - 9) put(B, L.a); }
     for (const L of [A, B]) { L.g.instanceCount = L.n; L.m.visible = L.n > 0; if (L.n) { L.B.clearUpdateRanges?.(); L.B.addUpdateRange?.(0, L.n * L.st); L.B.needsUpdate = true; } }
   }
   dispose() { this.T?.dispose(); this.group.parent?.remove(this.group); for (const g of this.geos) g.dispose(); for (const m of this.mats) m.dispose(); if (!this.o.LM) BED.tC.value = BED.tN.value = null; }
