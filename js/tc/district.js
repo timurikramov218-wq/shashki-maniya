@@ -13,7 +13,7 @@ import { Signs } from './sign.js';
 import { Beds, plant } from './beds.js';
 import { streetPlant } from './street.js';
 import { Flora, loadFlora } from './flora.js';
-import { prefetchModel } from '../cars.js';
+import { prefetchModel, loadModels, MODELS } from '../cars.js';
 import { WIND } from '../road.js';
 import { Tufts } from '../grass.js';
 import { Crowd } from './people.js';
@@ -166,8 +166,8 @@ export class District {
   async green() {
     // на самом перекрёстке и на островках у переходов деревьев нет
     const J = []; for (const n of this.ed.roads.nodes.values()) if (n.cr?.length) J.push([n, n.cr.flatMap(c => c.q)]); const isl = (P, md, x, z) => { for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, s = ((x - a.x) * dx + (z - a.z) * dz) / l; if (s > -0.3 && s < l + 0.3 && Math.abs((z - a.z) * dx - (x - a.x) * dz) / l < md) return true; } return false; }, bad = (x, z) => J.some(([n, q]) => Math.hypot(n.x - x, n.z - z) < 45 && inside(q, x, z)) || this.medP.some(([P, md]) => isl(P, md, x, z));
-    const P = await loadFlora(prefetchModel), T = this.d.trees, L = this.trees = []; for (let i = 0; i < T.length; i += 5) { const n = this.d.sp[T[i]], x = T[i + 1] / 10, z = T[i + 2] / 10, h = T[i + 4] / 100, t = P.J.trees[n]; if (!t || bad(x, z)) continue; L.push([n, x, (this.y(x, z) ?? H0) - 0.02, z, T[i + 3] / 100, h]); this.circ.push([x, z, 0.08 + 0.014 * h, H0 - 1, h + 1]); }
-    this.beds = new Beds(this, P, District.X); plant(this, this.beds, L, dec, H0 + 0.12); streetPlant(this, this.beds, L, dec); this.beds.finish(); this.group.add(this.beds.group); this.flora = new Flora(this, P, District.X, this.ed.renderer); if (this.d.mir) (this.flora.uWh ||= { value: new THREE.Vector4() }).value.set(this.d.mir.c[0] + 80.6, this.d.mir.c[1], H0 + 0.1, 290);   // у главной дороги Мирабада стволы побелены
+    const [P] = await Promise.all([loadFlora(prefetchModel), loadModels([['flowers', 'models/flowers.glb']])]), T = this.d.trees, L = this.trees = []; for (let i = 0; i < T.length; i += 5) { const n = this.d.sp[T[i]], x = T[i + 1] / 10, z = T[i + 2] / 10, h = T[i + 4] / 100, t = P.J.trees[n]; if (!t || bad(x, z)) continue; L.push([n, x, (this.y(x, z) ?? H0) - 0.02, z, T[i + 3] / 100, h]); this.circ.push([x, z, 0.08 + 0.014 * h, H0 - 1, h + 1]); }
+    this.beds = new Beds(this, P, District.X, { fl: MODELS.get('flowers') }); plant(this, this.beds, L, dec, H0 + 0.12); streetPlant(this, this.beds, L, dec); this.beds.finish(); this.group.add(this.beds.group); this.flora = new Flora(this, P, District.X, this.ed.renderer); if (this.d.mir) (this.flora.uWh ||= { value: new THREE.Vector4() }).value.set(this.d.mir.c[0] + 80.6, this.d.mir.c[1], H0 + 0.1, 290);   // у главной дороги Мирабада стволы побелены
     this.flora.set(L); this.group.add(this.flora.group);
   }
   // у переходов цветник на разделителе обрывается: дальше до перекрёстка — плитка, там пешеходы ждут зелёного

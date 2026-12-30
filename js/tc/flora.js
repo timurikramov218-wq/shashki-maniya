@@ -126,7 +126,7 @@ export class Flora {
   }
   // вид дерева: сетки обоих уровней и тень
   variant(name) {
-    if (this.V[name]) return this.V[name]; const P = this.P, t = P.J.trees[name]; if (!t) return null; const small = t.H < 1.6, tall = clamp(t.H / 8, 0.32, 1.15), R = new THREE.Vector2(small ? 16 : 34 * tall, small ? 38 : Math.max(42, 74 * tall)), uLod = { value: R }, L0 = leafGeo(P, name, 0.8, 1.06, 0.3), L1 = leafGeo(P, name, small ? 0.42 : 0.34, small ? 1.26 : 1.36, 0), B0 = barkGeo(P, name, 0), B1 = barkGeo(P, name, 1), B2 = barkGeo(P, name, 2); this.geos.push(L0, L1, B0, B1, B2);
+    if (this.V[name]) return this.V[name]; const P = this.P, t = P.J.trees[name]; if (!t) return null; const small = t.H < 1.6, tall = clamp(t.H / 8, 0.32, 1.15), R = new THREE.Vector2(small ? 16 : 34 * tall, small ? 38 : Math.max(42, 74 * tall)), uLod = { value: R }, L0 = leafGeo(P, name, small ? 1 : 0.8, small ? 1 : 1.06, 0.3), L1 = leafGeo(P, name, small ? 0.45 : 0.34, small ? 1.4 : 1.36, 0), B0 = barkGeo(P, name, 0), B1 = barkGeo(P, name, 1), B2 = barkGeo(P, name, 2); this.geos.push(L0, L1, B0, B1, B2);
     const v = this.V[name] = { name, t, R, uLod, items: [], id: Object.keys(this.V).length, L: [[L0, this.leafMat(0, uLod)], [L1, this.leafMat(1, uLod)]], B: [[B0, this.barkMat(0, uLod)], [B1, this.barkMat(1, uLod)]], B2, r: 0 }; L0.computeBoundingBox(); const b = L0.boundingBox; v.r = Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z); v.top = b.max.y; return v;
   }
   im(g, m, cap, sh = false) { const i = new THREE.InstancedMesh(g, m, cap); i.count = 0; i.visible = false; i.frustumCulled = false; i.matrixAutoUpdate = false; i.castShadow = false; i.receiveShadow = true; i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(i); return i; }
