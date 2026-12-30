@@ -32,6 +32,7 @@ import { MapEditor } from './me/editor.js';
 import { isAuthor } from './me/vault.js';
 import { City } from './me/city.js';
 import { shadowPass, hull, caster, SHM, LQ } from './me/lod.js';
+import { Auto, TOP } from './dynres.js';
 import { Gate, MEM, memTick, squeezeTick } from './mem.js';
 import { CZ } from './ctex.js';
 import { fitMirrors, drawMirrors, seatFov, LOOK } from './mirrors.js';
@@ -66,16 +67,22 @@ scene.fog = new THREE.Fog(0x000000, 200, 2000);
 const composer = new Post(renderer, scene, camera), renderPass = composer.view, bloom = composer.bloom;
 // финальная «киношная» обработка: цвет по биому, виньетка, размытие скорости по краям, лёгкая аберрация и зерно
 const grade = composer.grade = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false,
-  uniforms: { tDiffuse: { value: null }, tStreak: { value: null }, uTime: { value: 0 }, uBlur: { value: 0 }, uSat: { value: 1.08 }, uCon: { value: 1.06 }, uTint: { value: new THREE.Color(1, 1, 1) }, uVig: { value: 0.35 }, uGrain: { value: 0.025 }, uAb: { value: 0.0015 }, uBars: { value: 0 }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uSunI: { value: 0 }, uAsp: { value: 1.6 }, uStreak: { value: 0.3 }, uSplit: { value: 0.55 } },
+  uniforms: { tDiffuse: { value: null }, tStreak: { value: null }, uTime: { value: 0 }, uBlur: { value: 0 }, uSat: { value: 1.08 }, uCon: { value: 1.06 }, uTint: { value: new THREE.Color(1, 1, 1) }, uVig: { value: 0.35 }, uGrain: { value: 0.025 }, uAb: { value: 0.0015 }, uBars: { value: 0 }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uSunI: { value: 0 }, uAsp: { value: 1.6 }, uStreak: { value: 0.3 }, uSplit: { value: 0.55 }, uUp: { value: new THREE.Vector2() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse, tStreak; uniform float uTime, uBlur, uSat, uCon, uVig, uGrain, uAb, uBars, uSunI, uAsp, uStreak, uSplit; uniform vec2 uSun; uniform vec3 uTint; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse, tStreak; uniform float uTime, uBlur, uSat, uCon, uVig, uGrain, uAb, uBars, uSunI, uAsp, uStreak, uSplit; uniform vec2 uSun, uUp; uniform vec3 uTint; varying vec2 vUv;
+    // кадр посчитан мельче экрана: увеличиваем не «мылом», а бикубически (Катмулл — Ром, 5 выборок) с лёгкой резкостью и без ореолов
+    vec3 big(vec2 uv){ vec2 p = uv * uUp, c = floor(p - 0.5) + 0.5, f = p - c, w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2, t0 = (c - 1.0) / uUp, t3 = (c + 2.0) / uUp, t1 = (c + w2 / w12) / uUp;
+      vec3 m = texture2D(tDiffuse, t1).rgb, a = texture2D(tDiffuse, vec2(t1.x, t0.y)).rgb, b = texture2D(tDiffuse, vec2(t0.x, t1.y)).rgb, d = texture2D(tDiffuse, vec2(t3.x, t1.y)).rgb, e = texture2D(tDiffuse, vec2(t1.x, t3.y)).rgb;
+      float wm = w12.x * w12.y, wa = w12.x * w0.y, wb = w0.x * w12.y, wd = w3.x * w12.y, we = w12.x * w3.y; vec3 s = (m * wm + a * wa + b * wb + d * wd + e * we) / (wm + wa + wb + wd + we);
+      s += (s - (a + b + d + e) * 0.25) * 0.12; return clamp(s, min(m, min(min(a, b), min(d, e))), max(m, max(max(a, b), max(d, e)))); }
     float lum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       vec2 d = vUv - 0.5; float r = length(d * vec2(1.0, 0.75));
       float edge = smoothstep(0.18, 0.62, r);
       vec2 ab = d * uAb * (1.0 + uBlur * 4.0) * edge;
-      vec3 col = vec3(texture2D(tDiffuse, vUv + ab).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - ab).b);
+      vec3 col; if (uUp.x > 0.0) { col = big(vUv); if (edge > 0.0) { vec3 q = texture2D(tDiffuse, vUv).rgb; col.r = max(0.0, col.r + texture2D(tDiffuse, vUv + ab).r - q.r); col.b = max(0.0, col.b + texture2D(tDiffuse, vUv - ab).b - q.b); } }
+      else col = vec3(texture2D(tDiffuse, vUv + ab).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - ab).b);
       if (uBlur > 0.01) {
         vec3 acc = col; float k = uBlur * 0.07 * edge;
         for (int i = 1; i < 7; i++) acc += texture2D(tDiffuse, 0.5 + d * (1.0 - k * float(i) / 6.0)).rgb;
@@ -116,25 +123,15 @@ const GRADE = { yas: [1.12, 1.08, [1.06, 0.98, 0.97]], trkday: [1.06, 1.08, [1.0
 // чёткость под устройство: все эффекты, тени и сглаживание остаются максимальными; если кадров меньше ~45 в секунду, плотность
 // пикселей опускается на ступень (не ниже обычного разрешения экрана). Вверх — только с большим запасом и после паузы: сама
 // перестройка буферов — это рывок, поэтому чёткость не должна качаться туда-сюда. Не потянуло наверху — следующая попытка нескоро.
-// Ступени: чёткость и дальность мелочей (LQ.k) опускаются по очереди. Если тормозит процессор, а не видеокарта, одна чёткость не помогла бы
-const STEPS = [1, 0.84, 0.84, 0.7, 0.7, 0.59, 0.5, 0.5, 0.42], FARS = [1, 1, 0.8, 0.8, 0.66, 0.66, 0.56, 0.46, 0.4], dynRes = { base: 1, s: 1, i: 0, acc: 0, n: 0, bad: 0, good: 0, wait: 24, hold: 0, low: 0 };
-function dynResStep(rdt) {
-  const D = dynRes; if (rdt > 0.35) return;   // загрузка или свёрнутая вкладка — не повод менять чёткость
-  D.acc += rdt; D.n++; if (D.acc < 1.5) return;
-  const fps = D.n / D.acc, was = D.fps; D.fps = fps; D.hold = Math.max(0, D.hold - D.acc); D.acc = 0; D.n = 0; const go = i => { D.i = i; resize(); save.res = i; persist(); };
-  // режим энергосбережения iPad держит ровно 30 кадров: снижать чёткость бесполезно — возвращаем её
-  const at30 = f => Math.abs(f - 30) < 1.3; if (!D.cap && at30(fps) && at30(was || 0) && D.from !== undefined && D.from < D.i) { D.cap = true; D.bad = 0; go(D.from); D.from = undefined; return; } if (D.cap && fps > 36) D.cap = false;
-  const T = D.cap ? 30 : 60;
-  if (fps < T * 0.85) { D.good = 0; if (++D.bad >= 2) { D.bad = 0; if (D.i < STEPS.length - 1) { if (D.up) { D.wait = Math.min(240, D.wait * 2.5); D.up = false; } D.hold = D.wait; if (at30(fps)) D.from ??= D.i; else D.from = undefined; go(Math.min(STEPS.length - 1, D.i + (fps < T * 0.5 ? 2 : 1))); } else if (++D.low === 2 && sun.shadow.mapSize.x > 2048) shadowSize(2048); } }
-  else { D.bad = 0; if (fps > T * 0.95 && D.i > 0 && D.hold <= 0) { if (++D.good >= 4) { D.good = 0; D.up = true; D.hold = 9; go(D.i - 1); } } else D.good = 0; if (D.up && D.hold <= 0) D.up = false; }
-}
+const dynRes = new Auto(matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
+function dynResStep(rdt) { const D = dynRes, i = D.i; if (D.tick(rdt)) { resize(); if (D.i !== i) { save.rq = D.i; persist(); } } if (D.i === TOP && D.fps < 48 && !D.slim && sun.shadow.mapSize.x > 2048) { D.slim = true; shadowSize(2048); } }
 const shadowSize = n => { sun.shadow.mapSize.set(n, n); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } };
 function applyGfx() {
   // 4K: рендер ~3840×2160 пикселей (8.3 Мп) независимо от экрана — сверхчёткая картинка, но тяжело для GPU
   const uhd = save.gfx === '4k', ultra = save.gfx === 'ultra' || uhd;
   // (раньше коэффициент не доходил до постобработки — картинка всегда считалась в 1×; теперь «Максимум» — Retina, 4K — суперсэмплинг)
   const pr = uhd ? Math.min(3, Math.max(devicePixelRatio, Math.sqrt(3840 * 2160 / (innerWidth * innerHeight)))) : ultra ? Math.min(devicePixelRatio, 2) : 1;
-  if (dynRes.gfx !== save.gfx) { dynRes.i = dynRes.gfx === undefined ? Math.min(STEPS.length - 1, (save.res ?? (isPhone ? 2 : 0)) | 0) : 0; dynRes.gfx = save.gfx; } dynRes.base = pr; dynRes.low = 0; renderer.setPixelRatio(pr);
+  if (dynRes.gfx !== save.gfx) { dynRes.i = dynRes.gfx === undefined ? Math.max(0, Math.min(TOP, (save.rq ?? (isPhone ? 2 : 0)) | 0)) : 0; dynRes.gfx = save.gfx; } dynRes.base = pr; dynRes.keep = 0; dynRes.slim = false; dynRes.reset(); renderer.setPixelRatio(pr);
   // MSAA в 4K не нужен (пикселей и так в 3–9 раз больше) и съел бы сотни МБ видеопамяти
   // телефон: экран маленький, на нём двукратного сглаживания и теней 2048 хватает за глаза, а считать вчетверо меньше
   composer.setSamples(uhd ? 0 : isPhone ? 2 : 4); shadowSize(ultra && !isPhone ? 4096 : 2048);
@@ -142,7 +139,7 @@ function applyGfx() {
   if (road) road.lodNear = uhd ? 300 : ultra ? 230 : 150;
   resize();
 }
-function resize() { const w = innerWidth, h = innerHeight; LQ.k = FARS[dynRes.i] ?? 1; const pr = Math.max(dynRes.i > 6 ? 0.85 : 1, dynRes.base * STEPS[dynRes.i]), key = w + 'x' + h + 'x' + dynRes.base; if (key !== resize.key) { resize.key = key; renderer.setSize(w, h, false); } composer.setSize(w, h, pr); camera.aspect = w / h; camera.updateProjectionMatrix(); grade.uniforms.uAsp.value = w / h; }
+function resize() { const w = innerWidth, h = innerHeight; LQ.k = dynRes.far; const pr = dynRes.pr(), key = w + 'x' + h + 'x' + dynRes.base; if (key !== resize.key) { resize.key = key; renderer.setSize(w, h, false); } composer.setSize(w, h, pr); const up = grade.uniforms.uUp.value; if (pr < dynRes.base - 0.01) up.set(composer.w, composer.h); else up.set(0, 0); camera.aspect = w / h; camera.updateProjectionMatrix(); grade.uniforms.uAsp.value = w / h; }
 addEventListener('resize', resize);
 
 // ---------- небо, солнце, окружение для отражений ----------
@@ -837,7 +834,7 @@ async function startCity(slot, at) {
 // и возвращает машину на то же место; если это повторяется, чёткость сразу на ступень ниже
 renderer.domElement.addEventListener('webglcontextlost', e => {
   e.preventDefault(); let L = []; try { L = (JSON.parse(sessionStorage.getItem('sm-lost')) || []).filter(q => Date.now() - q < 180000); } catch {}
-  try { if (WM?.isCity && playing) sessionStorage.setItem('sm-back', JSON.stringify({ slot: med.slot, x: -P.u, z: P.s, y: P._y, tx: Math.sin(P.psi || 0), tz: Math.cos(P.psi || 0), t: Date.now() })); save.res = Math.min(STEPS.length - 1, (dynRes.i | 0) + (L.length ? 2 : 1)); persist(); L.push(Date.now()); sessionStorage.setItem('sm-lost', JSON.stringify(L)); } catch {}
+  try { if (WM?.isCity && playing) sessionStorage.setItem('sm-back', JSON.stringify({ slot: med.slot, x: -P.u, z: P.s, y: P._y, tx: Math.sin(P.psi || 0), tz: Math.cos(P.psi || 0), t: Date.now() })); save.rq = Math.min(TOP, (dynRes.i | 0) + (L.length ? 2 : 1)); persist(); L.push(Date.now()); sessionStorage.setItem('sm-lost', JSON.stringify(L)); } catch {}
   const go = () => { if (!document.hidden) location.reload(); }; if (L.length > 3) { note('Видеопамяти не хватает — закрой другие вкладки и обнови страницу'); return; } document.hidden ? addEventListener('visibilitychange', go) : setTimeout(go, 250);
 });
 (async () => { let b = null; try { b = JSON.parse(sessionStorage.getItem('sm-back')); sessionStorage.removeItem('sm-back'); } catch {} if (!b || Date.now() - b.t > 3e5) return; for (let i = 0; i < 400; i++) { await new Promise(r => setTimeout(r, 200)); if (garage && worldReady && !document.getElementById('boot')) break; } await startCity(b.slot === 'tc' ? 'city' : b.slot); if (WM?.isCity && b.slot !== 'tc') { backTo(b); snapCam = true; } })();

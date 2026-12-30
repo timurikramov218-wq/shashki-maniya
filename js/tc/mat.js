@@ -202,7 +202,7 @@ if (det > 0.0) { // мелкая фактура, потёки, пыль у зе�
 #ifdef PF
  l = mix(d.r * 2.0, 1.0, pat1);
 #endif
- alb *= mix(1.0, l, 0.5 * min(k, 1.0)); if (far < 1.0) { vec2 dn = texture2D(uDn, du).xy * 2.0 - 1.0; nrm = normalize(nrm + (Tw * dn.x + Bw * dn.y) * 0.55 * k * (1.0 - far)); } if (up < 0.5) { float s = smoothstep(0.55, 0.95, n1(vec2(mw.x * 1.7, vWp.y * 0.09))); alb *= 1.0 - s * 0.1 * min(k, 1.0); float gr = exp(-max(vWp.y - gY, 0.0) * 1.9); alb *= 1.0 - gr * 0.28 * min(k, 1.0); } alb *= 0.94 + 0.12 * n1(mw * 0.23); }
+ alb *= mix(1.0, l, 0.5 * min(k, 1.0)); vec2 dn = texture2D(uDn, du).xy * 2.0 - 1.0; nrm = normalize(nrm + (Tw * dn.x + Bw * dn.y) * 0.55 * k * (1.0 - far)); if (up < 0.5) { float s = smoothstep(0.55, 0.95, n1(vec2(mw.x * 1.7, vWp.y * 0.09))); alb *= 1.0 - s * 0.1 * min(k, 1.0); float gr = exp(-max(vWp.y - gY, 0.0) * 1.9); alb *= 1.0 - gr * 0.28 * min(k, 1.0); } alb *= 0.94 + 0.12 * n1(mw * 0.23); }
 diffuseColor.rgb = alb * mix(0.55, 1.0, aoK);
 `;
 let styT = null;
