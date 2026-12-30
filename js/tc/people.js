@@ -9,6 +9,8 @@ import { H0 } from './kit.js';
 import { RT, sigState } from '../me/roads.js';
 import { cel, clamp, lerp } from '../me/common.js';
 
+// людей стало меньше: улицы живые, но не толпа; на телефоне — ещё реже
+const few = () => globalThis.document?.documentElement?.classList.contains('phone') ? 0.4 : 0.6;
 const P2 = Math.PI * 2, DS = 1.5, RB = 0.27, FW = 31, FAR = 235, L0 = 15, L1 = 44, SHD = 68, CAP = [48, 170, 520], SCAP = [70, 300], VW = 2048;
 const wrap = a => a - Math.round(a / P2) * P2, rnd = Math.random, pick = L => L[rnd() * L.length | 0], pause = () => new Promise(r => setTimeout(r, 0));
 const dec = (r, k) => { const o = []; let x = 0, z = 0; for (let i = 0; i < r.length; i += 2) { x += r[i]; z += r[i + 1]; o.push([x / k, z / k]); } return o; };
@@ -184,7 +186,7 @@ export class Crowd {
   *seed(C) {
     this.st = []; const D = this.D, d = D.d, y3 = H0 + 0.12, free = (x, z, r = 0.3) => !this.hard(this.around(C, x, z, r + 0.2), x, z, r);
     // идущие: чем длиннее дорожка, тем больше людей; вдоль улиц гуще, чем во дворах
-    const W = this.E.filter(e => e.t !== 'x' && e.len > 3), den = e => (e.t === 'f' ? 1 / 18 : 1 / 10.5), sum = W.reduce((a, e) => a + e.len * den(e), 0); let k = 0;
+    const F = few(), W = this.E.filter(e => e.t !== 'x' && e.len > 3), den = e => (e.t === 'f' ? 1 / 18 : 1 / 10.5) * F, sum = W.reduce((a, e) => a + e.len * den(e), 0); let k = 0;
     for (const e of W) { let n = e.len * den(e); n = Math.floor(n) + (rnd() < n % 1 ? 1 : 0); for (let i = 0; i < n; i++) { const st = e.t === 'f' && rnd() < 0.35, l = this.walker(e, rnd() * e.len, rnd() < 0.5 ? 1 : -1, st), r = rnd(); if (r < 0.26) this.mate(l, this.person(rnd() < 0.6 ? 1 - l.g : l.g), (rnd() < 0.5 ? -1 : 1) * 0.64, 0.04 - rnd() * 0.12); else if (r < 0.31) { const s = rnd() < 0.5 ? -1 : 1; this.mate(l, this.person(0, true), s * 0.52, -0.06); if (rnd() < 0.55) this.mate(l, this.person(1 - l.g), -s * 0.64, 0); } } if (++k % 30 === 0) yield; }
     this.nw = this.all.length; void sum;
     // на скамейках: сиденье на высоте 0,42 м, люди чуть ниже, чем на стуле
@@ -260,12 +262,14 @@ export class Crowd {
   turn(p, y, dt, k = 6) { p.yaw = wrap(p.yaw + wrap(y - p.yaw) * Math.min(1, dt * k)); }
 
   // ---------- машина игрока ----------
-  danger(p, C) { const a = Math.abs(C.v); if (a < 2.2) return 0; const g = C.v < 0 ? -1 : 1, rx = p.x - C.x, rz = p.z - C.z, l = (rx * C.fx + rz * C.fz) * g; if (l < -3 || l > a * 1.55 + 3.6) return 0; const s = -rx * C.fz + rz * C.fx, w = C.wid / 2 + 0.72 + Math.min(0.7, a * 0.02); return Math.abs(s) < w ? (s || 1e-3) : 0; }
+  danger(p, C) { const a = Math.abs(C.v); if (a < 2.2) return 0; const g = C.v < 0 ? -1 : 1, rx = p.x - C.x, rz = p.z - C.z, l = (rx * C.fx + rz * C.fz) * g; // прохожий отскакивает, только когда машина уже рядом и катит прямо на него: полсекунды до удара. На дороге (переход) — чуть раньше.
+    // Учитывается и руль: в повороте машина не едет прямо на тротуар, пугаться нечего
+    const on = p.fs || this.car(this.C, p.x, p.z, 0), h = C.len / 2; if (l < -h || l > h + 0.9 + a * (on ? 0.75 : 0.5)) return 0; const s = -rx * C.fz + rz * C.fx - (C.k || 0) * l * l * 0.5, w = C.wid / 2 + (on ? 0.6 : 0.42); return Math.abs(s) < w ? (s || 1e-3) : 0; }
   // проезжая часть улицы (тротуар, трава и дворы — нет)
   car(C, x, z, m = 0.25) { return this.D.cls(x, z) === 0 && C.onLane(x, z, H0, m); }
   // куда отбежать: от дороги, мимо препятствий и так, чтобы уйти с пути машины. С дороги (переход) — к ближайшему тротуару
   away(p, C, city) {
-    const X = p.x, Z = p.z, v = Math.abs(C.v), g = C.v < 0 ? -1 : 1, hx = C.fx * g, hz = C.fz * g, l = (X - C.x) * hx + (Z - C.z) * hz, s = -(X - C.x) * hz + (Z - C.z) * hx, w = C.wid / 2 + 0.72 + Math.min(0.7, v * 0.02) + 0.15, on = this.car(city, X, Z, 0), L = this.around(city, X, Z, 6), T = Math.max(0, l - C.len / 2) / Math.max(v, 1);
+    const X = p.x, Z = p.z, v = Math.abs(C.v), g = C.v < 0 ? -1 : 1, hx = C.fx * g, hz = C.fz * g, l = (X - C.x) * hx + (Z - C.z) * hz, s = -(X - C.x) * hz + (Z - C.z) * hx, w = C.wid / 2 + 0.75, on = this.car(city, X, Z, 0), L = this.around(city, X, Z, 6), T = Math.max(0, l - C.len / 2) / Math.max(v, 1);
     let rx = 0, rz = 0; if (!on) for (let i = 0; i < 16; i++) { const a = i * P2 / 16, x = Math.sin(a), z = Math.cos(a); for (let d = 0.5; d <= 9; d += 0.5) if (this.car(city, X + x * d, Z + z * d)) { const k = 1 / (d + 0.5); rx += x * k; rz += z * k; break; } } const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;   // где дорога
     let best = -1e9, bx = 0, bz = 0; for (let i = -9; i <= 9; i++) {
       const a = i * Math.PI / 12, c = Math.cos(a), n = Math.sin(a), x = hx * c - hz * n, z = hz * c + hx * n; let d = 0, r = 0; for (let q = 0.4; q <= (on ? 12 : 5.6); q += 0.4) { const px = X + x * q, pz = Z + z * q, k = this.D.cls(px, pz); if (k > 6 && k < 11 || q < 6 && this.hard(L, px, pz, 0.24)) break; if (this.car(city, px, pz)) { if (!on || r < q - 0.5) break; r = q; } d = q; }
@@ -274,9 +278,9 @@ export class Crowd {
   }
   flee(p, dt, C, city) {
     const s = C ? this.danger(p, C) : 0; p.ft += dt; p.fr -= dt; if (s && (!p.fs || p.fr <= 0)) { if (!p.fs) p.ft = 0; this.away(p, C, city); }
-    if (s) p.ft = Math.min(p.ft, 0.15); let run = p.ft < 0.55; if (p.fx === undefined) { p.fx = 0; p.fz = 0; }
+    if (s) p.ft = Math.min(p.ft, 0.15); let run = p.ft < 0.4; if (p.fx === undefined) { p.fx = 0; p.fz = 0; }
     if (run && !this.car(city, p.x, p.z, 0) && this.car(city, p.x + p.fx * 0.4, p.z + p.fz * 0.4)) { if (s) this.away(p, C, city); if (this.car(city, p.x + p.fx * 0.4, p.z + p.fz * 0.4)) { run = false; p.vc = 0; } }   // у бордюра — стоп
-    const v = run ? 4.3 : 0; p.vc += (v - p.vc) * Math.min(1, dt * (run ? 11 : 7)); p.x += p.fx * p.vc * dt; p.z += p.fz * p.vc * dt; city.near(p.x, p.z, 0.26, H0 + 0.2, (nx, nz, d) => { p.x += nx * d; p.z += nz * d; });
+    const v = run ? 5.2 : 0; p.vc += (v - p.vc) * Math.min(1, dt * (run ? 16 : 7)); p.x += p.fx * p.vc * dt; p.z += p.fz * p.vc * dt; city.near(p.x, p.z, 0.26, H0 + 0.2, (nx, nz, d) => { p.x += nx * d; p.z += nz * d; });
     if (run) this.turn(p, Math.atan2(p.fx, p.fz), dt, 13); else if (C) this.turn(p, Math.atan2(C.x - p.x, C.z - p.z), dt, 4); this.play(p, run ? p.K.run : p.vc > 0.5 ? p.K.walk0 : p.id === p.K.text || p.id === p.K.call ? p.K.look : p.id, run ? 0.12 : 0.3);
     if (p.ft > 1.7 + p.q * 2.2) { p.fs = 0; p.mode = p.home ? 5 : 0; if (p.e) { const e = p.e; let b = 0, bd = 1e9; for (let i = 0; i <= e.n; i++) { const d = (e.x[i] - p.x) ** 2 + (e.z[i] - p.z) ** 2; if (d < bd) { bd = d; b = i; } } const tx = e.nz[b], tz = -e.nx[b], g = (p.x - e.x[b]) * tx + (p.z - e.z[b]) * tz; p.s = b * e.st + g; p.u = (p.x - e.x[b]) * e.nx[b] + (p.z - e.z[b]) * e.nz[b]; p.uv = 0; p.nx = null; } p.vc = 0; }
   }
@@ -311,7 +315,7 @@ export class Crowd {
   // E — где игрок, w — клин обзора, P — машина игрока { x, z, fx, fz, v, len, wid } или null
   update(dt, city, cam, w, E, P) {
     if (!this.ready || this.gone || this.D.far && !this.D.subs.some(s => s.far === false)) return; this.C = city; this.now += dt; if (!this.on) { const t = performance.now(); this.begin(city); while (performance.now() - t < 2) if (this.gen.next().done) break; if (!this.on) return; this.vis = 0; }
-    if (this.D.ed.traffic.lanes !== this.lr) this.attach(this.D.ed.traffic); const c = cam.position, A = this.all, act = this.act, k = Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1) / 0.4663; if (P) { P.len ??= 4.7; P.wid ??= 1.95; }
+    if (this.D.ed.traffic.lanes !== this.lr) this.attach(this.D.ed.traffic); const c = cam.position, A = this.all, act = this.act, k = Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1) / 0.4663; if (P) { P.len ??= 4.7; P.wid ??= 1.95; const q = this.hd; if (q && dt > 0 && Math.abs(P.v) > 1) { const k = clamp((q[0] * P.fz - q[1] * P.fx) / dt / Math.abs(P.v), -0.2, 0.2); this.kv = (this.kv || 0) + (k - (this.kv || 0)) * Math.min(1, dt * 8); } else this.kv = 0; this.hd = [P.fx, P.fz]; P.k = this.kv * (P.v < 0 ? -1 : 1); }
     // вдали люди двигаются по очереди, рядом — каждый кадр
     const jump = !this.ec || Math.hypot(c.x - this.ec[0], c.z - this.ec[1]) > 30, FK = FAR * LQ.k, R2 = FK * FK; if (jump) for (const p of act) p.near = false, p.wt = 0, p.tl = this.now; if (jump) { act.length = 0; for (const p of A) if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 < R2) { p.near = true; act.push(p); } } this.ec = [c.x, c.z];
     if (dt > 0) { const n = Math.min(A.length, Math.ceil(A.length / 26)); for (let i = 0; i < n; i++) { const p = A[this.cur = (this.cur + 1) % A.length]; if (p.near) continue; const T = Math.min(1.6, this.now - p.tl); p.tl = this.now; if (T > 0) this.step(p, T, false, null, city); if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 < R2) { p.near = true; act.push(p); } }

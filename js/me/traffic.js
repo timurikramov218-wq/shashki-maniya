@@ -114,7 +114,7 @@ export class CityTraffic {
   // сколько нужно машин: [обычный город, Ташкент-Сити] — там движение плотное
   want() {
     const s = [0, 0]; for (const L of this.lanes) { if (L.i === 0 && !L.c.shut) s[L.c.z ? 1 : 0] += L.len * DENS[L.t] * (L.c.dead ? 0.4 : 1); }
-    return [Math.round(clamp(s[0] / 210, 0, 150)), Math.round(clamp(s[1] / 75, 0, 330))];
+    const k = document.documentElement.classList.contains('phone') ? 0.6 : 0.85; return [Math.round(clamp(s[0] / 210, 0, 150) * k), Math.round(clamp(s[1] / 75, 0, 330) * k)];   // на телефоне машин меньше
   }
   zone(c) { const s = c.route[0]; return (s?.isT ? s.from : s)?.c.z ? 1 : 0; }
   count() { const C = [0, 0]; for (const c of this.cars) C[this.zone(c)]++; return C; }

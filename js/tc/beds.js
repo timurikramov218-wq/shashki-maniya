@@ -14,7 +14,7 @@ const KIND = {
   gold: { l: 4, h: 0.36, st: 0.46, all: 1, c: [0.6, 0.76, 0.6] }, green: { l: 4, h: 0.4, st: 0.46, all: 1, c: [0.36, 0.62, 0.62] }, dark: { l: 4, h: 0.44, st: 0.46, all: 1, c: [0.24, 0.42, 0.42] }, red: { l: 4, h: 0.46, st: 0.46, all: 1, c: [0.62, 0.14, 0.62] }, juniper: { l: 5, h: 0.24, st: 0.5, all: 1 },
 };
 const PET = { pink: [0.8, 0.16, 0.42], white: [0.6, 0.585, 0.55], violet: [0.27, 0.06, 0.5], red: [0.7, 0.02, 0.035], magenta: [0.66, 0.035, 0.27], lilac: [0.52, 0.36, 0.78], blue: [0.13, 0.07, 0.55], coral: [0.85, 0.2, 0.12] }, ONE = [1, 1, 1];
-const edge = (R, x, z) => { let d = 1e9; for (let i = 0, n = R.length, q = R[n - 1]; i < n; q = R[i++]) { const p = R[i], ax = p[0] - q[0], az = p[1] - q[1], t = clamp(((x - q[0]) * ax + (z - q[1]) * az) / (ax * ax + az * az || 1), 0, 1), e = Math.hypot(x - q[0] - ax * t, z - q[1] - az * t); if (e < d) d = e; } return d; };
+const edge = (R, x, z) => { let d = 1e18; for (let i = 0, n = R.length, q = R[n - 1]; i < n; q = R[i++]) { const p = R[i], ax = p[0] - q[0], az = p[1] - q[1], t = clamp(((x - q[0]) * ax + (z - q[1]) * az) / (ax * ax + az * az || 1), 0, 1), X = x - q[0] - ax * t, Z = z - q[1] - az * t, e = X * X + Z * Z; if (e < d) d = e; } return Math.sqrt(d); };
 const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
 const noise = (x, z) => { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g); return lerp(lerp(hash(i, j), hash(i + 1, j), u), lerp(hash(i, j + 1), hash(i + 1, j + 1), u), v); };
 // многоугольник ∩ квадрат клетки

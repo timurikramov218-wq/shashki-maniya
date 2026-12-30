@@ -110,6 +110,18 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .p-dots i.on { background: #fff; transform: scale(1.35); }
 #fade { position: fixed; inset: 0; z-index: 30; background: #000; opacity: 0; pointer-events: none; transition: opacity .3s; }
 #fade.on { opacity: 1; }
+/* экран загрузки внутри затемнения: короткие переходы (меньше полсекунды) остаются просто чёрными. Всё движется через transform — не встаёт, даже когда игра занята расчётами */
+.ld { position: absolute; inset: 0; display: grid; place-items: end center; padding: 0 24px max(44px, calc(env(safe-area-inset-bottom) + 24px)); overflow: hidden; opacity: 0; }
+#fade.on .ld { opacity: 1; transition: opacity .3s .5s; } #fade.on.now .ld { transition: none; }
+.ld > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: kb 16s ease-out both; }
+.ld > img[hidden] { display: none; }
+.ld-m { position: relative; width: min(360px, 76vw); display: grid; gap: 14px; text-align: center; }
+.ld-m b { font: 600 clamp(20px, 3.4vw, 30px)/1.15 var(--display); letter-spacing: 0.02em; } .ld-m b:empty { display: none; }
+.ld-b { position: relative; height: 3px; border-radius: 2px; background: rgba(255,255,255,0.2); overflow: hidden; }
+.ld-b i { position: absolute; inset: 0; background: #fff; border-radius: 2px; transform: scaleX(0); transform-origin: 0 50%; }
+.ld-b::after { content: ""; position: absolute; inset: 0; width: 34%; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.75), transparent); animation: ldr 1.3s linear infinite; }
+@keyframes ldr { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.ld-m span { font: 500 13px var(--body); color: rgba(255,255,255,0.75); min-height: 1.3em; }
 
 /* =================== ПАУЗА / ИТОГ =================== */
 .sheet { display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(0,0,0,0.5), rgba(0,0,0,0.9)); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
@@ -673,3 +685,58 @@ a.me-chip { display: inline-flex; align-items: center; text-decoration: none; }
 body.walk #touch { display: none; }
 body.walk #hud > :not(.tl) { display: none; }
 body.walk #hud .pill { display: none; }
+
+/* =================== ТЕЛЕФОН =================== */
+/* планшет и компьютер этот блок не трогает: класс ставит js/main.js, когда экран меньше 600 точек по короткой стороне */
+.phone { --pl: max(12px, env(safe-area-inset-left)); --pr: max(12px, env(safe-area-inset-right)); --pt: max(10px, env(safe-area-inset-top)); --pb: max(12px, calc(env(safe-area-inset-bottom) * 0.6)); }
+/* езда: слева вверху кнопки, справа вверху маленькая карта и спидометр, внизу — руль и педали */
+.phone .tl { top: var(--pt); left: var(--pl); right: auto; width: auto; flex-wrap: nowrap; justify-content: flex-start; gap: 6px; }
+.phone .tl .pill, .phone .tl .rb { width: 38px; height: 38px; }
+.phone .map { left: auto; bottom: auto; top: var(--pt); right: var(--pr); width: 78px; height: 78px; } .phone .map .km { bottom: -6px; padding: 0 8px; font-size: 9px; } .phone .map .km b { font-size: 12px; }
+.phone .gauge { top: calc(var(--pt) - 6px); right: calc(var(--pr) + 80px); width: 138px; height: 138px; }   /* тот же спидометр, что на планшете, только меньше */
+.phone .total { top: var(--pt); padding: 2px 16px 4px; gap: 8px; } .phone .total small { font-size: 8px; } .phone .total b { font-size: 22px; }
+.phone .chain { right: var(--pr); width: 150px; padding: 6px 10px 8px; } .phone .ch-top b { font-size: 20px; } .phone .ch-pts { font-size: 26px; } .phone .pop { font-size: 13px; } .phone .pops { margin-top: 4px; }
+.phone .zn { top: calc(var(--pt) + 40px); padding: 3px 14px 4px; } .phone .zn b { font-size: 20px; }
+.phone .fr { top: calc(var(--pt) + 40px); padding: 3px 12px; } .phone .fr b { font-size: 15px; }
+.phone .drl { top: calc(var(--pt) + 74px); padding: 2px 12px; } .phone .drl b { font-size: 18px; }
+.phone .toast { top: calc(var(--pt) + 48px); padding: 5px 14px; font-size: 11px; }
+.phone .loc { top: calc(var(--pt) + 44px); bottom: auto; gap: 10px; padding: 6px 20px 8px 0; } .phone .loc b { font-size: 22px; } .phone .loc small { font-size: 9px; }
+.phone .lap-hud { top: var(--pt); min-width: 150px; padding: 3px 14px 6px; } .phone .lap-hud b { font-size: 22px; } .phone .lap-hud em { min-height: 0; font-size: 11px; }
+.phone #touch { height: 170px; }
+.phone #touch svg { width: 30px; height: 30px; }
+.phone .t-steer { left: var(--pl); bottom: var(--pb); gap: 12px; } .phone .t-steer button { width: 82px; height: 82px; }
+.phone .t-pedals { right: var(--pr); bottom: var(--pb); gap: 9px; } .phone .t-col { gap: 8px; }
+.phone #touch .n { width: 54px; height: 54px; font-size: 8px; letter-spacing: 0; gap: 1px; } .phone #touch .n svg { width: 18px; height: 18px; }
+.phone .t-pedals .brake { width: 70px; height: 88px; } .phone .t-pedals .gas { width: 78px; height: 118px; } .phone #touch .brake, .phone #touch .gas { padding-bottom: 9px; font-size: 10px; letter-spacing: 0.04em; }
+.phone .t-pedals .brake i { width: 38px; height: 38px; margin-bottom: 5px; } .phone .t-pedals .gas i { width: 40px; height: 66px; margin-bottom: 5px; }
+.phone .hm-b { height: 44px; font-size: 15px; bottom: var(--pb); } .phone #hm-sit { margin-bottom: 52px; }
+/* меню: машина посередине, всё остальное по краям */
+.phone .screen { padding: var(--pt) var(--pr) var(--pb) var(--pl); }
+.phone .m-foot { display: none; }
+.phone .logo { font-size: 11px; line-height: 24px; letter-spacing: 0.36em; }
+.phone .m-tr { gap: 18px; } .phone .ib b { font-size: 13px; } .phone .best { display: none; }
+.phone .go { min-width: 0; height: 48px; padding: 0 30px; font-size: 13px; letter-spacing: 0.28em; }
+.phone .menu .arr { position: absolute; top: 50%; width: 46px; height: 46px; margin-top: -30px; background: rgba(0,0,0,0.3); } .phone #car-prev { left: var(--pl); } .phone #car-next { right: var(--pr); }
+.phone .plate { min-width: 0; } .phone .plate b { font-size: 20px; letter-spacing: 0.05em; } .phone .plate span { margin-top: 3px; font-size: 9px; letter-spacing: 0.08em; text-wrap: balance; }
+.phone .paints { gap: 11px; } .phone .bb { height: 48px; padding: 0 16px; letter-spacing: 0.14em; }
+#full-tip { position: fixed; z-index: 12; left: 50%; top: calc(env(safe-area-inset-top) + 48px); transform: translateX(-50%); width: min(400px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px; padding: 10px 6px 10px 14px; border-radius: 14px; background: rgba(16,17,20,0.9); color: #fff; }
+#full-tip[hidden] { display: none; } #full-tip svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#full-tip p { flex: 1; margin: 0; font: 400 12px/1.4 var(--body); color: rgba(255,255,255,0.75); } #full-tip p b { display: block; font: 600 13px/1.4 var(--body); color: #fff; } #full-tip button { width: 44px; height: 44px; display: grid; place-items: center; color: #fff; } #full-tip button svg { width: 18px; height: 18px; }
+@media (orientation: landscape) {
+  .phone .chain { left: var(--pl); right: auto; top: calc(var(--pt) + 48px); border: 0; border-left: 1px solid #fff; background: linear-gradient(270deg, rgba(0,0,0,0), rgba(0,0,0,0.7)); }
+  .phone .p-bot { grid-template-columns: minmax(0, 1fr) auto; justify-items: start; align-items: end; gap: 4px 16px; } .phone .p-bot b { grid-row: 2; font-size: 30px; text-align: left; } .phone .p-bot small { grid-row: 1; font-size: 10px; } .phone .p-dots { grid-row: 3; margin: 4px 0 0; } .phone .p-bot .go { grid-column: 2; grid-row: 1 / span 3; }
+  .phone .m-car { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; justify-items: stretch; gap: 14px; }
+  .phone .plate { text-align: left; } .phone .paints { height: 48px; } .phone .paints button { width: 20px; height: 20px; }
+  .phone .m-row { grid-column: 3; grid-row: 1; justify-self: end; margin-right: 0; } .phone .menu .go { grid-column: 3; grid-row: 2; justify-self: end; } .phone .car-sw { grid-row: 2; } .phone .paints { grid-row: 2; }
+}
+@media (orientation: landscape) and (max-width: 760px) { .phone .total { left: calc(var(--pl) + 160px); top: calc(var(--pt) + 46px); transform: none; } .phone .zn, .phone .fr { left: 56%; top: var(--pt); } }
+@media (orientation: portrait) {
+  .phone .tl { gap: 5px; } .phone .tl .pill, .phone .tl .rb { width: 35px; height: 35px; } .phone .p-bot b { font-size: 28px; }
+  .phone .gauge { top: calc(var(--pt) + 88px); right: calc(var(--pr) - 4px); }
+  .phone .total { top: calc(var(--pt) + 46px); left: var(--pl); transform: none; }
+  .phone .chain { top: calc(var(--pt) + 226px); }
+  .phone .zn, .phone .fr, .phone .loc { top: calc(var(--pt) + 92px); left: 40%; } .phone .drl { top: calc(var(--pt) + 140px); left: 40%; } .phone .toast { top: calc(var(--pt) + 96px); left: 40%; }
+  .phone .lap-hud { top: calc(var(--pt) + 46px); left: var(--pl); transform: none; }
+  .phone .t-steer { gap: 8px; } .phone .t-steer button { width: 70px; height: 70px; } .phone .t-pedals { gap: 7px; } .phone .t-pedals .brake { width: 62px; } .phone .t-pedals .gas { width: 68px; }
+  .phone .m-car { gap: 14px; } .phone .paints { gap: 0; width: 100%; justify-content: space-between; } .phone .paints button { width: 24px; height: 24px; } .phone .menu .go { width: 100%; }
+}

@@ -8,7 +8,10 @@ const HTM = () => typeof HTMLImageElement !== 'undefined' ? HTMLImageElement : n
 const J = new Map(), Q = [], WK = []; let id = 0, fly = 0, mine = false, rd = null;
 // картинку перерисовали — сжатая копия устарела, возвращается обычная
 { const d = Object.getOwnPropertyDescriptor(THREE.Texture.prototype, 'needsUpdate'); Object.defineProperty(THREE.Texture.prototype, 'needsUpdate', { configurable: true, set(v) { if (v === true && !mine) { if (this._cz) { plain(this); this._czNo = 'redraw'; } this._czV = (this._czV || 0) + 1; } d.set.call(this, v); } }); }
-export function plain(t) { const o = t._cz; if (!o) return; t.dispose(); t.isCompressedTexture = false; t.format = o.f; t.mipmaps = o.m; t.generateMipmaps = o.g; t.flipY = o.y; t.onUpdate = o.u; t._cz = null; CZ.saved -= o.s; }
+export function plain(t) { const o = t._cz; if (!o) return; t._cz = null; t.dispose(); t.isCompressedTexture = false; t.format = o.f; t.mipmaps = o.m; t.generateMipmaps = o.g; t.flipY = o.y; t.onUpdate = o.u; CZ.saved -= o.s; }
+// сжатая копия живёт только в видеокарте: её данные сразу отпускаются. Кто бы ни выгрузил такую картинку, к ней возвращается обычная, иначе в видеокарту
+// ушла бы пустота (на iPad это ярко-розовый цвет). И копия картинки снимается с обычной, а не с пустой сжатой
+{ const T = THREE.Texture.prototype, D = T.dispose, C = T.copy; T.dispose = function () { this._cz ? plain(this) : D.call(this); }; T.copy = function (s) { C.call(this, s); const o = s._cz; if (o) { this.format = o.f; this.mipmaps = o.m.slice(); this.generateMipmaps = o.g; this.flipY = o.y; } return this; }; }
 export function init(r) {
   if (rd) return; rd = r; const gl = r.getContext(), ast = gl.getExtension('WEBGL_compressed_texture_astc'), bp = gl.getExtension('EXT_texture_compression_bptc'); CZ.kind = ast ? 'astc' : bp ? 'bc7' : null; CZ.force ??= globalThis.__czF; if (CZ.force && (CZ.force === 'astc' ? ast : bp)) CZ.kind = CZ.force;
   if (!CZ.kind || typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') { CZ.on = false; return; }

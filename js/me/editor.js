@@ -114,7 +114,7 @@ export class MapEditor {
   }
   // какая карта открыта: у автора всегда город; у гостя город — только для поездок, а строит он на своей карте
   get locked() { return !this.author && this.slot === 'city'; }
-  use(slot) { return this.ready = (this.ready || Promise.resolve()).then(async () => {
+  use(slot) { return this.ready = (this.ready || Promise.resolve()).catch(() => {}).then(async () => {
     this.author = await isAuthor(); if (this.author) slot = 'city'; if (this.slot === slot && !this.stale) return; this.stale = false; if (this.slot && !this.locked && !this.saved) await this.saveLocal();
     this.busy(slot === 'own' ? 'Открываю твою карту…' : 'Открываю город…'); if (this.tc) { this.tc.dispose(); this.tc = null; } try { this.slot = slot; this.vault = new Vault(DBS[slot] || DBS.own); await this.walls; await this.loadLocal(); } finally { this.busy(null); }
   }); }

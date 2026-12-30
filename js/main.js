@@ -134,9 +134,10 @@ function applyGfx() {
   const uhd = save.gfx === '4k', ultra = save.gfx === 'ultra' || uhd;
   // (раньше коэффициент не доходил до постобработки — картинка всегда считалась в 1×; теперь «Максимум» — Retina, 4K — суперсэмплинг)
   const pr = uhd ? Math.min(3, Math.max(devicePixelRatio, Math.sqrt(3840 * 2160 / (innerWidth * innerHeight)))) : ultra ? Math.min(devicePixelRatio, 2) : 1;
-  if (dynRes.gfx !== save.gfx) { dynRes.i = dynRes.gfx === undefined ? Math.min(STEPS.length - 1, save.res | 0) : 0; dynRes.gfx = save.gfx; } dynRes.base = pr; dynRes.low = 0; renderer.setPixelRatio(pr);
+  if (dynRes.gfx !== save.gfx) { dynRes.i = dynRes.gfx === undefined ? Math.min(STEPS.length - 1, (save.res ?? (isPhone ? 2 : 0)) | 0) : 0; dynRes.gfx = save.gfx; } dynRes.base = pr; dynRes.low = 0; renderer.setPixelRatio(pr);
   // MSAA в 4K не нужен (пикселей и так в 3–9 раз больше) и съел бы сотни МБ видеопамяти
-  composer.setSamples(uhd ? 0 : 4); shadowSize(ultra ? 4096 : 2048);
+  // телефон: экран маленький, на нём двукратного сглаживания и теней 2048 хватает за глаза, а считать вчетверо меньше
+  composer.setSamples(uhd ? 0 : isPhone ? 2 : 4); shadowSize(ultra && !isPhone ? 4096 : 2048);
   $('gfx-t').textContent = uhd ? '4K' : ultra ? 'Максимум' : 'Высокая';
   if (road) road.lodNear = uhd ? 300 : ultra ? 230 : 150;
   resize();
@@ -250,6 +251,14 @@ function parkInput(dt) {
   return input;
 }
 const isTouch = matchMedia('(pointer: coarse)').matches;
+// телефон: своя раскладка (html.phone), при первом касании — весь экран и поворот набок, где браузер это умеет (Android). iPhone так не умеет — подсказываем про «На экран «Домой»»
+const isPhone = isTouch && Math.min(screen.width, screen.height) < 600; document.documentElement.classList.toggle('phone', isPhone);
+const alone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+if (isPhone && !alone) {
+  const E = document.documentElement, rq = E.requestFullscreen || E.webkitRequestFullscreen, can = !!rq && (document.fullscreenEnabled ?? document.webkitFullscreenEnabled) !== false;
+  if (can) document.addEventListener('click', () => { if (document.fullscreenElement || document.webkitFullscreenElement) return; try { const p = rq.call(E, { navigationUI: 'hide' }); p?.then?.(() => screen.orientation?.lock?.('landscape')?.catch?.(() => {})).catch(() => {}); } catch {} }, true);
+  else if (/iPhone|iPod/.test(navigator.userAgent) && window.top === window) { let n = 0; try { n = +localStorage.getItem('sm-full') || 0; } catch {} const d = document.getElementById('full-tip'); if (d && n < 3) { d.hidden = false; const x = () => { d.hidden = true; }; d.querySelector('button').onclick = () => { try { localStorage.setItem('sm-full', 3); } catch {} x(); }; document.getElementById('btn-run').addEventListener('click', x); try { localStorage.setItem('sm-full', n + 1); } catch {} } }
+}
 document.querySelectorAll('#touch button').forEach(b => {
   const k = b.dataset.k, on = e => { e.preventDefault(); b.classList.add('on'); input[k] = true; }, off = e => { e.preventDefault(); b.classList.remove('on'); input[k] = false; };
   b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
@@ -793,16 +802,25 @@ function byFriend() {
   const R = friends().find(o => o.w === wkey()), n = [mp.uid, ...remotes.keys()].sort().indexOf(mp.uid), h = R ? R.h : P.psi, d = R ? 9 : n * 8, x = -(R ? R.u : P.u) - Math.sin(h) * d, z = (R ? R.s : P.s) - Math.cos(h) * d, q = WM.surf(x, z, R?.y || P._y, {});
   if (d) WM.travel(P, q.road ? { x, z, y: q.y, tx: Math.sin(h), tz: Math.cos(h) } : WM.nearestSample(x, z));
 }
+// экран загрузки вместо чёрного: картинка места, что сейчас происходит и полоса. Между шагами экран успевает перерисоваться; пока идёт сборка, гараж под ним не рисуется
+const loadUI = { hold: false, t0: 0, log: [],
+  on(title, img) { const F = $('fade'), i = $('ld-i'), p = $('ld-p'); $('ld-h').textContent = title || ''; $('ld-t').textContent = 'Загрузка'; const u = typeof img === 'string' ? img : img?.currentSrc || img?.src; if (u) i.src = u; i.hidden = !u; p.style.transition = 'none'; p.style.transform = 'scaleX(0)'; void p.offsetWidth; F.classList.add('on', 'now'); this.t0 = performance.now(); this.log = []; },
+  async step(k, label) { this.log.push([label, performance.now() - this.t0 | 0]); if (label) $('ld-t').textContent = label; const p = $('ld-p'); p.style.transition = 'transform 7s cubic-bezier(.05,.75,.25,1)'; p.style.transform = `scaleX(${k})`; await new Promise(r => setTimeout(r, 40)); },
+  off(ms = 0) { this.hold = false; this.log.push(['конец', performance.now() - this.t0 | 0]); const p = $('ld-p'); p.style.transition = 'transform .25s'; p.style.transform = 'scaleX(1)'; setTimeout(() => { $('fade').classList.remove('on'); setTimeout(() => { if (!$('fade').classList.contains('on')) { $('fade').classList.remove('now'); $('ld-i').hidden = true; $('ld-h').textContent = ''; } }, 350); }, ms); },
+};
 let startPt = null;   // откуда поехали в последний раз: 'view' — смотровая, 'home' — гараж дома
+// экран загрузки уходит, когда всё вокруг машины уже нарисовано (но не дольше двух с половиной секунд)
+async function shown() { const t0 = performance.now(); let n = 0; while (performance.now() - t0 < 2500 && n < 3) { await new Promise(r => requestAnimationFrame(() => setTimeout(r))); n = gate && gate.n > 2 && !gate.wait ? n + 1 : 0; } }
 async function startCity(slot, at) {
   if (at === 'home') prefetchModel('home', 'models/home.glb').catch(() => {}); if (at) startPt = at; else if (slot) startPt = null;
   if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; }
-  cityBusy = true; tuneSnap(); audio.init(); dragClear(); const fromEd = !!med?.on; $('fade').classList.add('on'); note(med ? 'Готовлю поездку…' : 'Строю город…');
+  cityBusy = true; tuneSnap(); audio.init(); dragClear(); const fromEd = !!med?.on; loadUI.on(startPt === 'home' ? 'Мой дом с гаражом' : startPt === 'view' ? 'Смотровая на горе' : 'Открытый мир', document.querySelector(`.sp[data-s=${startPt || 'view'}] img`)); loadUI.hold = !playing;
   try {
-    await new Promise(r => setTimeout(r, 90)); const m = getMed(slot); if (slot) m.use(slot); await m.ready; if (!m.slot) throw new Error('нет интернета'); await m.tcAgain(); if (fromEd) { m.close(); scene.add(sky); } if (WM) leaveWorld();
+    await loadUI.step(0.12, med ? 'Готовлю город' : 'Открываю карту города'); await new Promise(r => setTimeout(r, 60)); const m = getMed(slot); await loadUI.step(0.45, 'Строю город'); if (slot) m.use(slot); await m.ready; await loadUI.step(0.6, 'Соединяю дороги'); if (!m.slot) throw new Error('нет интернета'); await m.tcAgain(); if (fromEd) { m.close(); scene.add(sky); } if (WM) leaveWorld();
     if (!m.traffic.lanes.length || m.graphDirty) { if (m.roads.dirty) m.update(0, t); m.graphDirty = false; m.traffic.graph(); }
-    if (!m.traffic.lanes.length) { resume = null; goText(); hideModes(); garage.scene.add(car); $('menu').hidden = false; $('fade').classList.remove('on'); note('В городе пока нет дорог — нарисуй хотя бы одну'); return; }
-    for (let i = 0; i < 24 && m.kitsLeft(); i++) await new Promise(r => setTimeout(r, 250));   // докачиваются модели предметов
+    if (!m.traffic.lanes.length) { resume = null; goText(); hideModes(); garage.scene.add(car); $('menu').hidden = false; loadUI.off(); note('В городе пока нет дорог — нарисуй хотя бы одну'); return; }
+    if (m.kitsLeft()) await loadUI.step(0.66, 'Загружаю модели города'); for (let i = 0; i < 24 && m.kitsLeft(); i++) await new Promise(r => setTimeout(r, 250));   // докачиваются модели предметов
+    await loadUI.step(0.74, 'Ставлю машину на дорогу');
     if (!city) { city = new City(m, scene); city.camera = camera; city.sigT = t => mp.live ? (srvNow() / 1000) % 28 : t; city.mates = () => mp.live ? friends().filter(R => R.w === wkey()).map(R => ({ x: -R.u, y: R.y || 0, z: R.s, fx: Math.sin(R.h), fz: Math.cos(R.h), v: R.v, len: 4.7, wid: 1.95 })) : null; } if (!m.traffic.on) m.traffic.set(true); city.enter(); traffic.reset(); WM = city; track?.show(false); zone = null; $('score').parentElement.hidden = true; setRoadVis(false);
     wreck = 0; slowT = 0; timeScale = 1; picking = false; $('pick').hidden = true;
     Object.assign(P, newState(), { vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, sink: 0 }); if (resume) { WM.spawn(P); backTo(resume); } else { const R = mp.live && friends().some(o => o.w === wkey()); if (startPt && m.slot === 'city' && !R) WM.startAt(P, startPt, mp.live ? Math.max(0, [mp.uid, ...remotes.keys()].sort().indexOf(mp.uid)) : 0); else { WM.spawn(P); if (mp.live) byFriend(); } }
@@ -812,8 +830,8 @@ async function startCity(slot, at) {
     const back = !!resume; resume = null; goText(); $('btn-edit').hidden = m.locked;
     playing = true; paused = false; if (!back) lastBiome = ''; scene.add(car);
     hideModes(); $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
-    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); m.tc?.prime(o => compileFor(o, scene)); { const q = performance.now(); try { await Promise.all([m.ter.ready(), m.roads.ready()]); await m.traffic.warmUp(); window.__warm1 = performance.now() - q | 0; await m.tc?.crowd?.warmUp(WM); } catch (e) { console.warn('warm', e); } window.__warm = performance.now() - q | 0; } setTimeout(() => $('fade').classList.remove('on'), 250);
-  } catch (e) { console.error('city', e); if ($('modes').hidden) $('menu').hidden = false; $('fade').classList.remove('on'); note('Не получилось открыть город: ' + e.message); } finally { cityBusy = false; }
+    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); await loadUI.step(0.84, 'Выпускаю машины и людей'); m.tc?.prime(o => compileFor(o, scene)); { const q = performance.now(); try { await Promise.all([m.ter.ready(), m.roads.ready()]); await m.traffic.warmUp(); window.__warm1 = performance.now() - q | 0; await m.tc?.crowd?.warmUp(WM); } catch (e) { console.warn('warm', e); } window.__warm = performance.now() - q | 0; } loadUI.hold = false; await loadUI.step(0.95, 'Последние штрихи'); await shown(); loadUI.off(120);
+  } catch (e) { console.error('city', e); if ($('modes').hidden) $('menu').hidden = false; loadUI.off(); note('Не получилось открыть город: ' + e.message); } finally { cityBusy = false; }
 }
 // видеокарту могли отобрать (не хватило памяти, планшет долго лежал свёрнутым): вместо чёрного экрана страница открывается заново
 // и возвращает машину на то же место; если это повторяется, чёткость сразу на ступень ниже
@@ -916,7 +934,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !$
 // откуда начать в открытом мире: смотровая на горе или свой дом с гаражом
 let spotGo = null; const SPL = document.querySelectorAll('.sp');
 function spotSrc() { for (const e of SPL) { const i = e.querySelector('img'), n = e.dataset.s + '.jpg'; if (!i.getAttribute('src')) i.src = window.__MODES?.[n] || assetUrl('modes/' + n); } }
-function openSpots(go) { if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; } spotGo = go; spotSrc(); $('spots').hidden = false; }
+// пока выбирают место, город уже собирается
+const early = () => { if (!$('spots').hidden && !cityBusy && !playing) getMed('city').use('city').catch(() => {}); };
+function openSpots(go) { if (!garage || !worldReady || cityBusy || document.getElementById('boot')) { note('Подожди, грузятся модели…'); return; } spotGo = go; spotSrc(); $('spots').hidden = false; setTimeout(early, 350); }
 function hideSpots() { $('spots').hidden = true; spotGo = null; }
 for (const e of SPL) e.onclick = () => { const go = spotGo; if (!go || cityBusy) return; hideSpots(); go(e.dataset.s); };
 $('sp-back').onclick = hideSpots; addEventListener('keydown', e => { if (e.key === 'Escape' && !$('spots').hidden) { e.stopImmediatePropagation(); hideSpots(); } }, true);
@@ -2627,7 +2647,7 @@ function frame() {
   const rd0 = clock.getDelta(), rdt = Math.min(rd0, 0.05); if (rd0 < 1.5) dynResStep(rd0);   // настоящее время кадра (без ограничения) — для подстройки чёткости
   slowT = Math.max(0, slowT - rdt); timeScale += ((slowT > 0 ? 0.3 : 1) - timeScale) * Math.min(1, rdt * (slowT > 0 ? 14 : 3));
   const dt = rdt * timeScale; t += rdt;
-  if (!road) return; if (!$('modes').hidden && !cityBusy) { netTick(rdt); return; }   // окна режимов закрывают весь экран: гараж под ними не рисуем
+  if (!road) return; if (loadUI.hold || !$('modes').hidden && !cityBusy) { netTick(rdt); return; }   // окна режимов закрывают весь экран: гараж под ними не рисуем
   curL = LAT(); CLM.rect.value.w = 0;   // свет фонарей города включает сам город, если он на экране
   if (home && !(WM && playing)) { leaveHome(); home.group.visible = false; if (HW.near) { HW.near = false; $('hm-in').hidden = true; } }
   if (playing && !paused) {
@@ -2960,5 +2980,5 @@ function saveForNext() {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; saveForNext(); setTimeout(() => compileFor(scene).catch(() => {}), 300); });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { duo = new URLSearchParams(location.search).get('m') === 'city' ? 'city' : 'run'; $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { MEM, CZ, gate: () => gate, tune: { look: applyLook, carbon: applyCarbon, plate: setPlate, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, remoteOf, remoteCar, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sus = { SUS, phys: dt => physics(dt), test: dt => { PF(fr); placePlayer(dt); } }; window.__sm = { MEM, CZ, loadUI, gate: () => gate, tune: { look: applyLook, carbon: applyCarbon, plate: setPlate, mech: () => mech, step: t => { for (let i = 0; i < t * 30; i++) { mech?.update(1 / 30); tuner.update(1 / 30); } }, tuner, open: openTune, close: closeTune, snap: tuneSnap, ENGINES, car: () => car }, dirt, driverInfo, tickDriver, eyeShift, tickCab, tickGle, rigGauges, tickGauges, turnHands, startCity, editHere, WM: () => WM, openMapEditor, closeMapEditor, get med() { return med; }, world, tv, THREE, dynRes, dynResStep, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, remoteOf, remoteCar, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, orbit, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })().catch(e => { console.error(e); window.__bootSay?.('Ошибка запуска: ' + (e && e.message || e)); });
