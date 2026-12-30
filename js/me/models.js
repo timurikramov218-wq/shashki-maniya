@@ -6,7 +6,7 @@
 import { slim } from '../mem.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { pieces, lightTree, seen, turned, shadowOnly, setShadow, part } from './lod.js';
+import { LQ, pieces, lightTree, seen, turned, shadowOnly, setShadow, part } from './lod.js';
 import { KIT, capture } from '../w/build.js';
 import { cypressGeo, cypressMat, tinted, OLIVE } from '../w/flora.js';
 import { fogHook } from '../sky.js';
@@ -54,7 +54,6 @@ export const NAT = {
   cypress: { name: 'Кипарис', sc: [8, 18, 12], kinds: ['cypress'] },
   olive: { name: 'Олива', sc: [0.3, 0.65, 0.45], kinds: ['olive'], kit: 'trees' },
   palm: { name: 'Пальма', sc: [0.7, 1.3, 1], kinds: ['palm'], kit: 'palm' },
-  datep: { name: 'Финиковая пальма', sc: [0.7, 1.35, 1], kinds: ['datep', 'datep2'] },
   pine: { name: 'Сосна', sc: [0.6, 1.3, 0.95], kinds: ['pineA', 'pineB', 'pineC'], kit: 'trees' },
   oak: { name: 'Дуб', sc: [0.55, 1.1, 0.8], kinds: ['oakA', 'oakB', 'ash'], kit: 'trees' },
   linden: { name: 'Липа', sc: [0.7, 1.3, 1], kinds: ['linden', 'lindenB'], kit: 'trees' },
@@ -63,7 +62,6 @@ export const NAT = {
   sakura: { name: 'Цветущая вишня', sc: [0.3, 0.75, 0.5], kinds: ['sakura', 'sakuraB'], kit: 'trees' },
   autumn: { name: 'Осеннее дерево', sc: [0.55, 1.1, 0.8], kinds: ['oakA_a', 'birch_a', 'ash_a', 'oakB_a'], kit: 'trees' },
   snowpine: { name: 'Сосна в снегу', sc: [0.6, 1.3, 0.95], kinds: ['pineA_s', 'pineB_s', 'pineC_s'], kit: 'trees' },
-  snowfir: { name: 'Ель в снегу', sc: [0.3, 1.3, 0.9], kinds: ['amfir', 'amspruce', 'ampine', 'amshrub'] },
   acacia: { name: 'Акация', sc: [0.5, 1.1, 0.8], kinds: ['acaciaA', 'acaciaB', 'acaciaC'], kit: 'savanna' },
   baobab: { name: 'Баобаб', sc: [0.6, 1.5, 1], kinds: ['baobabA', 'baobabB'], kit: 'savanna' },
   bush: { name: 'Куст', sc: [0.8, 2.6, 1.6], kinds: ['bush'], kit: 'trees' },
@@ -323,20 +321,7 @@ class TreeLayer {
     for (const [n, q] of [['linden', 'oakA'], ['lindenB', 'ash']]) if (!H[n] && TK?.[q]) { const T = TK[q], P = linden([T.bark, T.leaf]), I = R.bakePalm(P); kind(n, [[P, 150, 48]], [I, bakeTop(P, rd)]); }
     if (PK) { const P = PK.map(([g, m]) => { const o = g.clone(), a = o.attributes.position; for (let i = 0; i < a.count; i++) a.setY(i, a.getY(i) + 2.6 * Math.min(1, a.getY(i) / 3)); o.boundingBox = null; o.computeBoundingSphere(); return [o, m]; }); kind('palmhi', [[P, 170, 48]], [R.bakePalm(P), bakeTop(P, rd)]); }
     if (PK) kind('palm', [[PK, 170, 48]], [R.palmImp, bakeTop(PK, rd)]);
-    // кипарис — скачанная модель (набор pfkit); пока набор грузится, этих деревьев нет, если не загрузился — прежние
-    if (!H.cypress && MODELS.has('pfkit')) { const L = raw('pfkit', 'cyp'), G = new Map(); for (const [g, m] of L || []) { const k = m.map?.uuid || m.name; if (!G.has(k)) G.set(k, [[], m]); G.get(k)[0].push(g.clone().scale(0.1, 0.1, 0.1)); } const P = [...G.values()].map(([a, m]) => { const g = a.length > 1 ? mergeGeometries(a) : a[0]; if (m.alphaTest) { m = m.clone(); m.color.multiply(new THREE.Color(1.05, 0.95, 0.5)); const N = g.attributes.normal, Q = g.attributes.position; for (let i = 0; i < N.count; i++) { V.set(Q.getX(i) * 6, 0.35 + N.getY(i) * 0.4, Q.getZ(i) * 6).normalize(); N.setXYZ(i, V.x, V.y, V.z); } } g.computeBoundingSphere(); return [g, m]; }); if (P.length) kind('cypress', [[P, 150, 48]], [R.bakePalm(P), bakeTop(P, rd)]); }
-    else if (!H.cypress && !this.cypErr) loadKit('pfkit').catch(() => { this.cypErr = true; this.ed.modN = -1; });
-    if (!H.cypress && this.cypErr) { const m = cypressMat(); kind('cypress', [[[[cypressGeo(10, 12, 7), m]], 320, 400]], [[cypressGeo(5, 4, 9), m]], { cyp: true }); }
-    // финиковые пальмы Дубая — из набора dukit; не загрузился — вместо них обычные высокие
-    if (!H.datep && MODELS.has('dukit')) for (const n of ['datep', 'datep2']) { const P = (raw('dukit', n) || []).map(([g, m]) => { g.computeBoundingSphere(); if (!m.userData.du) { m.userData.du = 1; m.color.setRGB(0.62, 0.78, 0.5); } return [g, m]; }); if (P.length) kind(n, [[P, 150, 48]], [R.bakePalm(P), bakeTop(P, rd)]); }
-    else if (!H.datep && !this.dateErr) loadKit('dukit').catch(() => { this.dateErr = true; this.ed.modN = -1; });
-    if (!H.datep && this.dateErr && H.palmhi) for (const n of ['datep', 'datep2']) kind(n, H.palmhi.tiers, H.palmhi.far);
-    // деревья Амирсоя в снегу — из набора amkit: снег лежит на ветках сверху
-    const SN = 'float up = dot(normalize(vNormal), viewMatrix[1].xyz), lu = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.92, 1.0, 0.86) * lu, 0.6), vec3(0.4, 0.43, 0.475), clamp(0.2 + smoothstep(0.0, 0.8, up) * 0.62 + smoothstep(0.03, 0.18, lu) * 0.26, 0.0, 0.9));', SF = '{ float lu = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.43, 0.475), 0.12 + 0.36 * smoothstep(0.03, 0.2, lu)); }';
-    if (!H.amfir && MODELS.has('amkit')) for (const [n, k] of [['fir', 'amfir'], ['spruce', 'amspruce'], ['pine', 'ampine']]) { const P0 = raw('amkit', n) || []; for (const [g] of P0) g.computeBoundingSphere(); if (!P0.length) continue; const s = m => { const q = tinted(m, '{ ' + SN + (m.alphaTest ? ' vec2 ts = vMapUv * vec2(textureSize(map, 0)), tx = dFdx(ts), ty = dFdy(ts); diffuseColor.a *= 1.0 + 0.55 * max(0.0, 0.5 * log2(max(dot(tx, tx), dot(ty, ty))));' : '') + ' }', m.alphaTest ? 'am-snow-n' : 'am-snow'); if (m.alphaTest) q.alphaTest = 0.3; return q; }, P = P0.map(([g, m]) => [g, s(m)]), I = R.bakePalm(P0), top = bakeTop(P0, rd); kind(k, [[P, 120, 48]], [I && [I[0], tinted(I[1], SF, 'am-far')], top && [top[0], tinted(top[1], SF, 'am-top')]]); }
-    else if (!H.amfir && !this.amErr) loadKit('amkit').catch(() => { this.amErr = true; this.ed.modN = -1; });
-    if (!H.amfir && this.amErr && H.pineA_s) for (const k of ['amfir', 'amspruce', 'ampine']) kind(k, H.pineA_s.tiers, H.pineA_s.far);
-    if (!H.amshrub && TK?.bush) { const B = TK.bush, g = '{ float lu = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(vec3(0.16, 0.14, 0.13), vec3(0.42, 0.45, 0.49), 0.12 + 0.5 * smoothstep(0.0, 0.16, lu)); }', T = bakeTop([B.bark, B.leaf], rd); kind('amshrub', [[[B.bark, [B.leaf[0], tinted(B.leaf[1], g, 'am-frost')]], 100, 90]], [[B.imp[0], tinted(B.imp[1], g, 'am-frost-i')], T && [T[0], tinted(T[1], g, 'am-frost-t')]]); }
+    if (!H.cypress) { const m = cypressMat(); kind('cypress', [[[[cypressGeo(10, 12, 7), m]], 320, 400]], [[cypressGeo(5, 4, 9), m]], { cyp: true }); }
     if (RK) for (const n of ['namaqualand_boulder_05', 'namaqualand_boulder_02', 'coast_rocks_05', 'rock_moss_set_01', 'rock_face_01', 'mountainside', 'namaqualand_cliff_01', 'rock_face_02']) if (RK[n]) kind(n, [[RK[n].hi, 160, 40], [RK[n].lo, 2600, 400]], [], { rk: RK[n] });
     for (const k of Object.values(this.K)) { if (k.box) continue; const b = new THREE.Box3(); for (const [g] of k.tiers[0][0]) { if (!g.boundingBox) g.computeBoundingBox(); b.union(g.boundingBox); } k.box = b; }
     return Object.keys(this.K).length > n0;
@@ -377,14 +362,14 @@ class TreeLayer {
     this.cx = p.x; this.cy = p.y; this.cz = p.z;
     for (const k of Object.values(this.K)) {
       if (!k.tierM) continue;
-      const n = k.items.length, T = k.tiers, cnt = T.map(() => 0), RH = T[T.length - 1][1], cand = [];
+      const n = k.items.length, T = k.tiers, cnt = T.map(() => 0), Z = LQ.k, RH = T[T.length - 1][1] * (T.length > 1 && T[T.length - 1][1] > 900 ? 1 : Z), cand = [];
       for (let i = 0; i < n; i++) { const it = k.items[i], d2 = (it.x - p.x) ** 2 + (it.y - p.y) ** 2 + (it.z - p.z) ** 2; if (d2 < RH * RH) cand.push(d2, i); }
       const ord = []; for (let c = 0; c < cand.length; c += 2) ord.push(c); ord.sort((a, b) => cand[a] - cand[b]);
       let cover = RH, ns = 0;
       for (const c of ord) { const d2 = cand[c], it = k.items[cand[c + 1]], m = ns < 90 && d2 < 8100; if (m) { this.mat4(k, it); for (const im of k.shM) im.setMatrixAt(ns, M4); ns++; }
         if (d2 > 900 && !seen(w, it.x, it.z, k.rk ? 9 : 7)) continue;   // за спиной не рисуем
-        let ti = 0; while (ti < T.length - 1 && (d2 > T[ti][1] ** 2 || cnt[ti] >= T[ti][2])) ti++;
-        if (cnt[ti] >= T[ti][2] || d2 > T[ti][1] ** 2) { if (cover === RH) cover = Math.sqrt(d2); continue; }
+        let ti = 0; while (ti < T.length - 1 && (d2 > (T[ti][1] * Z) ** 2 || cnt[ti] >= T[ti][2])) ti++;
+        if (cnt[ti] >= T[ti][2] || d2 > RH * RH) { if (cover === RH) cover = Math.sqrt(d2); continue; }
         this.mat4(k, it); for (const im of k.tierM[ti]) im.setMatrixAt(cnt[ti], M4); cnt[ti]++; }
       k.tierM.forEach((L, ti) => { for (const im of L) { im.count = cnt[ti]; im.visible = cnt[ti] > 0; if (cnt[ti]) part(im.instanceMatrix, cnt[ti] * 16); } });
       for (const im of k.shM) setShadow(im, ns);

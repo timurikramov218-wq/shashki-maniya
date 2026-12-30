@@ -2,7 +2,18 @@
 // за спиной не рисуется ничего, тени считаются только рядом и по лёгким копиям.
 import * as THREE from 'three';
 import { MeshoptSimplifier as MS } from '../lib/meshopt_simplifier.js';
-let ok = false; MS.ready.then(() => { ok = true; });
+let ok = false; MS.ready.then(() => { ok = true; MS.useExperimentalFeatures = true; });
+export const lodOk = () => ok;
+// запас устройства: 1 — всё как задумано; если кадров не хватает даже на низкой чёткости, главный цикл прижимает дальность мелочей
+export const LQ = { k: 1 };
+// список треугольников покороче для дали: вершины те же, край куска и отмеченные вершины (lock) не двигаются — щелей с соседями нет
+let ID = null, SLOW = 0;
+export function slim(I, P, { lock = null, err = 0.4, col = null, cw = 0, cs = 3, ext = null, ew = 0, keep = 0.02 } = {}) {
+  if (!ok || I.length < 900) return I; const n = P.length / 3; if (!ID || ID.length < n) ID = new Int32Array(n); const L = [], J = new Uint32Array(I.length); for (let i = 0; i < I.length; i++) { let q = ID[I[i]]; if (!q) { L.push(I[i]); q = ID[I[i]] = L.length; } J[i] = q - 1; }
+  const m = L.length, ks = Math.max(1, (col ? cs : 0) + (ext ? 1 : 0)), V = new Float32Array(m * 3), A = new Float32Array(m * ks), K = new Uint8Array(m); for (let i = 0; i < m; i++) { const v = L[i]; ID[v] = 0; V[i * 3] = P[v * 3]; V[i * 3 + 1] = P[v * 3 + 1]; V[i * 3 + 2] = P[v * 3 + 2]; if (col) for (let c = 0; c < cs; c++) A[i * ks + c] = col[v * cs + c] * cw; if (ext) A[i * ks + ks - 1] = ext[v * 3] * ew; if (lock?.(v)) K[i] = 1; }
+  try { const [r] = attrs(J, V, A, ks, K, Math.max(12, Math.floor(I.length * keep / 3) * 3), err); if (r.length < 3) return I; const o = new (I.constructor === Uint16Array ? Uint16Array : Uint32Array)(r.length); for (let i = 0; i < r.length; i++) o[i] = L[r[i]]; return o; } catch (e) { if (!SLOW++) console.warn('slim', e); return I; }
+}
+const attrs = (I, V, A, k, K, target, err) => MS.simplifyWithAttributes(I, V, 3, A, k, Array(k).fill(1), K, target, err, ['LockBorder', 'ErrorAbsolute']);
 export const tris = g => (g.index ? g.index.count : g.attributes.position.count) / 3;
 
 // тот же набор вершин, но меньше треугольников

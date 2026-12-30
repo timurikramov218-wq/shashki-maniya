@@ -31,7 +31,7 @@ import { makeMechanic } from './mechanic.js';
 import { MapEditor } from './me/editor.js';
 import { isAuthor } from './me/vault.js';
 import { City } from './me/city.js';
-import { shadowPass, hull, caster, SHM } from './me/lod.js';
+import { shadowPass, hull, caster, SHM, LQ } from './me/lod.js';
 import { Gate, MEM, memTick, squeezeTick } from './mem.js';
 import { CZ } from './ctex.js';
 import { fitMirrors, drawMirrors, seatFov, LOOK } from './mirrors.js';
@@ -116,7 +116,8 @@ const GRADE = { yas: [1.12, 1.08, [1.06, 0.98, 0.97]], trkday: [1.06, 1.08, [1.0
 // чёткость под устройство: все эффекты, тени и сглаживание остаются максимальными; если кадров меньше ~45 в секунду, плотность
 // пикселей опускается на ступень (не ниже обычного разрешения экрана). Вверх — только с большим запасом и после паузы: сама
 // перестройка буферов — это рывок, поэтому чёткость не должна качаться туда-сюда. Не потянуло наверху — следующая попытка нескоро.
-const STEPS = [1, 0.84, 0.7, 0.59, 0.5, 0.42, 0.34], dynRes = { base: 1, s: 1, i: 0, acc: 0, n: 0, bad: 0, good: 0, wait: 24, hold: 0, low: 0 };
+// Ступени: чёткость и дальность мелочей (LQ.k) опускаются по очереди. Если тормозит процессор, а не видеокарта, одна чёткость не помогла бы
+const STEPS = [1, 0.84, 0.84, 0.7, 0.7, 0.59, 0.5, 0.5, 0.42], FARS = [1, 1, 0.8, 0.8, 0.66, 0.66, 0.56, 0.46, 0.4], dynRes = { base: 1, s: 1, i: 0, acc: 0, n: 0, bad: 0, good: 0, wait: 24, hold: 0, low: 0 };
 function dynResStep(rdt) {
   const D = dynRes; if (rdt > 0.35) return;   // загрузка или свёрнутая вкладка — не повод менять чёткость
   D.acc += rdt; D.n++; if (D.acc < 1.5) return;
@@ -124,7 +125,7 @@ function dynResStep(rdt) {
   // режим энергосбережения iPad держит ровно 30 кадров: снижать чёткость бесполезно — возвращаем её
   const at30 = f => Math.abs(f - 30) < 1.3; if (!D.cap && at30(fps) && at30(was || 0) && D.from !== undefined && D.from < D.i) { D.cap = true; D.bad = 0; go(D.from); D.from = undefined; return; } if (D.cap && fps > 36) D.cap = false;
   const T = D.cap ? 30 : 60;
-  if (fps < T * 0.77) { D.good = 0; if (++D.bad >= 2) { D.bad = 0; if (D.i < STEPS.length - 1 && D.base * STEPS[D.i] > 1.001) { if (D.up) { D.wait = Math.min(240, D.wait * 2.5); D.up = false; } D.hold = D.wait; if (at30(fps)) D.from ??= D.i; else D.from = undefined; go(Math.min(STEPS.length - 1, D.i + (fps < T * 0.5 ? 2 : 1))); } else if (++D.low === 2 && sun.shadow.mapSize.x > 2048) shadowSize(2048); } }
+  if (fps < T * 0.85) { D.good = 0; if (++D.bad >= 2) { D.bad = 0; if (D.i < STEPS.length - 1) { if (D.up) { D.wait = Math.min(240, D.wait * 2.5); D.up = false; } D.hold = D.wait; if (at30(fps)) D.from ??= D.i; else D.from = undefined; go(Math.min(STEPS.length - 1, D.i + (fps < T * 0.5 ? 2 : 1))); } else if (++D.low === 2 && sun.shadow.mapSize.x > 2048) shadowSize(2048); } }
   else { D.bad = 0; if (fps > T * 0.95 && D.i > 0 && D.hold <= 0) { if (++D.good >= 4) { D.good = 0; D.up = true; D.hold = 9; go(D.i - 1); } } else D.good = 0; if (D.up && D.hold <= 0) D.up = false; }
 }
 const shadowSize = n => { sun.shadow.mapSize.set(n, n); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } };
@@ -140,7 +141,7 @@ function applyGfx() {
   if (road) road.lodNear = uhd ? 300 : ultra ? 230 : 150;
   resize();
 }
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h, Math.max(1, dynRes.base * STEPS[dynRes.i])); camera.aspect = w / h; camera.updateProjectionMatrix(); grade.uniforms.uAsp.value = w / h; }
+function resize() { const w = innerWidth, h = innerHeight; LQ.k = FARS[dynRes.i] ?? 1; const pr = Math.max(dynRes.i > 6 ? 0.85 : 1, dynRes.base * STEPS[dynRes.i]), key = w + 'x' + h + 'x' + dynRes.base; if (key !== resize.key) { resize.key = key; renderer.setSize(w, h, false); } composer.setSize(w, h, pr); camera.aspect = w / h; camera.updateProjectionMatrix(); grade.uniforms.uAsp.value = w / h; }
 addEventListener('resize', resize);
 
 // ---------- небо, солнце, окружение для отражений ----------
@@ -811,7 +812,7 @@ async function startCity(slot, at) {
     const back = !!resume; resume = null; goText(); $('btn-edit').hidden = m.locked;
     playing = true; paused = false; if (!back) lastBiome = ''; scene.add(car);
     hideModes(); $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
-    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); m.tc?.prime(o => compileFor(o, scene)); { const q = performance.now(); try { await m.traffic.warmUp(); window.__warm1 = performance.now() - q | 0; await m.tc?.crowd?.warmUp(WM); } catch (e) { console.warn('warm', e); } window.__warm = performance.now() - q | 0; } setTimeout(() => $('fade').classList.remove('on'), 250);
+    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P); m.tc?.prime(o => compileFor(o, scene)); { const q = performance.now(); try { await Promise.all([m.ter.ready(), m.roads.ready()]); await m.traffic.warmUp(); window.__warm1 = performance.now() - q | 0; await m.tc?.crowd?.warmUp(WM); } catch (e) { console.warn('warm', e); } window.__warm = performance.now() - q | 0; } setTimeout(() => $('fade').classList.remove('on'), 250);
   } catch (e) { console.error('city', e); if ($('modes').hidden) $('menu').hidden = false; $('fade').classList.remove('on'); note('Не получилось открыть город: ' + e.message); } finally { cityBusy = false; }
 }
 // видеокарту могли отобрать (не хватило памяти, планшет долго лежал свёрнутым): вместо чёрного экрана страница открывается заново
