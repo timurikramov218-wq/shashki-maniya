@@ -34,5 +34,18 @@ export function leafPass(renderer) {
   let busy = 0; return compile => { if (busy || !Q.length) return; const [o, e] = Q.shift(), t = o.isInstancedMesh ? new THREE.InstancedMesh(o.geometry, e.p, 1) : new THREE.Mesh(o.geometry, e.p); if (o.instanceColor) t.instanceColor = o.instanceColor; t.receiveShadow = o.receiveShadow; busy = 1; const done = ok => { busy = 0; e.ok = ok; t.dispose?.(); };
     Promise.resolve(compile(t)).then(() => done(true), () => done(false)); };
 }
-// 6) двустороннее стекло three.js рисует в два захода и каждый раз заново собирает настройки шейдера: 50 пустых сборок на кадр. Для стёкол и наклеек хватает одного захода
-Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { configurable: true, get() { return this._one ?? !this.isMeshPhysicalMaterial; }, set(v) { if (v) this._one = true; } });
+// 6) двустороннее стекло three.js рисует в два захода и каждый раз заново собирает настройки шейдера: 50 пустых сборок на кадр. Для наклеек и простых стёкол хватает одного захода, стёкла машин в два захода рисует variants()
+const two = m => m.isMeshPhysicalMaterial && m.transparent && m.side === THREE.DoubleSide;
+Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { configurable: true, get() { return true; }, set() {} });
+// 7) один материал бывает и у штучных предметов, и у размноженных (в тенях — вообще один на всех). three.js помнит для материала только одну настройку шейдера и на каждом переключении собирал её заново,
+// по 20–40 раз за кадр. Теперь у каждого вида предмета своя запись; сами значения (цвет, картинки, время) общие
+export const VAR = { on: true, n: 0 };
+export function variants(renderer) {
+  const P = renderer.properties, get = P.get, R = new WeakMap(), f = renderer.renderBufferDirect; let cur = null, rec = null;
+  P.get = x => x === cur ? rec : get(x);
+  const pick = (m, k) => { let v = R.get(m); if (!v) R.set(m, v = new Map()); let r = v.get(k); if (!r) { const a = get(m); r = {}; Object.defineProperty(r, 'uniforms', { get: () => a.uniforms, set: u => { a.uniforms = u; } }); v.set(k, r); VAR.n++; m.addEventListener('dispose', () => R.delete(m)); } return r; };
+  const draw = (self, cam, sc, g, m, o, gr, side) => { const A = g.attributes, k = !VAR.on ? 0 : (o.isInstancedMesh ? o.instanceColor ? 2 : 1 : 0) + (o.isSkinnedMesh ? 4 : 0) + (m.vertexColors && A.color?.itemSize === 4 ? 8 : 0) + (A.tangent ? 16 : 0) + side * 32; if (!k) return f.call(self, cam, sc, g, m, o, gr); const c0 = cur, r0 = rec; rec = pick(m, k); cur = m; try { return f.call(self, cam, sc, g, m, o, gr); } finally { cur = c0; rec = r0; } };
+  renderer.renderBufferDirect = function (cam, sc, g, m, o, gr) {
+    if (!two(m)) return draw(this, cam, sc, g, m, o, gr, 0); m.side = THREE.BackSide; try { draw(this, cam, sc, g, m, o, gr, 1); m.side = THREE.FrontSide; draw(this, cam, sc, g, m, o, gr, 2); } finally { m.side = THREE.DoubleSide; }
+  };
+}
